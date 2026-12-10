@@ -1317,29 +1317,43 @@
     if (Math.floor(game.score / EXTRA_LIFE) > before) giveLife();
   }
 
+  // Bolts the robot touches are collected, even while it tumbles to its death (it
+  // still counts if it falls through one); not once it lies in pieces or while
+  // it's being built.
+  function collectBolts() {
+    const p = player;
+    if (p.state === 'dead' || p.state === 'arrive') return;
+    for (const b of game.bolts) {
+      if (b.got) continue;
+      const bx = b.x * TILE + 4, by = b.row * TILE + 4;
+      const near = p.state === 'tumble'
+        ? Math.abs(bx - p.x) < 3 + PW / 2 - 1 && Math.abs(by - (p.y - 6)) < 3 + 6 - 1 // tumbling: about its middle
+        : overlapsPlayer(bx, by, 3, 3);
+      if (!near) continue;
+      b.got = true;
+      addScore(100);
+      sound.sfx('bolt');
+      burst(bx, by, [K.YELLOW, K.WHITE, K.ORANGE], 10);
+      triggerEffects(game.bolts.indexOf(b), true);
+    }
+  }
+
+  function levelCleared() {
+    game.state = 'clear';
+    game.timer = 2.6;
+    game.clearClock = 0;
+    game.bonus = 500 + game.level * 100;
+    addScore(game.bonus);
+    if (game.level % LEVEL_LIFE === 0) giveLife();
+    sound.silence(); // no falling whistle over the fanfare
+    sound.song('clear');
+  }
+
   function updateWorld(dt) {
     const lv = game.lv;
 
-    for (const b of game.bolts) {
-      if (b.got) continue;
-      if (overlapsPlayer(b.x * TILE + 4, b.row * TILE + 4, 3, 3)) {
-        b.got = true;
-        addScore(100);
-        sound.sfx('bolt');
-        burst(b.x * TILE + 4, b.row * TILE + 4, [K.YELLOW, K.WHITE, K.ORANGE], 10);
-        triggerEffects(game.bolts.indexOf(b), true);
-      }
-    }
-    if (game.bolts.every((b) => b.got)) {
-      game.state = 'clear';
-      game.timer = 2.6;
-      game.clearClock = 0;
-      game.bonus = 500 + game.level * 100;
-      addScore(game.bonus);
-      if (game.level % LEVEL_LIFE === 0) giveLife();
-      sound.song('clear');
-      return;
-    }
+    collectBolts();
+    if (game.bolts.every((b) => b.got)) { levelCleared(); return; }
 
     // Lifts move 2px a step and turn at the ends, carrying anyone climbing them.
     if (++game.liftClock >= game.speed) {
@@ -1512,6 +1526,9 @@
       case 'dying':
         if (game.replay && hit('Escape', 'KeyP', 'KeyQ', 'PadStart')) { endReplay(); break; }
         updatePlayer({});
+        collectBolts(); // falling to its death through a bolt still collects it
+        // and catching the level's last bolt on the way down wins the level: no life lost
+        if (player.state === 'tumble' && game.bolts.every((b) => b.got)) { levelCleared(); break; }
         game.timer -= dt;
         if (game.timer <= 0) {
           game.lives -= 1;
@@ -2010,6 +2027,9 @@
     // click or tap on the scene quietly starts its music.
     const touch = document.body.classList.contains('touch');
     if (blink) centre(touch ? 'PRESS JUMP TO START' : 'PRESS ANY KEY TO START', 23, K.YELLOW);
+    // which build this is, so you can tell what version you're playing
+    const build = String(window.BOTMAN_BUILD || 'DEV').toUpperCase().replace(/[^A-Z0-9 :.\-]/g, '').slice(0, 38);
+    centre('BUILD ' + build, 24, K.DGREY);
   }
 
   // The title, laid out like a C64 text screen: 40 columns by 25 rows.

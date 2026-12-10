@@ -295,3 +295,34 @@ test('jumping straight up off a moving ladder catches it again on the way down',
   assert.strictEqual(p.state, 'climb');
   assert.strictEqual(p.ladder, lift);
 });
+
+test('jumping straight up at a ladder grabs it', () => {
+  const ladder = { x: 12, top: 10, bottom: 15 };   // from the floor at y=80 down to y=120
+  const env = world({ ladders: [ladder] });
+  const p = P.create(98, 120, 1);                  // a little off its middle
+  const ev = run(p, env, (i) => (i < 4 ? { fire: true } : NONE), 4 * 20);
+  assert.ok(ev.includes('jump'));
+  assert.ok(ev.includes('catch'));
+  assert.strictEqual(p.state, 'climb');
+  assert.strictEqual(p.x, 100);                    // pulled onto the ladder
+});
+
+test('holding a diagonal on a ladder keeps climbing and steps off at the floor it passes', () => {
+  const ladder = { x: 12, top: 5, bottom: 15 };    // y 40..120, passing through the floor at y=80
+  const env = world({ ladders: [ladder] });
+  // up and right from the bottom: climbs (doesn't let go mid-way), steps off onto the floor it passes
+  const p = P.create(100, 120, 1);
+  run(p, env, { up: true }, 4 * 2);
+  assert.strictEqual(p.state, 'climb');
+  for (let i = 0; i < 40 && p.state === 'climb'; i++) run(p, env, { up: true, right: true }, 4);
+  run(p, env, NONE, 4 * 8);                        // it finishes pulling itself up
+  assert.strictEqual(p.state, 'stand');
+  assert.strictEqual(p.y, 80, 'on the floor it passed');
+  assert.ok(p.x > 100, 'and off to the right');
+  // down and right from above that floor: steps off once level with it, not back up
+  const q = P.create(100, 80, 1);
+  Object.assign(q, { state: 'climb', ladder, y: 56 });
+  for (let i = 0; i < 40 && q.state === 'climb'; i++) run(q, env, { down: true, right: true }, 4);
+  assert.strictEqual(q.y, 80, 'on the floor below');
+  assert.ok(q.x > 100);
+});

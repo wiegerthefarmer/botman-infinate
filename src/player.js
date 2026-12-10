@@ -78,13 +78,17 @@
 
   // A ladder whose centre is here and whose span holds this height. Chains are
   // caught by the hands, so they reach PH below their end, and need no sideways move.
-  // falling: on the way down. A straight-up jump catches a moving ladder (a lift)
-  // again as it comes down, so the robot can hop on a lift and keep riding it.
-  function ladderAt(env, x, y, sideways, falling) {
+  // A sideways jump catches any ladder it passes. A straight-up jump catches one
+  // the robot is lined up with (to within a step), but not the one it jumped off
+  // until it's on the way down again (falling), so hopping off a ladder or a lift
+  // and landing back on it works. Poles are only for sliding down, so a jump up
+  // doesn't grab one.
+  function ladderAt(env, x, y, sideways, falling, left) {
     for (const l of env.ladders) {
-      if (!sideways && !l.rope && !(l.lift && falling)) continue;
+      if (!sideways && !l.rope && (l.pole || (l === left && !falling))) continue;
       const reach = l.rope ? PH : 0;
-      if (Math.abs(l.x * env.TILE + env.TILE / 2 - x) <= (l.rope ? STEP_X : 0) &&
+      const near = l.rope || !sideways ? STEP_X : 0;
+      if (Math.abs(l.x * env.TILE + env.TILE / 2 - x) <= near &&
           y >= l.top * env.TILE && y <= l.bottom * env.TILE + reach) return l;
     }
     return null;
@@ -110,7 +114,7 @@
   }
 
   function startJump(p, dir) {
-    p.state = 'jump'; p.jumpStep = 0; p.jumpDir = dir; p.ladder = null;
+    p.state = 'jump'; p.jumpStep = 0; p.jumpDir = dir; p.leftLadder = p.ladder; p.ladder = null;
     if (dir) p.face = dir;
   }
 
@@ -237,7 +241,7 @@
         }
         // Passing a ladder mid-jump catches it.
         {
-          const l = ladderAt(env, p.x, p.y, !!(p.jumpDir && dx), dy > 0);
+          const l = ladderAt(env, p.x, p.y, !!(p.jumpDir && dx), dy > 0, p.leftLadder);
           if (l) {
             p.state = 'climb'; p.ladder = l; p.fireLatch = false;
             p.x = l.x * env.TILE + env.TILE / 2;
@@ -276,8 +280,12 @@
         p.fireLatch = false;
         if (fire && (dirX || dirY < 0)) { startJump(p, dirX); ev.push('jump'); break; }
         // Left/right at a floor (or up to 12px under one) steps off the ladder;
-        // from under it, the robot climbs up through the floor as it goes.
-        if (dirX && !dirY) {
+        // from under it, the robot climbs up through the floor as it goes. Holding
+        // a diagonal (up or down with left or right) keeps climbing and steps off
+        // the moment a floor on that side is in reach, so there's no need to let go
+        // of up at just the right time; going down, only once the feet are level
+        // with the floor (not back up onto the one just passed).
+        if (dirX && !(dirY > 0 && floorBeside(env, p.x + STEP_X * dirX * 2, p.y) !== p.y)) {
           const exitTop = floorBeside(env, p.x + STEP_X * dirX * 2, p.y);
           if (exitTop === p.y || (atFloor && exitTop < 0)) { p.state = 'stand'; p.ladder = null; walkStep(p, dirX, env, ev); break; }
           if (exitTop >= 0) {
