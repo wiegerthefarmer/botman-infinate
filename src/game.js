@@ -671,9 +671,16 @@
     if (Online.on && rep && rep.score > 0) {
       const post = (game.post = { status: 'sending' });
       postRun(rep).then(() => { post.status = 'sent'; if (game.state === 'scores') loadBoard(); }, () => { post.status = 'failed'; });
-      showScores(20, false, rep.code.startsWith('DAILY-') ? 'daily' : 'world');
-    } else if (entered) showScores(8, false, 'local');
+      showScores(5, false, rep.code.startsWith('DAILY-') ? 'daily' : 'world');
+      afterGameScores();
+    } else if (entered) { showScores(5, false, 'local'); afterGameScores(); }
     else toTitle();
+  }
+  // Straight after a game: the tables show for a moment, with the next title tune
+  // starting under them and carrying on into the title; fire or Esc moves on.
+  function afterGameScores() {
+    game.scoresAfterGame = true;
+    playNextTune();
   }
 
   function updateEntry() {
@@ -683,8 +690,13 @@
       en.letters[en.pos] = ENTRY_CHARS[(i + d + ENTRY_CHARS.length) % ENTRY_CHARS.length];
       sound.sfx('climb', 60 + (i % 12));
     };
-    if (hit('ArrowUp')) cycle(1);
-    if (hit('ArrowDown')) cycle(-1);
+    // a tap on the picture isn't a fire press here (the JUMP button is)
+    if (pressed.Tap) delete pressed.Enter;
+    if (hit('ArrowUp')) { cycle(1); en.repeatAt = game.time + 0.4; }
+    if (hit('ArrowDown')) { cycle(-1); en.repeatAt = game.time + 0.4; }
+    // holding up or down (the stick, on a phone) runs through the letters
+    const dir = held('ArrowUp') ? 1 : held('ArrowDown') ? -1 : 0;
+    if (dir && en.repeatAt !== undefined && game.time >= en.repeatAt) { cycle(dir); en.repeatAt = game.time + 0.09; }
     if (hit('ArrowRight') && en.pos < 2) en.pos++;
     if (hit('ArrowLeft', 'Backspace') && en.pos > 0) en.pos--;
     // Typing works too (Z and X are letters here, not fire).
@@ -918,6 +930,7 @@
     game.timer = seconds;
     game.scoresFromTitle = fromTitle;
     game.scoresFromMenu = !!fromMenu;
+    game.scoresAfterGame = false;
     game.sb = { tab: tab || (Online.on ? 'world' : 'local'), sel: 0, rows: null, loading: false, error: false };
     // just made the table: start on the new entry
     if (game.sb.tab === 'local' && !fromTitle && game.entry && game.entry.newIndex >= 0) game.sb.sel = game.entry.newIndex;
@@ -949,6 +962,10 @@
     const sb = game.sb;
     game.timer -= dt;
     if (game.scoresFromTitle) { if (game.timer <= 0 || anyPressed) leaveScores(); return; } // attract mode
+    if (game.scoresAfterGame) {
+      if (game.timer <= 0 || hit('Escape', 'Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) { game.scoresAfterGame = false; game.scoresFromMenu = true; leaveScores(); }
+      return;
+    }
     if (anyPressed) game.timer = Math.max(game.timer, 30); // someone's looking: don't rush them
     if (game.timer <= 0 || hit('Escape')) { leaveScores(); return; }
     const boards = BOARDS();
@@ -1274,12 +1291,12 @@
   }
 
   // Extra lives: one for every EXTRA_LIFE points, and one for clearing every fifth level.
-  const EXTRA_LIFE = 5000, LEVEL_LIFE = 5, MAX_LIVES = 6;
+  const EXTRA_LIFE = 3000, LEVEL_LIFE = 5, MAX_LIVES = 6;
   function giveLife() {
     if (game.lives >= MAX_LIVES) return;
     game.lives += 1;
-    game.lifeFlash = 2;
-    sound.sfx('bolt');
+    game.lifeFlash = 3;
+    sound.sfx('power'); // its own rising fanfare, not a bolt's bling
   }
   function addScore(n) {
     const before = Math.floor(game.score / EXTRA_LIFE);
@@ -1805,7 +1822,7 @@
     const mid = game.replay && !game.replay.resume && Math.floor(game.time * 2) % 2 === 0 ? 'REPLAY' : game.lv.name;
     const extra = game.lifeFlash > 0;
     const shown = extra ? 'EXTRA LIFE!' : mid;
-    text(ctx, shown, OX + Math.floor((10 + 33) / 2 - shown.length / 2) * 8, OY + 8, extra ? K.LGREEN : mid === 'REPLAY' ? K.YELLOW : K.ORANGE);
+    text(ctx, shown, OX + Math.floor((10 + 33) / 2 - shown.length / 2) * 8, OY + 8, extra ? BANNER[Math.floor(game.time * 12) % BANNER.length] : mid === 'REPLAY' ? K.YELLOW : K.ORANGE);
     for (let i = 0; i < Math.max(0, game.lives); i++) {
       ctx.drawImage(sprite('life', myLook().body, myLook().trim), OX + SCREEN_W - 14 - i * 14, OY + 10);
     }
@@ -1834,8 +1851,13 @@
       text(ctx, ch === ' ' ? '-' : ch, x, OY + 15 * 8, k === en.pos ? K.YELLOW : K.WHITE, 2);
       if (k === en.pos && blink) { ctx.fillStyle = C64[K.YELLOW]; ctx.fillRect(x, OY + 17 * 8 + 2, 16, 2); }
     });
-    centre('UP/DOWN LETTER   LEFT/RIGHT MOVE', 20, K.GREY);
-    centre('OR TYPE THEM.  FIRE WHEN DONE', 21, K.GREY);
+    if (document.body.classList.contains('touch')) {
+      centre('STICK UP/DOWN: CHANGE LETTER', 20, K.GREY);
+      centre('JUMP: NEXT LETTER, THEN DONE', 21, K.GREY);
+    } else {
+      centre('UP/DOWN LETTER   LEFT/RIGHT MOVE', 20, K.GREY);
+      centre('OR TYPE THEM.  FIRE WHEN DONE', 21, K.GREY);
+    }
   }
 
   function drawScores() {
@@ -1879,7 +1901,7 @@
     if (post === 'failed') centre("COULDN'T POST YOUR RUN", 20, K.LRED);
     if (sb.fetching) centre('FETCHING THE REPLAY...', 21, K.GREY);
     else if (!game.scoresFromTitle && game.lastReplay && isReplayCode(game.lastReplay.id) && !post) centre('YOUR REPLAY CODE ' + showReplayCode(game.lastReplay.id), 21, K.WHITE);
-    if (game.scoresFromTitle) centre('PRESS FIRE', 23, Math.floor(game.time * 2) % 2 ? K.LGREEN : K.DGREY);
+    if (game.scoresFromTitle || game.scoresAfterGame) centre('PRESS FIRE', 23, Math.floor(game.time * 2) % 2 ? K.LGREEN : K.DGREY);
     else {
       centre('FIRE OR CLICK: WATCH   R: CHALLENGE', 22, K.GREY);
       centre((boards.length > 1 ? 'LEFT/RIGHT: TABLE   ' : '') + 'ESC: DONE', 23, K.GREY);
