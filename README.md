@@ -82,7 +82,8 @@ measured from a 1983 C64 game of this genre:
 - **Poles (down only):** press down at the top and the robot slides to the floor
   below. There's no fall damage, and you can't climb back up.
 - **Lifts:** moving ladders ride up and down a shaft. Climb on to be carried, and
-  step off at any floor.
+  step off at any floor. Hold a diagonal (up or down with left or right) to keep
+  climbing and step off as soon as a floor on that side is in reach.
 - **Tunnel:** the left and right edges of the screen join up, like a maze game's
   tunnel: walk or jump off one side and the robot comes in at the other (where a
   girder runs off the edge on both sides).

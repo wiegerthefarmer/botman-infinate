@@ -280,8 +280,12 @@
         p.fireLatch = false;
         if (fire && (dirX || dirY < 0)) { startJump(p, dirX); ev.push('jump'); break; }
         // Left/right at a floor (or up to 12px under one) steps off the ladder;
-        // from under it, the robot climbs up through the floor as it goes.
-        if (dirX && !dirY) {
+        // from under it, the robot climbs up through the floor as it goes. Holding
+        // a diagonal (up or down with left or right) keeps climbing and steps off
+        // the moment a floor on that side is in reach, so there's no need to let go
+        // of up at just the right time; going down, only once the feet are level
+        // with the floor (not back up onto the one just passed).
+        if (dirX && !(dirY > 0 && floorBeside(env, p.x + STEP_X * dirX * 2, p.y) !== p.y)) {
           const exitTop = floorBeside(env, p.x + STEP_X * dirX * 2, p.y);
           if (exitTop === p.y || (atFloor && exitTop < 0)) { p.state = 'stand'; p.ladder = null; walkStep(p, dirX, env, ev); break; }
           if (exitTop >= 0) {
