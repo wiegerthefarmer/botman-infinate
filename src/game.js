@@ -913,7 +913,17 @@
     if (!keepMusic) playNextTune();
   }
 
-  const MODES = ['NEW RUN', 'DAILY RUN', 'ENTER A RUN CODE', 'CHALLENGE A REPLAY', 'REPLAYS'];
+  const MODES = ['NEW RUN', 'DAILY RUN', 'ENTER A RUN CODE', 'CHALLENGE A REPLAY', 'REPLAYS', 'RESET THE C64'];
+
+  // Back to the power-on screen, as if the machine had been switched off and on:
+  // a moment of black, then the blue screen and LOAD"*",8,1 again.
+  function resetC64() {
+    sound.stop();
+    game.state = 'power';
+    game.lv = null;
+    game.powerT = -0.5;
+    game.powerGo = undefined;
+  }
 
   // Typing a replay code: twelve digits.
   function updateReplayCodeEntry(m) {
@@ -988,6 +998,7 @@
       if (pick === 3) { m.step = 'code'; m.code = { letters: Array(8).fill(' '), pos: 0 }; return; }
       if (pick === 4) { m.step = 'rcode'; m.rcode = { digits: Array(12).fill(' '), pos: 0 }; return; }
       if (pick === 5) { openReplays(false); return; }
+      if (pick === 6) { resetC64(); return; }
       m.step = 'players'; m.value = m.players;
       return;
     }
@@ -1220,7 +1231,7 @@
         // and the demo starts; another key skips the wait.
         game.powerT = (game.powerT || 0) + dt;
         if (game.powerGo === undefined) {
-          if (anyPressed) { game.powerGo = 0; game.powerT = Math.max(game.powerT, POWER_TYPED); sound.sfx('step'); }
+          if (anyPressed && game.powerT >= 0) { game.powerGo = 0; game.powerT = Math.max(game.powerT, POWER_TYPED); sound.sfx('step'); }
         } else {
           const before = game.powerGo;
           game.powerGo += dt;
@@ -1380,6 +1391,7 @@
   }
   function drawPower() {
     const t = game.powerT || 0, go = game.powerGo;
+    if (t < 0) { ctx.fillStyle = C64[K.BLACK]; ctx.fillRect(0, 0, CANVAS_W, CANVAS_H); return; } // switched off
     ctx.fillStyle = C64[K.LBLUE];
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
     ctx.fillStyle = C64[K.BLUE];
