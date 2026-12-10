@@ -10,14 +10,9 @@
   const OX = 32, OY = 36;
   const CANVAS_W = 384, CANVAS_H = 272;
 
-  const GRAVITY = 620;
-  const JUMP_V = 150;      // about 2.3 tiles high
-  const RUN = 56;          // clears a 3-tile gap with room to spare
-  const CLIMB = 36;
-  const MAX_FALL = 260;
-  const LETHAL_FALL = 66;  // one floor (40px) is safe, two (80px) are not
-  const PW = 8, PH = 14;   // player hitbox
-  const STEP = 1 / 120;
+  const Player = window.Player;
+  const { PW, PH } = Player;
+  const STEP = 1 / Player.FPS; // the game runs one update per (NTSC) video frame
 
   const canvas = document.getElementById('game');
   const ctx = canvas.getContext('2d');
@@ -39,6 +34,8 @@
     if (GAME_KEYS.includes(e.code)) e.preventDefault();
   });
   addEventListener('keyup', (e) => { keys[e.code] = false; });
+  // Any finished tap or click also (re)starts the sound.
+  for (const ev of ['pointerup', 'touchend', 'click']) addEventListener(ev, () => sound.init(), { passive: true });
   addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
   canvas.addEventListener('pointerdown', () => { sound.init(); anyPressed = true; pressed.Enter = true; });
 
@@ -57,7 +54,8 @@
     right: () => keys.ArrowRight || keys.KeyD,
     up: () => keys.ArrowUp || keys.KeyW,
     down: () => keys.ArrowDown || keys.KeyS,
-    jump: () => pressed.Space || pressed.KeyZ || pressed.KeyX,
+    fire: () => keys.Space || keys.KeyZ || keys.KeyX,
+    firePressed: () => pressed.Space || pressed.KeyZ || pressed.KeyX,
     start: () => pressed.Enter || pressed.Space,
     pause: () => pressed.KeyP || pressed.Escape,
   };
@@ -65,6 +63,13 @@
   // ---------- state ----------
   function loadHi() {
     try { return Number(localStorage.getItem('boltwalker.hi') || 0); } catch (e) { return 0; }
+  }
+  // Speed 1-8 as on the old menus: frames between steps, so 1 is fastest.
+  function loadSpeed() {
+    try { const v = Number(localStorage.getItem('boltwalker.speed')); return v >= 1 && v <= 8 ? v : 4; } catch (e) { return 4; }
+  }
+  function saveSpeed() {
+    try { localStorage.setItem('boltwalker.speed', String(game.speed)); } catch (e) { /* storage unavailable */ }
   }
 
   const game = {
@@ -75,6 +80,7 @@
     score: 0,
     lives: 3,
     hi: loadHi(),
+    speed: loadSpeed(),
     lv: null,
     scheme: SCHEMES[0],
     bolts: [],
@@ -103,12 +109,8 @@
 
   function spawnPlayer() {
     const s = game.lv.start;
-    Object.assign(player, {
-      x: s.x * TILE + TILE / 2, y: s.row * TILE,
-      vx: 0, vy: 0, face: s.x < W / 2 ? 1 : -1,
-      onGround: true, climbing: false, ladder: null,
-      peakY: s.row * TILE, airTime: 0, anim: 0, stepTimer: 0, climbDist: 0, climbNote: 0,
-    });
+    for (const k of Object.keys(player)) delete player[k];
+    Object.assign(player, Player.create(s.x * TILE + TILE / 2, s.row * TILE, s.x < W / 2 ? 1 : -1), { stepCount: 0, climbNote: 0 });
     game.sparks = [];
     game.warnings = [];
     game.sparkTimer = game.lv.sparkInterval;
@@ -132,27 +134,25 @@
     return r >= 0 && r < H && c >= 0 && c < W && game.lv.solid[r][c];
   }
 
-  function supported(x, r) {
-    return solidAt(Math.floor((x - PW / 2 + 1) / TILE), r) || solidAt(Math.floor((x + PW / 2 - 1) / TILE), r);
-  }
+  const env = {
+    TILE, W, H,
+    solid: solidAt,
+    get ladders() { return game.lv.ladders; },
+    get speed() { return game.speed; },
+  };
 
-  function ladderAt(x, y, dir) {
-    for (const l of game.lv.ladders) {
-      const cx = l.x * TILE + TILE / 2;
-      if (Math.abs(x - cx) > 3) continue;
-      const top = l.top * TILE, bot = l.bottom * TILE;
-      if (dir < 0 && y > top && y <= bot) return l;
-      if (dir > 0 && y >= top && y < bot) return l;
-    }
-    return null;
-  }
+  // Enemies run at the same pace as the player: speed 4 is the reference.
+  const pace = () => 4 / game.speed;
 
   function die() {
     if (game.state !== 'play') return;
+    if (Player.kill(player)) startDying();
+  }
+
+  function startDying() {
     game.state = 'dying';
-    game.timer = 1.8;
+    game.timer = 8; // safety net; normally the death animation ends it
     sound.sfx('die');
-    burst(player.x, player.y - PH / 2, [K.LGREEN, K.WHITE, K.DGREY], 28);
   }
 
   function burst(x, y, colours, n) {
@@ -163,76 +163,18 @@
   }
 
   // ---------- update ----------
-  function updatePlayer(dt) {
-    const p = player;
-    const left = input.left(), right = input.right(), up = input.up(), down = input.down();
-
-    if (!p.climbing && (up || down)) {
-      const l = ladderAt(p.x, p.y, up ? -1 : 1);
-      if (l) {
-        p.climbing = true; p.ladder = l; p.onGround = false;
-        p.x = l.x * TILE + TILE / 2; p.vx = 0; p.vy = 0;
-      }
-    }
-
-    if (p.climbing) {
-      const l = p.ladder;
-      const top = l.top * TILE, bot = l.bottom * TILE;
-      const dir = (down ? 1 : 0) - (up ? 1 : 0);
-      const before = p.y;
-      p.y = Math.min(bot, Math.max(top, p.y + dir * CLIMB * dt));
-      p.climbDist += Math.abs(p.y - before);
-      if (p.climbDist >= 4) {
-        p.climbDist -= 4;
-        p.anim++;
-        p.climbNote ^= 1;
-        sound.sfx('climb', p.climbNote ? 67 : 72);
-      }
-      const atEnd = p.y === top || p.y === bot;
-      if (atEnd && (left || right) && !dir) {
-        p.climbing = false; p.ladder = null; p.onGround = true;
-      } else {
-        return;
-      }
-    }
-
-    p.vx = ((right ? 1 : 0) - (left ? 1 : 0)) * RUN;
-    if (p.vx) p.face = Math.sign(p.vx);
-
-    if (p.onGround && input.jump()) {
-      p.vy = -JUMP_V; p.onGround = false; p.peakY = p.y; p.airTime = 0;
-      sound.sfx('jump');
-    }
-
-    const prevY = p.y;
-    p.x = Math.min(SCREEN_W - PW / 2, Math.max(PW / 2, p.x + p.vx * dt));
-    if (p.onGround) {
-      if (p.vx) {
-        p.stepTimer += dt;
-        if (p.stepTimer >= 0.11) { p.stepTimer = 0; p.anim++; if (p.anim % 2 === 0) sound.sfx('step'); }
-      } else {
-        p.stepTimer = 0.1;
-      }
-      if (!supported(p.x, Math.round(p.y / TILE))) {
-        p.onGround = false; p.vy = 0; p.peakY = p.y; p.airTime = 0;
-      }
-    }
-    if (!p.onGround) {
-      p.airTime += dt;
-      p.vy = Math.min(p.vy + GRAVITY * dt, MAX_FALL);
-      p.y += p.vy * dt;
-      p.peakY = Math.min(p.peakY, p.y);
-      if (p.vy >= 0) {
-        for (let r = Math.ceil(prevY / TILE); r * TILE <= p.y; r++) {
-          if (r * TILE >= prevY && supported(p.x, r)) {
-            p.y = r * TILE; p.vy = 0; p.onGround = true;
-            if (p.y - p.peakY > LETHAL_FALL) die();
-            else if (p.airTime > 0.12) sound.sfx('land');
-            break;
-          }
-        }
-      }
-      if (p.y > SCREEN_H + 30) die();
+  function updatePlayer(active) {
+    const inp = active ? {
+      left: input.left(), right: input.right(), up: input.up(), down: input.down(),
+      fire: input.fire(), firePressed: input.firePressed(),
+    } : {};
+    for (const e of Player.update(player, inp, env)) {
+      if (e === 'step') { if (++player.stepCount % 2 === 0) sound.sfx('step'); }
+      else if (e === 'climb') { player.climbNote ^= 1; sound.sfx('climb', player.climbNote ? 67 : 72); }
+      else if (e === 'jump') sound.sfx('jump');
+      else if (e === 'land') sound.sfx('land');
+      else if (e === 'died' && game.state === 'play') startDying();
+      else if (e === 'done') game.timer = 0;
     }
   }
 
@@ -262,7 +204,7 @@
     }
 
     for (const c of game.crawlers) {
-      c.x += c.dir * c.speed * dt;
+      c.x += c.dir * c.speed * pace() * dt;
       if (c.x < c.minX) { c.x = c.minX; c.dir = 1; }
       if (c.x > c.maxX) { c.x = c.maxX; c.dir = -1; }
       if (overlapsPlayer(c.x, c.row * TILE - 3, 5, 2)) die();
@@ -272,7 +214,7 @@
     game.graceTimer -= dt;
     game.sparkTimer -= dt;
     if (game.sparkTimer <= 0 && game.graceTimer <= 0) {
-      game.sparkTimer = lv.sparkInterval * (0.7 + Math.random() * 0.6);
+      game.sparkTimer = (lv.sparkInterval * (0.7 + Math.random() * 0.6)) / pace();
       const side = Math.random() < 0.5 ? -1 : 1;
       game.warnings.push({ side, y: Math.round(player.y - PH / 2), t: 0.9 });
       sound.sfx('warn');
@@ -280,7 +222,7 @@
     for (const w of game.warnings) {
       w.t -= dt;
       if (w.t <= 0) {
-        game.sparks.push({ x: w.side < 0 ? -4 : SCREEN_W + 4, y: w.y, vx: -w.side * lv.sparkSpeed });
+        game.sparks.push({ x: w.side < 0 ? -4 : SCREEN_W + 4, y: w.y, vx: -w.side * lv.sparkSpeed * pace() });
         sound.sfx('spark');
       }
     }
@@ -309,6 +251,9 @@
         if (game.timer <= 0) toTitle();
         break;
       case 'title':
+        if (pressed.ArrowLeft || pressed.KeyA) { game.speed = Math.max(1, game.speed - 1); saveSpeed(); sound.sfx('climb', 60 + game.speed); }
+        if (pressed.ArrowRight || pressed.KeyD) { game.speed = Math.min(8, game.speed + 1); saveSpeed(); sound.sfx('climb', 60 + game.speed); }
+        for (let n = 1; n <= 8; n++) if (pressed['Digit' + n]) { game.speed = n; saveSpeed(); }
         if (input.start()) newGame();
         break;
       case 'intro':
@@ -318,10 +263,11 @@
       case 'play':
         if (input.pause()) { game.paused = !game.paused; }
         if (game.paused) break;
-        updatePlayer(dt);
+        updatePlayer(true);
         if (game.state === 'play') updateWorld(dt);
         break;
       case 'dying':
+        updatePlayer(false);
         game.timer -= dt;
         if (game.timer <= 0) {
           game.lives -= 1;
@@ -405,15 +351,14 @@
   }
 
   function drawPlayer() {
-    if (game.state === 'dying' || game.state === 'over') return;
+    if (game.state === 'over') return;
     const p = player;
     if (game.graceTimer > 1.4 && game.state === 'play' && Math.floor(game.time * 12) % 2) return;
-    let name = 'stand', flip = p.face < 0;
-    if (p.climbing) { name = 'climb'; flip = p.anim % 2 === 1; }
-    else if (!p.onGround) name = 'jump';
-    else if (p.vx) name = ['walk1', 'stand', 'walk2', 'stand'][p.anim % 4];
-    const img = sprite(name, K.LGREEN, SHARED.player, flip);
-    ctx.drawImage(img, S(p.x - 6), SY(p.y - img.height));
+    const ps = Player.pose(p);
+    const img = sprite(ps.name, K.LGREEN, SHARED.player, ps.flip, ps.rot);
+    // Feet on p.y; rotated tumble frames are centred on the body instead.
+    const top = ps.rot ? p.y - 6 - img.height / 2 : p.y - img.height;
+    ctx.drawImage(img, S(p.x - img.width / 2), SY(top));
   }
 
   function drawCrawlers() {
@@ -490,10 +435,13 @@
     centre('COLLECT EVERY BOLT', 14, K.WHITE);
     centre('DODGE SPARKS AND CRAWLERS', 15, K.WHITE);
     centre("DON'T FALL TOO FAR", 16, K.WHITE);
-    if (Math.floor(game.time * 2) % 2 === 0) centre('PRESS SPACE TO PLAY', 19, K.LGREEN);
+    if (Math.floor(game.time * 2) % 2 === 0) centre('PRESS SPACE TO PLAY', 20, K.LGREEN);
+    centre('SPEED ' + game.speed + '  (1 FAST - 8 SLOW)', 18, K.YELLOW);
     centre('ARROWS MOVE/CLIMB  Z JUMP', 22, K.GREY);
-    centre('P PAUSE  M SOUND', 23, K.GREY);
+    centre('LEFT/RIGHT SPEED  P PAUSE  M SOUND', 23, K.GREY);
     if (game.hi) centre('HI SCORE ' + pad(game.hi, 6), 11, K.CYAN);
+    if (sound.muted) centre('SOUND OFF - PRESS M', 10, K.LRED);
+    else if (!sound.running && Math.floor(game.time * 2) % 2) centre('TAP OR CLICK HERE FOR SOUND', 10, K.LRED);
   }
 
   function draw() {

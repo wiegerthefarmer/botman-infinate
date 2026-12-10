@@ -18,6 +18,22 @@ designs are original.
 - **Music:** an original title theme, with jingles for level start, level clear and
   game over.
 
+## Movement
+
+The robot moves in fixed steps on a frame counter, as early-80s C64 platform
+games did, not with smooth physics. The step sizes, timing and poses were
+measured from a 1983 C64 game of this genre:
+
+- **Walk:** 4 pixels a step, two alternating leg poses.
+- **Climb:** 2 pixels a step through a four-pose limb cycle.
+- **Jump:** a fixed arc, 12 pixels high and 44 long, with no steering once airborne.
+  Fire alone jumps straight up.
+- **Fall:** straight down. One floor is survivable; two make the robot tumble and
+  land in a heap.
+- **Speed (1–8):** chosen on the title screen. It is the number of video frames
+  between steps (60 a second, as on a North American C64), so 1 is fastest.
+  Sparks and crawlers keep pace.
+
 ## Play
 
 Open `index.html` in a browser. Or serve the folder, which lets the sound run on
@@ -29,7 +45,7 @@ npm start        # then visit http://localhost:8000
 
 | Key | Action |
 | --- | --- |
-| ← → or A D | walk |
+| ← → or A D | walk (on the title screen: change speed) |
 | ↑ ↓ or W S | climb ladders |
 | Z, X or Space | jump |
 | P / Esc | pause |
@@ -44,6 +60,7 @@ Falling one floor is fine, but falling two will scrap your robot.
 | File | What it does |
 | --- | --- |
 | `src/level.js` | Seeded level generator, plus a reachability check that every level must pass |
+| `src/player.js` | Step-based movement: walking, climbing, jumping, falling, dying |
 | `src/sid.js` | SID chip emulation, music/sfx driver, instruments and songs |
 | `src/gfx.js` | C64 palette, 8×8 font, sprite and tile artwork |
 | `src/game.js` | Game loop, physics, enemies, screens |
@@ -55,5 +72,6 @@ npm test
 ```
 
 The tests generate levels 1–1000 and check that every bolt can be reached. They
+check the movement against the measured step sizes, jump arc and fall rules. They
 also render the music and every sound effect to check that each makes sound and
 never clips.

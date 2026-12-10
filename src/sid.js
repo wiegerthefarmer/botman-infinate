@@ -387,12 +387,37 @@
   class SidAudio {
     constructor() { this.ctx = null; this.node = null; this.port = null; this.muted = false; this.pending = []; }
 
-    async init() {
-      if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    // Must be called from inside a key, click or tap handler: browsers only allow
+    // sound to start from a user gesture, and iPhones/iPads only on a finished tap.
+    init() {
+      if (this.ctx) { this.unlock(); return; }
       const AC = root.AudioContext || root.webkitAudioContext;
       if (!AC) return;
+      // iOS 16.4+: play through the speaker even when the ring/silent switch is on.
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* not supported */ }
       this.ctx = new AC();
+      this.unlock();
+      this.connect();
+    }
+
+    unlock() {
+      const ctx = this.ctx;
+      if (!ctx) return;
+      if (ctx.state !== 'running') ctx.resume().catch(() => {});
+      // Playing a short silent buffer inside the gesture is what unlocks older iOS.
       try {
+        const b = ctx.createBufferSource();
+        b.buffer = ctx.createBuffer(1, 1, 22050);
+        b.connect(ctx.destination);
+        b.start(0);
+      } catch (e) { /* ignore */ }
+    }
+
+    get running() { return !!(this.ctx && this.ctx.state === 'running' && this.port); }
+
+    async connect() {
+      try {
+        if (!this.ctx.audioWorklet) throw new Error('no AudioWorklet');
         const code = `const M=(${sidModule.toString()})();
           class SidProcessor extends AudioWorkletProcessor{
             constructor(){super();this.e=new M.Engine(sampleRate);this.port.onmessage=(ev)=>this.e.command(ev.data);}
@@ -400,24 +425,29 @@
           }
           registerProcessor('sid',SidProcessor);`;
         const url = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
-        await this.ctx.audioWorklet.addModule(url);
+        // Some sandboxed pages never settle this promise, so give up after 2 seconds.
+        await Promise.race([
+          this.ctx.audioWorklet.addModule(url),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('worklet timeout')), 2000)),
+        ]);
         this.node = new AudioWorkletNode(this.ctx, 'sid', { outputChannelCount: [1] });
         this.port = this.node.port;
       } catch (err) {
-        // Older browsers: run the same engine on the main thread.
+        // Fallback: run the same engine on the main thread.
         const engine = new (sidModule().Engine)(this.ctx.sampleRate);
         this.node = this.ctx.createScriptProcessor(2048, 0, 1);
         this.node.onaudioprocess = (e) => engine.render(e.outputBuffer.getChannelData(0));
         this.port = { postMessage: (m) => engine.command(m) };
       }
       this.node.connect(this.ctx.destination);
+      if (this.muted) this.port.postMessage({ cmd: 'mute', value: true });
       for (const m of this.pending) this.port.postMessage(m);
       this.pending = [];
     }
 
     send(m) {
-      if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
-      if (this.port) this.port.postMessage(m); else this.pending.push(m);
+      if (this.port) this.port.postMessage(m);
+      else if (m.cmd !== 'sfx') { this.pending = this.pending.filter((p) => p.cmd === 'mute'); this.pending.push(m); }
     }
     song(name) { this.send({ cmd: 'song', name }); }
     stop() { this.send({ cmd: 'stop' }); }
