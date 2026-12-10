@@ -194,8 +194,9 @@ and replays stay on each player's device.
 The top 8 scores are kept in your browser. If you make the table, you enter three
 initials: up/down changes a letter, left/right moves between letters, and fire
 finishes; typing works too. Your initials are remembered after the first time
-and also sign your saved runs. With the world database on, only the world tables are shown, the title shows
-the WORLD BEST, and your initials are asked for once and then remembered.
+and also sign your saved runs. With the world database on, only the world tables are shown and the title shows
+the WORLD BEST. Whenever a score makes the world's top 10 (today's, on a daily
+run), you enter initials, already filled in with the ones you used last.
 
 Each score keeps its run code and its recording. On the table (yours and the world
 tables alike), pick a score with up/down and press fire, or click it, to watch that
