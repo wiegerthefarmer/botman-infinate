@@ -325,7 +325,7 @@
   // Find a run by its replay code: here first, then in the world database.
   function findRun(id) {
     const local = loadReplays().find((r) => r.id === id);
-    if (local) return Promise.resolve({ id, name: local.name, score: local.score, level: local.level, code: local.code, speeds: local.speeds, replay: local.frames, track: local.track || '' });
+    if (local) return Promise.resolve({ id, name: local.name, score: local.score, level: local.level, code: local.code, speeds: local.speeds, replay: local.frames, track: local.track || '', target: local.target || 0 });
     return Online.on ? Online.fetchRun(id) : Promise.resolve(null);
   }
 
@@ -377,6 +377,7 @@
   };
   const player = {};
   game.online = 0; // players on right now, from the world database
+  game.onlineNames = []; // and the initials of some of them
   if (Online.on) {
     let id = '';
     try { id = localStorage.getItem('boltwalker.pid') || ''; } catch (e) { /* storage unavailable */ }
@@ -384,9 +385,13 @@
       id = Array.from({ length: 20 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
       try { localStorage.setItem('boltwalker.pid', id); } catch (e) { /* storage unavailable */ }
     }
+    let beats = 0;
     const beat = () => {
       if (document.hidden) return;
-      Online.ping(id).then(() => Online.countPlayers()).then((n) => { if (n !== null) game.online = n; }, () => {});
+      const listNames = beats++ % 2 === 0; // who's on: every other minute (it costs a read each)
+      Online.ping(id, loadName()).then(() => Online.countPlayers()).then((n) => { if (n !== null) game.online = n; }, () => {});
+      if (listNames) Online.onlineNames(8).then((names) => { if (names) game.onlineNames = [...new Set(names)]; }, () => {});
+      if (game.state === 'title') fetchWorldBest(); // and the world's best, to spot a new one
     };
     beat();
     setInterval(beat, 60000); // once a minute: a write and a cheap count
@@ -457,6 +462,10 @@
     game.players = speeds.map((speed) => ({ score: 0, lives: 3, level: 1, speed, got: null }));
     game.replay = replay ? { frames: Runs.unpackFrames(replay.frames), i: 0, rep: replay, resume: !!replay.resume } : null;
     game.record = replay ? null : { code, speeds: speeds.slice(), frames: [], track: speeds.length === 1 ? [] : null, when: Date.now() };
+    // the best score anyone has posted on this run code: shown as HI, and beating it
+    // is celebrated with a free life. Fixed when play starts, so replays match.
+    game.codeBest = null; game.beatTarget = false; game.hiFlash = 0;
+    if (!replay && Online.on) Online.bestForCode(code).then((b) => { if (game.run && game.run.code === code) game.codeBest = b; }, () => {});
     // racing your best run on this code, if there is one (single player only)
     game.ghost = null;
     if (!replay && speeds.length === 1) {
@@ -481,6 +490,7 @@
       code: rec.code, speeds: rec.speeds, name: loadName() || '???',
       score: best.score, level: best.level, when: rec.when, quit: !!quit,
       frames: Runs.packFrames(rec.frames),
+      target: rec.target || 0,
       track: rec.track && rec.track.length ? Runs.packTrack(rec.track) : '',
     };
     saveReplays([rep, ...loadReplays()].slice(0, MAX_REPLAYS));
@@ -578,7 +588,7 @@
     const rec = game.record, g = game.startGhost;
     const saved = rec
       ? {
-        code: rec.code, speeds: rec.speeds, when: rec.when, frames: Runs.packFrames(rec.frames),
+        code: rec.code, speeds: rec.speeds, when: rec.when, frames: Runs.packFrames(rec.frames), target: rec.target || 0,
         track: rec.track && rec.track.length ? Runs.packTrack(rec.track) : '',
         ghost: g ? { track: Runs.packTrack(g.track), score: g.score, name: g.name } : null,
       }
@@ -593,7 +603,7 @@
   function continueRun(v) {
     try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* storage unavailable */ }
     if (typeof v.frames === 'string') {
-      beginRun(Runs.normaliseCode(v.code), v.speeds, { frames: v.frames, resume: true, track: v.track, when: v.when });
+      beginRun(Runs.normaliseCode(v.code), v.speeds, { frames: v.frames, resume: true, track: v.track, when: v.when, target: v.target || 0 });
       game.startGhost = v.ghost ? makeGhost(v.ghost.track, v.ghost.score, v.ghost.name) : null;
       sound.hush = true; // not a peep while it races through
       return;
@@ -610,7 +620,7 @@
   function handOver() {
     const r = game.replay;
     game.record = {
-      code: game.run.code, speeds: game.players.map((P) => P.speed), frames: r.frames.slice(), when: r.rep.when || Date.now(),
+      code: game.run.code, speeds: game.players.map((P) => P.speed), frames: r.frames.slice(), when: r.rep.when || Date.now(), target: r.rep.target || 0,
       track: game.players.length === 1 ? (r.rep.track ? Runs.unpackFrames(r.rep.track) : []) : null,
     };
     game.replay = null;
@@ -657,7 +667,7 @@
   function postRun(rep) {
     if (!Online.on) return Promise.reject(new Error('offline'));
     if (rep.posted) return Promise.resolve(true);
-    return Online.submit({ id: rep.id, name: loadName() || rep.name, score: rep.score, level: rep.level, code: rep.code, speeds: rep.speeds, replay: rep.frames, track: rep.track || '' })
+    return Online.submit({ id: rep.id, name: loadName() || rep.name, score: rep.score, level: rep.level, code: rep.code, speeds: rep.speeds, replay: rep.frames, track: rep.track || '', target: rep.target || 0 })
       .then((ok) => {
         if (!ok) throw new Error('not stored');
         rep.posted = true;
@@ -748,7 +758,8 @@
     if (list.some((r) => !isReplayCode(r.id))) { list.forEach((r) => { if (!isReplayCode(r.id)) r.id = newReplayCode(); }); saveReplays(list); }
     // two lists when the world database is on: YOURS (this device) and WORLD (the
     // latest runs anyone has played); a device with none of its own starts on WORLD
-    const tab = Online.on ? game.replaysTab || (list.length ? 'yours' : 'world') : 'yours';
+    // online: the world's latest runs (yours among them); offline: this device's own
+    const tab = Online.on ? 'world' : 'yours';
     game.rv = { list, sel: 0, tab, world: null, loading: false, error: false };
     if (tab === 'world') loadWorldRuns();
     if (restartMusic) sound.theme(game.tune);
@@ -798,13 +809,20 @@
     return a ? a.act : null;
   }
 
+  const WORLD_ACTIONS = [
+    { key: 'FIRE', name: 'RACE OR WATCH', act: 'watch', row: 21 },
+    { key: 'S', name: 'SHARE', act: 'share', row: 21 },
+    { key: 'I', name: 'TYPE A CODE', act: 'import', row: 23, always: true },
+    { key: 'ESC', name: 'BACK', act: 'back', row: 23, always: true },
+  ];
   function replayActions(rv) {
     const rows = replayRows(rv);
+    if (rv.tab === 'world') return WORLD_ACTIONS.filter((a) => a.always || rows.length);
     return REPLAY_ACTIONS.filter((a) => a.always || (rows.length && (a.act !== 'delete' || rv.tab === 'yours')));
   }
   function switchReplayTab(tab) {
     const rv = game.rv;
-    if (!Online.on || rv.tab === tab) return;
+    return; // one list only now: the world's online, this device's offline
     rv.tab = game.replaysTab = tab; rv.sel = 0;
     sound.sfx('climb', 64);
     if (tab === 'world') loadWorldRuns();
@@ -840,15 +858,7 @@
     const rv = game.rv;
     const rep = replayRows(rv)[rv.sel];
     if (act === 'back') toTitle(true);
-    else if (rv.tab === 'world' && rep && act === 'watch') {
-      // a world run: fetch its recording, then watch it
-      rv.fetching = true;
-      findRun(rep.id).then((run) => {
-        rv.fetching = false;
-        if (!run || game.rv !== rv || game.state !== 'replays') { rv.error = !run; return; }
-        watchReplay({ code: run.code, speeds: run.speeds, frames: run.replay, name: run.name, score: run.score, level: run.level });
-      }, () => { rv.fetching = false; rv.error = true; });
-    }
+    else if (rv.tab === 'world' && rep && (act === 'watch' || act === 'challenge')) openChallenge(rep.id, 'replays'); // its options: race or watch
     else if (rv.tab === 'world' && rep && act === 'share') modal.show('share', showReplayCode(rep.id));
     else if (act === 'watch' && rep) watchReplay(rep);
     else if (act === 'challenge' && rep) openChallenge(rep.id, null);
@@ -1002,13 +1012,9 @@
         else sound.sfx('warn'); // an older score, saved before recordings were kept with it
         return;
       }
-      if (sb.fetching) return;
-      sb.fetching = true;
-      findRun(row.run).then((run) => {
-        sb.fetching = false;
-        if (!run || game.sb !== sb) { sb.error = !run; return; }
-        watchReplay({ code: run.code, speeds: run.speeds, frames: run.replay, name: run.name, score: run.score, level: run.level }, sb.tab);
-      }, () => { sb.fetching = false; sb.error = true; });
+      // a world score: its options (race it, ghost on or off, or watch it)
+      if (isReplayCode(row.run)) openChallenge(row.run, sb.tab);
+      else sound.sfx('warn');
     }
   }
 
@@ -1027,7 +1033,9 @@
   function leaveChallenge() {
     const back = game.ch && game.ch.back;
     game.ch = null;
-    if (back) showScores(30, false, back); else toTitle(true);
+    if (back === 'replays') openReplays(false);
+    else if (back) showScores(30, false, back);
+    else toTitle(true);
   }
   function updateChallenge() {
     const ch = game.ch;
@@ -1037,7 +1045,7 @@
     const row = clickRow();
     if (row === 15 && run.track) { ch.ghost = !ch.ghost; sound.sfx('climb', ch.ghost ? 67 : 60); delete pressed.Enter; }
     if (hit('ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD', 'KeyG') && run.track) { ch.ghost = !ch.ghost; sound.sfx('climb', ch.ghost ? 67 : 60); }
-    if (hit('KeyW')) { watchReplay({ code: run.code, speeds: run.speeds, frames: run.replay, name: run.name, score: run.score, level: run.level }, null); return; }
+    if (hit('KeyW')) { watchReplay({ code: run.code, speeds: run.speeds, frames: run.replay, name: run.name, score: run.score, level: run.level, target: run.target || 0 }, null); return; }
     if (hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) {
       const code = Runs.normaliseCode(run.code);
       if (!code) { sound.sfx('warn'); return; }
@@ -1081,7 +1089,16 @@
 
   function fetchWorldBest() {
     if (!Online.on) return;
-    Online.top('all', '', 1).then((rows) => { if (rows && rows[0]) game.worldBest = rows[0]; }, () => {});
+    Online.top('all', '', 1).then((rows) => {
+      const top = rows && rows[0];
+      if (!top) return;
+      // someone else has set a new world best since we last looked: announce it
+      let seen = 0;
+      try { seen = Number(localStorage.getItem('botman.seenBest')) || 0; } catch (e) { /* storage unavailable */ }
+      if (top.score > seen && seen > 0 && top.name !== loadName()) { game.bestNews = { name: top.name, score: top.score, at: game.time }; sound.sfx('power'); }
+      try { localStorage.setItem('botman.seenBest', String(top.score)); } catch (e) { /* storage unavailable */ }
+      game.worldBest = top;
+    }, () => {});
   }
 
   function toTitle(keepMusic) {
@@ -1090,6 +1107,7 @@
     game.lv = null;
     game.titleTime = keepMusic ? TITLE_MAIN : 0; // with the tune already playing, the robot is already up
     game.titleBot = null;
+    game.titleSwapAt = undefined;
     game.titleIdle = 0;
     const saved = loadMenu();
     game.menu = { step: 'mode', value: 1, players: saved.players, cur: 0, speeds: saved.speeds.slice(), run: null };
@@ -1311,10 +1329,22 @@
     game.lifeFlash = 3;
     sound.sfx('power'); // its own rising fanfare, not a bolt's bling
   }
+  // The score to beat on this run code: fixed when the run began (from the record,
+  // or the replay being watched), 0 when there was none.
+  const runTarget = () => (game.record ? game.record.target || 0 : game.replay ? game.replay.rep.target || 0 : 0);
   function addScore(n) {
     const before = Math.floor(game.score / EXTRA_LIFE);
     game.score += n;
     if (Math.floor(game.score / EXTRA_LIFE) > before) giveLife();
+    // passing the best score anyone has posted on this run code: a celebration and a free life
+    const target = runTarget();
+    if (target > 0 && !game.beatTarget && game.score > target) {
+      game.beatTarget = true;
+      game.hiFlash = 4;
+      giveLife();
+      sound.sfx('power');
+      for (let k = 0; k < 4; k++) burst(player.x + (k - 1.5) * 10, player.y - 10 - k * 3, [K.YELLOW, K.WHITE, K.LRED, K.CYAN, K.LGREEN], 12);
+    }
   }
 
   // Bolts the robot touches are collected, even while it tumbles to its death (it
@@ -1432,6 +1462,7 @@
     if (boss.on) { pressed = {}; anyPressed = false; click = null; return; }
     pollGamepads();
     if (game.lifeFlash > 0) game.lifeFlash -= dt;
+    if (game.hiFlash > 0) game.hiFlash -= dt;
     game.time += dt;
     for (const q of game.particles) { q.vy += 200 * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt; }
     game.particles = game.particles.filter((q) => q.life > 0);
@@ -1480,6 +1511,10 @@
         game.titleTime += dt;
         game.tuneShown = Math.max(0, game.tuneShown - dt);
         if (hit('KeyT')) playNextTune();
+        // after a minute and a half on the same tune: the robot comes apart, then
+        // the next tune starts and it rises again with that tune's opening
+        if (game.titleTime > TITLE_SWAP && game.menu.step === 'mode' && game.titleSwapAt === undefined) { game.titleSwapAt = game.titleTime; sound.sfx('clank'); }
+        if (game.titleSwapAt !== undefined && game.titleTime - game.titleSwapAt > 1.3) { game.titleSwapAt = undefined; playNextTune(); }
         game.titleIdle = anyPressed ? 0 : game.titleIdle + dt;
         updateMenu();
         break;
@@ -1506,7 +1541,10 @@
           if (input.pause()) { game.paused = !game.paused; game.pauseSel = 0; sound.sfx('climb', 64); }
           if (game.paused) { updatePauseMenu(); break; }
           inp = liveInput();
-          if (game.record) game.record.frames.push(Runs.encodeInput(inp));
+          if (game.record) {
+            if (game.record.target === undefined) game.record.target = game.codeBest ? game.codeBest.score : 0;
+            game.record.frames.push(Runs.encodeInput(inp));
+          }
         }
         updatePlayer(inp);
         if (game.record && game.record.track) game.record.track.push(ghostSample());
@@ -1844,14 +1882,18 @@
   function drawHud() {
     text(ctx, 'SCORE ' + pad(game.score, 6), OX, OY, K.WHITE);
     if (game.players.length > 1) text(ctx, 'PLAYER ' + (game.cur + 1), OX + 16 * 8, OY, myLook().body);
-    else text(ctx, 'HI ' + pad(Math.max(game.hi, game.score), 6), OX + 16 * 8, OY, K.LGREY);
+    else {
+      // online: the best score anyone has posted on this run code
+      const hi = Online.on ? Math.max(runTarget() || (game.codeBest ? game.codeBest.score : 0), game.score) : Math.max(game.hi, game.score);
+      text(ctx, 'HI ' + pad(hi, 6), OX + 16 * 8, OY, game.beatTarget ? K.YELLOW : K.LGREY);
+    }
     text(ctx, 'LEVEL ' + pad(game.level, 2), OX + 31 * 8, OY, K.YELLOW);
     const left = game.bolts.filter((b) => !b.got).length;
     text(ctx, 'BOLTS ' + pad(left, 2), OX, OY + 8, K.CYAN);
     // the level's name, in the middle of the second line (blinking REPLAY when watching)
     const mid = game.replay && !game.replay.resume && Math.floor(game.time * 2) % 2 === 0 ? 'REPLAY' : game.lv.name;
-    const extra = game.lifeFlash > 0;
-    const shown = extra ? 'EXTRA LIFE!' : mid;
+    const beat = game.hiFlash > 0, extra = beat || game.lifeFlash > 0;
+    const shown = beat ? (Math.floor(game.time * 3) % 2 ? 'NEW HIGH SCORE!' : '+1 LIFE!') : extra ? 'EXTRA LIFE!' : mid;
     text(ctx, shown, OX + Math.floor((10 + 33) / 2 - shown.length / 2) * 8, OY + 8, extra ? BANNER[Math.floor(game.time * 12) % BANNER.length] : mid === 'REPLAY' ? K.YELLOW : K.ORANGE);
     for (let i = 0; i < Math.max(0, game.lives); i++) {
       ctx.drawImage(sprite('life', myLook().body, myLook().trim), OX + SCREEN_W - 14 - i * 14, OY + 10);
@@ -1919,7 +1961,8 @@
       else if (sb.error) centre("COULDN'T REACH THE WORLD TABLE", 12, K.LRED);
       else if (sb.rows && !sb.rows.length) centre(sb.tab === 'daily' ? 'NOBODY HAS PLAYED TODAY YET' : 'NO RUNS YET', 12, K.GREY);
       (sb.rows || []).forEach((e, k) => {
-        const line = pad(k + 1, 2).replace(/^0/, ' ') + '. ' + e.name.padEnd(3) + ' ' + pad(e.score, 6) + ' LV' + pad(e.level, 2) + ' ' + shortCode(e.code).padEnd(9);
+        const on = (game.onlineNames || []).includes(e.name); // playing right now: a star
+        const line = pad(k + 1, 2).replace(/^0/, ' ') + '.' + (on ? '*' : ' ') + e.name.padEnd(3) + ' ' + pad(e.score, 6) + ' LV' + pad(e.level, 2) + ' ' + shortCode(e.code).padEnd(9);
         const sel = k === sb.sel;
         centre(line, top + k, sel ? (blink ? K.YELLOW : K.WHITE) : COLOURS[k]);
         if (sel) ctx.drawImage(sprite('arrow', C64_CYCLE[Math.floor(game.time * 30) % C64_CYCLE.length], SHARED.bolt), OX + 24, OY + (top + k) * 8 + 1);
@@ -1933,7 +1976,7 @@
     else if (!game.scoresFromTitle && game.lastReplay && isReplayCode(game.lastReplay.id) && !post) centre('YOUR REPLAY CODE ' + showReplayCode(game.lastReplay.id), 21, K.WHITE);
     if (game.scoresFromTitle || game.scoresAfterGame) centre('PRESS FIRE', 23, Math.floor(game.time * 2) % 2 ? K.LGREEN : K.DGREY);
     else {
-      centre('FIRE OR CLICK: WATCH   R: CHALLENGE', 22, K.GREY);
+      centre(sb.tab === 'local' ? 'FIRE OR CLICK: WATCH   R: CHALLENGE' : 'FIRE OR CLICK: RACE OR WATCH IT', 22, K.GREY);
       centre((boards.length > 1 ? 'LEFT/RIGHT: TABLE   ' : '') + 'ESC: DONE', 23, K.GREY);
     }
   }
@@ -2054,7 +2097,9 @@
     const m = game.menu;
     centre('(C) 2026', 11, K.CYAN);
     if (game.tuneShown > 0 || game.titleTime < 4) textAt('TUNE ' + pad(game.tune, 3), 31, 11, K.GREY);
-    centre(m.run ? runLabel(m.run) : 'AN ENDLESS GIRDER CLIMB', 12, m.run ? K.YELLOW : K.CYAN);
+    const news = game.bestNews && game.time - game.bestNews.at < 12 ? game.bestNews : null;
+    if (news && !m.run) centre('NEW CHALLENGER! ' + news.name + ' ' + pad(news.score, 6), 12, BANNER[Math.floor(game.time * 10) % BANNER.length]);
+    else centre(m.run ? runLabel(m.run) : 'AN ENDLESS GIRDER CLIMB', 12, m.run ? K.YELLOW : K.CYAN);
     // the best score: the world's when that's higher than this device's own
     const best = game.scores[0], world = game.worldBest;
     if (Online.on) centre('WORLD BEST ' + pad(world ? world.score : 0, 6) + (world ? ' ' + world.name : ''), 14, K.ORANGE);
@@ -2062,6 +2107,8 @@
     if (Online.on) {
       const n = game.online;
       if (n > 0) centre(n + (n === 1 ? ' PLAYER' : ' PLAYERS') + ' ONLINE NOW', 15, K.LGREEN);
+      const names = (game.onlineNames || []).slice(0, 8);
+      if (n > 0 && names.length && menuRow() > 16) centre(names.map((x) => '*' + x).join(' '), 16, K.WHITE);
     }
 
     // The questions. Answered ones show their number; the current one blinks.
@@ -2142,12 +2189,7 @@
   function drawReplays() {
     const rv = game.rv;
     centre('REPLAYS', 1, K.YELLOW, 2);
-    if (Online.on) {
-      // the two lists: this device's own, and the latest runs anyone has played
-      const tab = (t, label) => (rv.tab === t ? '>' + label + '<' : ' ' + label + ' ');
-      textAt(tab('yours', 'YOURS'), 9, 3, rv.tab === 'yours' ? K.YELLOW : K.GREY);
-      textAt(tab('world', 'WORLD'), 24, 3, rv.tab === 'world' ? K.YELLOW : K.GREY);
-    }
+    if (Online.on) centre('THE LATEST RUNS, NEWEST FIRST', 3, K.GREY);
     const rows = replayRows(rv);
     if (rv.tab === 'world' && (rv.loading || rv.error || rv.fetching)) {
       centre(rv.loading ? 'LOADING...' : rv.fetching ? 'FETCHING THE REPLAY...' : "COULDN'T REACH THE WORLD DATABASE", 10, rv.error ? K.LRED : K.GREY);
@@ -2185,6 +2227,7 @@
   // 0.12s a row): the robot rises out of the bar a third at a time on do, mi and
   // so, holds its arms wide while the chord rings, and sets off when the tune does.
   const TITLE_NOTES = [0.48, 1.56, 2.64], TITLE_MAIN = 4.2;
+  const TITLE_SWAP = 90; // seconds on one tune before the robot falls apart and the next begins
   const BAR_SPAN = (BANNER_R + 1 - BANNER_L) * 8 - 24; // how far along the bar it can go
 
   // Its routine is made up as it goes, from its real moves, so no two visits to
@@ -2222,6 +2265,17 @@
   function drawTitleRobot(t) {
     const top = OY + 6 * 8;                  // top edge of the bar
     const left = OX + BANNER_L * 8 + 8;
+    if (game.titleSwapAt !== undefined && game.titleBotAt) {
+      // coming apart: its parts fly up and away, then fall out of sight
+      const u = t - game.titleSwapAt, img = sprite('stand', LOOKS[0].body, LOOKS[0].trim);
+      PIECES.forEach(([sx, sy, w, h], k) => {
+        const dir = k % 2 ? 1 : -1;
+        const x = game.titleBotAt.x + sx + dir * (6 + k * 5) * u * 3;
+        const y = game.titleBotAt.y + sy - 40 * u + 90 * u * u;
+        ctx.drawImage(img, sx, sy, w, h, Math.round(x), Math.round(y), w, h);
+      });
+      return;
+    }
     if (t < TITLE_MAIN) {
       // rising a third at a time, each step on one of the opening's notes
       const img = sprite('arrive', LOOKS[0].body, LOOKS[0].trim);
@@ -2267,6 +2321,7 @@
     }
     const img = sprite(name, LOOKS[0].body, LOOKS[0].trim, flip, rot);
     const x0 = Math.round(left + x), y0 = Math.round(rot ? top - 6 - img.height / 2 - lift : top - img.height - lift);
+    game.titleBotAt = { x: x0, y: y0 + img.height - 12 }; // where it stands, should it come apart
     const ring = daze !== undefined && dazeRing(flip ? x0 + img.width - 3 : x0 + 3, y0 - 5, daze);
     if (ring) ring(false);
     ctx.drawImage(img, x0, y0);

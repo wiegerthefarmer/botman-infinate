@@ -36,11 +36,13 @@ service cloud.firestore {
     match /runs/{id} {
       allow read: if true;
       allow create: if id.matches('^[0-9]{12}$')
-        && request.resource.data.keys().hasOnly(['name', 'score', 'level', 'code', 'speeds', 'replay', 'track', 'created', 'v'])
+        && request.resource.data.keys().hasOnly(['name', 'score', 'level', 'code', 'speeds', 'replay', 'track', 'target', 'created', 'v'])
         && request.resource.data.keys().hasAll(['name', 'score', 'level', 'code', 'speeds', 'replay', 'track', 'created', 'v'])
         && validHead(request.resource.data)
         && request.resource.data.replay is string && request.resource.data.replay.size() > 0 && request.resource.data.replay.size() < 300000
-        && request.resource.data.track is string && request.resource.data.track.size() < 400000;
+        && request.resource.data.track is string && request.resource.data.track.size() < 400000
+        // the best score on the code when the run began (what it had to beat), if known
+        && (!('target' in request.resource.data) || (request.resource.data.target is int && request.resource.data.target >= 0 && request.resource.data.target <= 9999999));
       allow update, delete: if false;
     }
 
@@ -55,7 +57,9 @@ service cloud.firestore {
     match /presence/{id} {
       allow read: if true;
       allow create, update: if id.matches('^[0-9a-f]{20}$')
-        && request.resource.data.keys().hasOnly(['seen'])
+        && request.resource.data.keys().hasOnly(['seen', 'name'])
+        && request.resource.data.keys().hasAll(['seen'])
+        && (!('name' in request.resource.data) || (request.resource.data.name is string && request.resource.data.name.matches('^[A-Z0-9.! ]{1,3}$')))
         && request.resource.data.seen is timestamp
         && request.resource.data.seen > request.time - duration.value(10, 'm')
         && request.resource.data.seen < request.time + duration.value(10, 'm');

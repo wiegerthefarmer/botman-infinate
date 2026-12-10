@@ -65,6 +65,10 @@ the browser key for the project, and under **Application restrictions** choose
   saved run (S on the replays screen) stores it too.
 - Anyone can then type the replay code under **Challenge a replay** to race that
   run (ghost on or off) or watch it.
+- Each open page checks in once a minute (`presence/<id>`, with the player's
+  initials if known), so the title can show how many people are on, and who.
+- **After changing `docs/firestore.rules`, publish it again** in the Firebase
+  console (Firestore Database → Rules), or new kinds of data will be refused.
 - The first time you post, the game asks for your three initials. After that it
   remembers them.
 - The high-score screen has three tables: **YOURS** (this device), **WORLD**
