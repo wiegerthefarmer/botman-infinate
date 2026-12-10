@@ -29,8 +29,9 @@ function fakeFirestore() {
     }
     if (opts.method === 'POST' && path.endsWith(':runQuery')) {
       const q = JSON.parse(opts.body).structuredQuery;
-      const docs = (store[q.from[0].collectionId] || []).slice()
-        .sort((a, b) => Number(b.fields.score.integerValue) - Number(a.fields.score.integerValue)).slice(0, q.limit);
+      const by = q.orderBy[0].field.fieldPath;
+      const val = (d) => (by === 'created' ? Date.parse(d.fields.created.timestampValue) : Number(d.fields[by].integerValue));
+      const docs = (store[q.from[0].collectionId] || []).slice().sort((a, b) => val(b) - val(a)).slice(0, q.limit);
       const keep = q.select.fields.map((f) => f.fieldPath);
       return json(docs.map((d) => ({ document: { name: d.name, fields: Object.fromEntries(Object.entries(d.fields).filter(([k]) => keep.includes(k))) } })));
     }
@@ -98,4 +99,16 @@ test('players online: each browser keeps one presence entry, and they are counte
   assert.strictEqual(await o.countPlayers(), 2);
   assert.ok(fake.calls.some((c) => c.url.includes(':runAggregationQuery')));
   assert.ok(!fake.calls.some((c) => c.url.includes(':runQuery') && !c.url.includes('Aggregation')));
+});
+
+test('the latest runs: newest first, with their replay codes, without their recordings', async () => {
+  const fake = fakeFirestore();
+  const o = create({ projectId: 'demo', apiKey: 'k' }, fake.fetch);
+  await o.submit({ id: '111111111111', name: 'SAM', score: 100, level: 1, code: 'K7QF-2M9X', speeds: [4], replay: 'AAAA', track: '' });
+  await o.submit({ id: '222222222222', name: 'BOB', score: 900, level: 2, code: 'K7QF-2M9X', speeds: [3], replay: 'BBBB', track: '' });
+  fake.store.runs[0].fields.created = { timestampValue: '2026-01-01T00:00:00.000Z' };
+  fake.store.runs[1].fields.created = { timestampValue: '2026-01-02T00:00:00.000Z' };
+  const rows = await o.recentRuns(5);
+  assert.deepStrictEqual(rows.map((r) => [r.id, r.name]), [['222222222222', 'BOB'], ['111111111111', 'SAM']]);
+  assert.ok(rows.every((r) => !('replay' in r) && r.when > 0));
 });

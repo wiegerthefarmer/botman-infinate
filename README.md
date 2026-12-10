@@ -149,6 +149,11 @@ it. The challenge screen shows whose run it is and lets you:
 R on any table row or saved replay opens its challenge. Until the world database
 is switched on, codes find runs on this device only.
 
+With the world database on, the replays screen has two lists: **YOURS** (runs
+played on this device) and **WORLD** (the latest runs anyone has played, newest
+first), picked with left/right or a click. A browser with no runs of its own opens
+on WORLD.
+
 On the replays screen you can also **watch** a run (hold fire to speed it up),
 **share** it (S shows its code; I lets you type one, or paste an old long replay
 text) and **delete** it.

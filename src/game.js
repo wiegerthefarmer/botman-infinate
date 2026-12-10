@@ -731,9 +731,22 @@
     const list = loadReplays();
     // runs saved before replay codes existed get one now
     if (list.some((r) => !isReplayCode(r.id))) { list.forEach((r) => { if (!isReplayCode(r.id)) r.id = newReplayCode(); }); saveReplays(list); }
-    game.rv = { list, sel: 0 };
+    // two lists when the world database is on: YOURS (this device) and WORLD (the
+    // latest runs anyone has played); a device with none of its own starts on WORLD
+    const tab = Online.on ? game.replaysTab || (list.length ? 'yours' : 'world') : 'yours';
+    game.rv = { list, sel: 0, tab, world: null, loading: false, error: false };
+    if (tab === 'world') loadWorldRuns();
     if (restartMusic) sound.theme(game.tune);
   }
+  function loadWorldRuns() {
+    const rv = game.rv;
+    rv.loading = true; rv.error = false;
+    Online.recentRuns(12).then(
+      (rows) => { if (game.rv === rv) { rv.world = rows || []; rv.loading = false; rv.sel = Math.min(rv.sel, Math.max(0, rv.world.length - 1)); } },
+      () => { if (game.rv === rv) { rv.loading = false; rv.error = true; } },
+    );
+  }
+  const replayRows = (rv) => (rv.tab === 'world' ? rv.world || [] : rv.list);
 
   // The replays screen's commands, as words on the screen: a key and a name, and
   // a click (or tap) on one does it.
@@ -770,33 +783,58 @@
     return a ? a.act : null;
   }
 
+  function replayActions(rv) {
+    const rows = replayRows(rv);
+    return REPLAY_ACTIONS.filter((a) => a.always || (rows.length && (a.act !== 'delete' || rv.tab === 'yours')));
+  }
+  function switchReplayTab(tab) {
+    const rv = game.rv;
+    if (!Online.on || rv.tab === tab) return;
+    rv.tab = game.replaysTab = tab; rv.sel = 0;
+    sound.sfx('climb', 64);
+    if (tab === 'world') loadWorldRuns();
+  }
   function updateReplays() {
     const rv = game.rv;
-    if (modal.open) return;
-    // a click on a run picks it; a click on a command does it
+    if (modal.open || rv.fetching) return;
+    const rows = replayRows(rv);
+    // a click on a run picks it; a click on a tab or a command does it
     if (click) {
       delete pressed.Enter;
       const row = clickRow();
-      if (row >= 6 && row < 6 + rv.list.length) { rv.sel = row - 6; sound.sfx('climb', 64); return; }
-      const act = actionAt(rv.list.length ? REPLAY_ACTIONS : REPLAY_ACTIONS.filter((a) => a.always));
+      if (row === 3 && Online.on) { switchReplayTab(click.x < SCREEN_W / 2 ? 'yours' : 'world'); return; }
+      if (row >= 6 && row < 6 + rows.length) { rv.sel = row - 6; sound.sfx('climb', 64); return; }
+      const act = actionAt(replayActions(rv));
       if (act) { replayAction(act); return; }
     }
+    if (hit('ArrowLeft', 'KeyA')) { switchReplayTab('yours'); return; }
+    if (hit('ArrowRight', 'KeyD')) { switchReplayTab('world'); return; }
     if (hit('ArrowUp', 'KeyW') && rv.sel > 0) { rv.sel--; sound.sfx('climb', 64); }
-    if (hit('ArrowDown', 'KeyS') && rv.sel < rv.list.length - 1) { rv.sel++; sound.sfx('climb', 60); }
+    if (hit('ArrowDown', 'KeyS') && rv.sel < rows.length - 1) { rv.sel++; sound.sfx('climb', 60); }
     if (hit('Escape')) { toTitle(true); return; }
     if (hit('KeyI')) { replayAction('import'); return; }
-    if (!rv.list.length) { if (hit('Space', 'Enter', 'PadStart')) toTitle(true); return; }
+    if (!rows.length) { if (hit('Space', 'Enter', 'PadStart')) toTitle(true); return; }
     if (hit('KeyR')) { replayAction('challenge'); return; }
     if (hit('KeyS')) replayAction('share');
-    else if (hit('Delete')) replayAction('delete');
+    else if (hit('Delete') && rv.tab === 'yours') replayAction('delete');
     else if (hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) replayAction('watch');
   }
 
   function replayAction(act) {
     if (game.state !== 'replays') return;
     const rv = game.rv;
-    const rep = rv.list[rv.sel];
+    const rep = replayRows(rv)[rv.sel];
     if (act === 'back') toTitle(true);
+    else if (rv.tab === 'world' && rep && act === 'watch') {
+      // a world run: fetch its recording, then watch it
+      rv.fetching = true;
+      findRun(rep.id).then((run) => {
+        rv.fetching = false;
+        if (!run || game.rv !== rv || game.state !== 'replays') { rv.error = !run; return; }
+        watchReplay({ code: run.code, speeds: run.speeds, frames: run.replay, name: run.name, score: run.score, level: run.level });
+      }, () => { rv.fetching = false; rv.error = true; });
+    }
+    else if (rv.tab === 'world' && rep && act === 'share') modal.show('share', showReplayCode(rep.id));
     else if (act === 'watch' && rep) watchReplay(rep);
     else if (act === 'challenge' && rep) openChallenge(rep.id, null);
     else if (act === 'share' && rep) {
@@ -2049,14 +2087,25 @@
   function drawReplays() {
     const rv = game.rv;
     centre('REPLAYS', 1, K.YELLOW, 2);
-    if (!rv.list.length) {
-      centre('NO SAVED RUNS YET', 8, K.WHITE);
-      centre('EVERY RUN YOU PLAY IS SAVED HERE.', 10, K.GREY);
-      drawActions(REPLAY_ACTIONS.filter((a) => a.always));
+    if (Online.on) {
+      // the two lists: this device's own, and the latest runs anyone has played
+      const tab = (t, label) => (rv.tab === t ? '>' + label + '<' : ' ' + label + ' ');
+      textAt(tab('yours', 'YOURS'), 9, 3, rv.tab === 'yours' ? K.YELLOW : K.GREY);
+      textAt(tab('world', 'WORLD'), 24, 3, rv.tab === 'world' ? K.YELLOW : K.GREY);
+    }
+    const rows = replayRows(rv);
+    if (rv.tab === 'world' && (rv.loading || rv.error || rv.fetching)) {
+      centre(rv.loading ? 'LOADING...' : rv.fetching ? 'FETCHING THE REPLAY...' : "COULDN'T REACH THE WORLD DATABASE", 10, rv.error ? K.LRED : K.GREY);
+      if (!rv.fetching) { drawActions(replayActions(rv)); return; }
+    }
+    if (!rows.length) {
+      centre(rv.tab === 'world' ? 'NO RUNS IN THE WORLD YET' : 'NO SAVED RUNS YET', 8, K.WHITE);
+      centre(rv.tab === 'world' ? 'BE THE FIRST!' : 'EVERY RUN YOU PLAY IS SAVED HERE.', 10, K.GREY);
+      drawActions(replayActions(rv));
       return;
     }
     textAt('RUN        WHO  SCORE   LV  DATE', 3, 4, K.GREY);
-    rv.list.forEach((r, i) => {
+    rows.forEach((r, i) => {
       const sel = i === rv.sel;
       const when = r.when ? new Date(r.when).toISOString().slice(5, 10) : '-----';
       const run = shortCode(r.code);
@@ -2064,9 +2113,9 @@
       textAt(line, 3, 6 + i, sel ? K.YELLOW : K.LBLUE);
       if (sel) ctx.drawImage(sprite('arrow', C64_CYCLE[Math.floor(game.time * 30) % C64_CYCLE.length], SHARED.bolt), OX + 4, OY + (6 + i) * 8 + 1);
     });
-    const cur = rv.list[rv.sel];
+    const cur = rows[rv.sel];
     if (cur) centre('REPLAY CODE ' + showReplayCode(cur.id), 19, K.WHITE);
-    drawActions(REPLAY_ACTIONS);
+    drawActions(replayActions(rv));
   }
   const C64_CYCLE = [K.WHITE, K.RED, K.CYAN, K.PURPLE, K.GREEN, K.BLUE, K.YELLOW, K.ORANGE, K.BROWN, K.LRED, K.DGREY, K.GREY, K.LGREEN, K.LBLUE, K.LGREY];
 
