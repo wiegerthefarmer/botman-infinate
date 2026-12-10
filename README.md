@@ -134,7 +134,7 @@ The title screen offers seven choices (eight with a saved run to continue):
 4. **Challenge a replay:** type a replay code (below) and race that run.
 5. **Replays:** every run you play is recorded as your joystick input, frame by
    frame, and saved when it ends (the last 12 are kept).
-6. **High scores:** the tables (YOURS, WORLD, TODAY), until you press Esc.
+6. **High scores:** the WORLD (all-time) and TODAY (daily run) tables, until you press Esc.
 7. **Reset the C64:** back to the power-on screen, as if switched off and on.
 
 **Replay codes.** Every saved run gets a 12-digit replay code, like a friend code
@@ -186,7 +186,8 @@ and replays stay on each player's device.
 The top 8 scores are kept in your browser. If you make the table, you enter three
 initials: up/down changes a letter, left/right moves between letters, and fire
 finishes; typing works too. Your initials are remembered after the first time
-and also sign your saved runs. The title shows the world's best score when that's higher than yours.
+and also sign your saved runs. With the world database on, only the world tables are shown, the title shows
+the WORLD BEST, and your initials are asked for once and then remembered.
 
 Each score keeps its run code and its recording. On the table (yours and the world
 tables alike), pick a score with up/down and press fire, or click it, to watch that

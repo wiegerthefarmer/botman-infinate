@@ -637,7 +637,8 @@
   // their initials, best first (pre-filled with the remembered ones).
   function endGame(quit) {
     game.lastReplay = saveRun(quit);
-    const queue = game.players.map((P, i) => i).filter((i) => qualifies(game.players[i].score))
+    // (online, the tables are the world's: initials are only asked for once, below)
+    const queue = Online.on ? [] : game.players.map((P, i) => i).filter((i) => qualifies(game.players[i].score))
       .sort((a, b) => game.players[b].score - game.players[a].score);
     // The world table needs a name: if nobody has entered initials yet, ask the best player.
     const best = game.players.reduce((b, P, i) => (P.score > game.players[b].score ? i : b), 0);
@@ -867,7 +868,9 @@
   }
 
   // High scores: YOURS (this device), WORLD (all-time) and TODAY (the daily run).
-  const BOARDS = () => (Online.on ? ['local', 'world', 'daily'] : ['local']);
+  // With the world database on, only the world tables; this device's own table is
+  // only for when it's off.
+  const BOARDS = () => (Online.on ? ['world', 'daily'] : ['local']);
   const BOARD_NAMES = { local: 'YOURS', world: 'WORLD', daily: 'TODAY' };
 
   // fromMenu: picked from the title menu, so it stays until left, and the music
@@ -1961,7 +1964,7 @@
     centre(m.run ? runLabel(m.run) : 'AN ENDLESS GIRDER CLIMB', 12, m.run ? K.YELLOW : K.CYAN);
     // the best score: the world's when that's higher than this device's own
     const best = game.scores[0], world = game.worldBest;
-    if (world && (!best || world.score > best.score)) centre('WORLD BEST ' + pad(world.score, 6) + ' ' + world.name, 14, K.ORANGE);
+    if (Online.on) centre('WORLD BEST ' + pad(world ? world.score : 0, 6) + (world ? ' ' + world.name : ''), 14, K.ORANGE);
     else centre(best ? 'HI SCORE ' + pad(best.score, 6) + ' ' + best.name : 'HI SCORE ' + pad(0, 6), 14, K.ORANGE);
     if (Online.on) {
       const n = game.online;
