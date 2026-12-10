@@ -76,3 +76,9 @@ the browser key for the project, and under **Application restrictions** choose
   with a made-up replay. If that ever happens, the fake can be deleted in the
   Firebase console. Automatic checking (re-playing each posted run to confirm its
   score) could be added later.
+
+## Players online
+
+The title screen shows how many people have the page open. Each browser keeps one
+document in `presence` up to date every 45 seconds; those seen in the last 100
+seconds are counted. Publish the updated `firestore.rules` for this to work.

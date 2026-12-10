@@ -15,12 +15,11 @@ main {
   gap: 16px;
 }
 
-/* Scale the 384x272 C64 picture up with hard pixel edges. */
+/* The picture is enlarged by whole numbers in the canvas, then smoothed down to the window. */
 #game {
   width: min(100vw, calc(100vh * 384 / 272), 1152px);
   aspect-ratio: 384 / 272;
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
+  image-rendering: auto;
   touch-action: none;
 }
 

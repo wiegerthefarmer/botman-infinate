@@ -10,6 +10,7 @@
   'use strict';
 
   const TIMEOUT_MS = 8000;
+  const PRESENT_MS = 100000;
 
   function create(config, fetchImpl) {
     const cfg = config || {};
@@ -104,7 +105,34 @@
         .map((r) => clean({ id: r.document.name, ...plain(r.document.fields) }));
     }
 
-    return { on, submit, top, fetchRun };
+    // Presence: each browser keeps one small document up to date while its page is
+    // open; whoever was seen in the last PRESENT_MS counts as playing now.
+    async function ping(id) {
+      if (!on || !/^[0-9a-f]{20}$/.test(id || '')) return false;
+      await call(`${base}/presence/${id}?updateMask.fieldPaths=seen&${key}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fields: { seen: { timestampValue: new Date().toISOString() } } }),
+      });
+      return true;
+    }
+
+    async function countPlayers() {
+      if (!on) return null;
+      const query = {
+        structuredQuery: {
+          from: [{ collectionId: 'presence' }],
+          select: { fields: [{ fieldPath: '__name__' }] },
+          where: { fieldFilter: { field: { fieldPath: 'seen' }, op: 'GREATER_THAN_OR_EQUAL', value: { timestampValue: new Date(Date.now() - PRESENT_MS).toISOString() } } },
+          limit: 999,
+        },
+      };
+      const rows = await call(`${base}:runQuery?${key}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(query),
+      });
+      return (Array.isArray(rows) ? rows : []).filter((r) => r && r.document).length;
+    }
+
+    return { on, submit, top, fetchRun, ping, countPlayers };
   }
 
   const api = { create };

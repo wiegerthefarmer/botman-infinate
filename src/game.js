@@ -58,8 +58,8 @@
   view.addEventListener('pointerdown', (e) => {
     sound.init(); anyPressed = true; pressed.Enter = true; pressed.Tap = true;
     const r = view.getBoundingClientRect();
-    const px = ((e.clientX - r.left) / r.width) * view.width, py = ((e.clientY - r.top) / r.height) * view.height;
-    const borderless = view.width === SCREEN_W;
+    const borderless = document.body.classList.contains('playing');
+    const px = ((e.clientX - r.left) / r.width) * (borderless ? SCREEN_W : CANVAS_W), py = ((e.clientY - r.top) / r.height) * (borderless ? SCREEN_H : CANVAS_H);
     click = { x: borderless ? px : px - OX, y: borderless ? py : py - OY };
   });
   let click = null;
@@ -365,6 +365,21 @@
     frame: 0,
   };
   const player = {};
+  game.online = 0; // players on right now, from the world database
+  if (Online.on) {
+    let id = '';
+    try { id = localStorage.getItem('boltwalker.pid') || ''; } catch (e) { /* storage unavailable */ }
+    if (!/^[0-9a-f]{20}$/.test(id)) {
+      id = Array.from({ length: 20 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+      try { localStorage.setItem('boltwalker.pid', id); } catch (e) { /* storage unavailable */ }
+    }
+    const beat = () => {
+      if (document.hidden) return;
+      Online.ping(id).then(() => Online.countPlayers()).then((n) => { if (n !== null) game.online = n; }, () => {});
+    };
+    beat();
+    setInterval(beat, 45000);
+  }
   game.tune = loadTune();
   game.tuneShown = 0;
   game.demo = { soundWasOn: false };
@@ -498,7 +513,7 @@
 
   // Paused: RESUME, RESTART RUN or QUIT TO TITLE, picked with up/down and fire, or
   // by clicking (R restarts and Q quits at once).
-  const PAUSE_ITEMS = ['RESUME', 'RESTART RUN', 'QUIT TO TITLE'];
+  const PAUSE_ITEMS = ['RESUME', 'SAVE AND QUIT', 'RESTART RUN', 'QUIT TO TITLE'];
   function updatePauseMenu() {
     let pick = -1;
     if (click) {
@@ -511,11 +526,12 @@
     if (hit('ArrowUp', 'KeyW')) { game.pauseSel = (game.pauseSel + n - 1) % n; sound.sfx('climb', 67); }
     if (hit('ArrowDown', 'KeyS')) { game.pauseSel = (game.pauseSel + 1) % n; sound.sfx('climb', 60); }
     if (hit('Space', 'Enter', 'KeyZ', 'KeyX')) pick = game.pauseSel;
-    if (hit('KeyQ')) pick = 2;
-    if (hit('KeyR')) pick = 1;
+    if (hit('KeyQ')) pick = 3;
+    if (hit('KeyR')) pick = 2;
     if (pick === 0) game.paused = false;
-    if (pick === 1) restartRun();
-    if (pick === 2) quitToTitle();
+    if (pick === 1) saveAndQuit();
+    if (pick === 2) restartRun();
+    if (pick === 3) quitToTitle();
   }
 
   // Start this run again from level 1, same code and speeds, racing the same ghost.
@@ -523,8 +539,40 @@
   function restartRun() {
     const ghost = game.startGhost;
     sound.sfx('bolt');
-    beginRun(game.run.code, game.record.speeds.slice(), null);
+    beginRun(game.run.code, game.players.map((P) => P.speed), null);
     game.ghost = game.startGhost = ghost;
+  }
+
+  // A run set aside to carry on later: each player's score, lives, level and bolts.
+  // Carrying on starts the current level afresh, and the run isn't recorded.
+  const SAVE_KEY = 'boltwalker.saved';
+  function loadSaved() {
+    try {
+      const v = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
+      if (v && Runs.normaliseCode(v.code) && Array.isArray(v.players) && v.players.length >= 1 && v.players.length <= 4
+        && v.players.every((P) => P && P.score >= 0 && P.lives >= 0 && P.level >= 1 && P.speed >= 1 && P.speed <= 8)
+        && v.cur >= 0 && v.cur < v.players.length) return v;
+    } catch (e) { /* storage unavailable or bad data */ }
+    return null;
+  }
+  function saveAndQuit() {
+    saveTurn();
+    const players = game.players.map((P) => ({ score: P.score, lives: P.lives, level: P.level, speed: P.speed, got: P.got || null }));
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ code: game.run.code, cur: game.cur, players })); } catch (e) { /* storage unavailable */ }
+    game.paused = false;
+    game.record = null;
+    sound.sfx('bolt');
+    sound.stop();
+    toTitle(false);
+  }
+  function continueRun(v) {
+    beginRun(v.code, v.players.map((P) => P.speed), null);
+    game.record = null;
+    game.ghost = game.startGhost = null;
+    game.players = v.players.map((P) => ({ ...P }));
+    loadTurn(v.cur);
+    startLevel(game.level, game.players[v.cur].got);
+    try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* storage unavailable */ }
   }
 
   function quitToTitle() {
@@ -913,7 +961,9 @@
     if (!keepMusic) playNextTune();
   }
 
-  const MODES = ['NEW RUN', 'DAILY RUN', 'ENTER A RUN CODE', 'CHALLENGE A REPLAY', 'REPLAYS', 'RESET THE C64'];
+  const MODES = ['NEW RUN', 'DAILY RUN', 'ENTER A RUN CODE', 'CHALLENGE A REPLAY', 'REPLAYS', 'RESET THE C64', 'CONTINUE SAVED RUN'];
+  const modeCount = () => (loadSaved() ? MODES.length : MODES.length - 1);
+  const MENU_ROW = 17;
 
   // Back to the power-on screen, as if the machine had been switched off and on:
   // a moment of black, then the blue screen and LOAD"*",8,1 again.
@@ -985,11 +1035,11 @@
     if (m.step === 'rcode') { updateReplayCodeEntry(m); return; }
     if (m.step === 'mode') {
       let pick = 0;
-      for (let n = 1; n <= MODES.length; n++) if (hit('Digit' + n, 'Numpad' + n)) pick = n;
+      for (let n = 1; n <= modeCount(); n++) if (hit('Digit' + n, 'Numpad' + n)) pick = n;
       const row = clickRow();
-      if (row >= 18 && row < 18 + MODES.length) { pick = row - 17; m.value = pick; delete pressed.Enter; }
+      if (row >= MENU_ROW && row < MENU_ROW + modeCount()) { pick = row - MENU_ROW + 1; m.value = pick; delete pressed.Enter; }
       if (hit('ArrowUp', 'KeyW', 'ArrowLeft', 'KeyA')) { m.value = Math.max(1, m.value - 1); sound.sfx('climb', 60 + m.value); }
-      if (hit('ArrowDown', 'KeyS', 'ArrowRight', 'KeyD')) { m.value = Math.min(MODES.length, m.value + 1); sound.sfx('climb', 60 + m.value); }
+      if (hit('ArrowDown', 'KeyS', 'ArrowRight', 'KeyD')) { m.value = Math.min(modeCount(), m.value + 1); sound.sfx('climb', 60 + m.value); }
       if (!pick && hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) pick = m.value;
       if (!pick) return;
       sound.sfx('bolt');
@@ -999,6 +1049,7 @@
       if (pick === 4) { m.step = 'rcode'; m.rcode = { digits: Array(12).fill(' '), pos: 0 }; return; }
       if (pick === 5) { openReplays(false); return; }
       if (pick === 6) { resetC64(); return; }
+      if (pick === 7) { continueRun(loadSaved()); return; }
       m.step = 'players'; m.value = m.players;
       return;
     }
@@ -1116,6 +1167,20 @@
     return Math.abs(x - player.x) < hw + PW / 2 - 1 && Math.abs(y - (player.y - h / 2)) < hh + h / 2 - 1;
   }
 
+  // Extra lives: one for every EXTRA_LIFE points, and one for clearing every fifth level.
+  const EXTRA_LIFE = 5000, LEVEL_LIFE = 5, MAX_LIVES = 6;
+  function giveLife() {
+    if (game.lives >= MAX_LIVES) return;
+    game.lives += 1;
+    game.lifeFlash = 2;
+    sound.sfx('bolt');
+  }
+  function addScore(n) {
+    const before = Math.floor(game.score / EXTRA_LIFE);
+    game.score += n;
+    if (Math.floor(game.score / EXTRA_LIFE) > before) giveLife();
+  }
+
   function updateWorld(dt) {
     const lv = game.lv;
 
@@ -1123,7 +1188,7 @@
       if (b.got) continue;
       if (overlapsPlayer(b.x * TILE + 4, b.row * TILE + 4, 3, 3)) {
         b.got = true;
-        game.score += 100;
+        addScore(100);
         sound.sfx('bolt');
         burst(b.x * TILE + 4, b.row * TILE + 4, [K.YELLOW, K.WHITE, K.ORANGE], 10);
         triggerEffects(game.bolts.indexOf(b), true);
@@ -1134,7 +1199,8 @@
       game.timer = 2.6;
       game.clearClock = 0;
       game.bonus = 500 + game.level * 100;
-      game.score += game.bonus;
+      addScore(game.bonus);
+      if (game.level % LEVEL_LIFE === 0) giveLife();
       sound.song('clear');
       return;
     }
@@ -1213,6 +1279,7 @@
   function update(dt) {
     if (boss.on) { pressed = {}; anyPressed = false; click = null; return; }
     pollGamepads();
+    if (game.lifeFlash > 0) game.lifeFlash -= dt;
     game.time += dt;
     for (const q of game.particles) { q.vy += 200 * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt; }
     game.particles = game.particles.filter((q) => q.life > 0);
@@ -1288,7 +1355,7 @@
           if (input.pause()) { game.paused = !game.paused; game.pauseSel = 0; sound.sfx('climb', 64); }
           if (game.paused) { updatePauseMenu(); break; }
           inp = liveInput();
-          game.record.frames.push(Runs.encodeInput(inp));
+          if (game.record) game.record.frames.push(Runs.encodeInput(inp));
         }
         updatePlayer(inp);
         if (game.record && game.record.track) game.record.track.push(ghostSample());
@@ -1629,7 +1696,9 @@
     text(ctx, 'BOLTS ' + pad(left, 2), OX, OY + 8, K.CYAN);
     // the level's name, in the middle of the second line (blinking REPLAY when watching)
     const mid = game.replay && Math.floor(game.time * 2) % 2 === 0 ? 'REPLAY' : game.lv.name;
-    text(ctx, mid, OX + Math.floor((10 + 33) / 2 - mid.length / 2) * 8, OY + 8, mid === 'REPLAY' ? K.YELLOW : K.ORANGE);
+    const extra = game.lifeFlash > 0;
+    const shown = extra ? 'EXTRA LIFE!' : mid;
+    text(ctx, shown, OX + Math.floor((10 + 33) / 2 - shown.length / 2) * 8, OY + 8, extra ? K.LGREEN : mid === 'REPLAY' ? K.YELLOW : K.ORANGE);
     for (let i = 0; i < Math.max(0, game.lives); i++) {
       ctx.drawImage(sprite('life', myLook().body, myLook().trim), OX + SCREEN_W - 14 - i * 14, OY + 10);
     }
@@ -1826,6 +1895,10 @@
     centre(m.run ? runLabel(m.run) : 'AN ENDLESS GIRDER CLIMB', 12, m.run ? K.YELLOW : K.CYAN);
     const best = game.scores[0];
     centre(best ? 'HI SCORE ' + pad(best.score, 6) + ' ' + best.name : 'HI SCORE ' + pad(0, 6), 14, K.ORANGE);
+    if (Online.on) {
+      const n = game.online;
+      if (n > 0) centre(n + (n === 1 ? ' PLAYER' : ' PLAYERS') + ' ONLINE NOW', 15, K.LGREEN);
+    }
     for (let c = 4; c <= 35; c++) cell(c, 16, K.GREEN);
 
     // The questions. Answered ones show their number; the current one blinks.
@@ -1836,11 +1909,11 @@
       else centre(str, 24, K.DGREY);
     };
     if (m.step === 'mode') {
-      MODES.forEach((label, i) => {
+      MODES.slice(0, modeCount()).forEach((label, i) => {
         const sel = m.value === i + 1;
         const extra = i === 1 ? '  ' + Runs.dailyCode().slice(6) : '';
-        textAt((i + 1) + '  ' + label + extra, 8, 18 + i, sel ? K.YELLOW : K.LBLUE);
-        if (sel) arrow(18 + i);
+        textAt((i + 1) + '  ' + label + extra, 8, MENU_ROW + i, sel ? K.YELLOW : K.LBLUE);
+        if (sel) arrow(MENU_ROW + i);
       });
       hint('UP/DOWN TO CHOOSE  FIRE TO PICK');
       return;
@@ -2098,10 +2171,15 @@
   function present() {
     const playing = PLAYING.has(game.state);
     const w = playing ? SCREEN_W : CANVAS_W, h = playing ? SCREEN_H : CANVAS_H;
-    if (view.width !== w || view.height !== h) { view.width = w; view.height = h; vctx.imageSmoothingEnabled = false; }
+    // Blow the picture up by a whole number first, so the browser's own scaling to the
+    // window only has to shrink it slightly: pixels stay even instead of uneven.
+    const shown = view.clientWidth * (window.devicePixelRatio || 1);
+    const k = Math.max(1, Math.min(8, Math.ceil(shown / w)));
+    if (view.width !== w * k || view.height !== h * k) { view.width = w * k; view.height = h * k; }
+    vctx.imageSmoothingEnabled = false;
     document.body.classList.toggle('playing', playing);
-    if (playing) vctx.drawImage(canvas, OX, OY, SCREEN_W, SCREEN_H, 0, 0, SCREEN_W, SCREEN_H);
-    else vctx.drawImage(canvas, 0, 0);
+    if (playing) vctx.drawImage(canvas, OX, OY, SCREEN_W, SCREEN_H, 0, 0, w * k, h * k);
+    else vctx.drawImage(canvas, 0, 0, w * k, h * k);
   }
   function frame(now) {
     acc += Math.min(0.1, (now - last) / 1000);
