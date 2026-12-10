@@ -52,7 +52,13 @@ designs are original.
   its real moves (walks, blinks, looking round, running jumps, jumping jacks,
   cheers, lying flat, a trip into a tumble and a daze), so no two visits look alike.
 - **Players online:** with the world database on, the title shows how many people
-  are playing right now.
+  are playing right now, and the initials of some of them (also starred on the
+  high-score tables). A new world best set by someone else is announced on the
+  title: NEW CHALLENGER!
+- **Beat the best:** online, HI during play is the best score anyone has posted on
+  that run code. Beating it brings a celebration and a free life.
+- **Title tunes change:** after a minute and a half on the title, the robot comes
+  apart, the next tune starts, and the robot rises again with its opening.
 - **Saving a run:** SAVE AND QUIT on the pause menu sets the run aside; CONTINUE
   SAVED RUN on the title brings it back exactly where it was. The game replays your
   inputs at full speed to get there (a moment, with a progress bar), so the run
@@ -155,10 +161,9 @@ it. The challenge screen shows whose run it is and lets you:
 R on any table row or saved replay opens its challenge. Until the world database
 is switched on, codes find runs on this device only.
 
-With the world database on, the replays screen has two lists: **YOURS** (runs
-played on this device) and **WORLD** (the latest runs anyone has played, newest
-first), picked with left/right or a click. A browser with no runs of its own opens
-on WORLD.
+With the world database on, the replays screen lists the latest runs anyone has
+played, newest first; picking one (or a score on the high-score tables) offers to
+race it, with its ghost on or off, or to watch it.
 
 On the replays screen you can also **watch** a run (hold fire to speed it up),
 **share** it (S shows its code; I lets you type one, or paste an old long replay

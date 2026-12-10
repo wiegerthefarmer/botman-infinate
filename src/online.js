@@ -69,7 +69,8 @@
       const post = (path, fields) => call(`${base}/${path}${path.includes('?') ? '&' : '?'}${key}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields }),
       });
-      await post(`runs?documentId=${run.id}`, { ...head, replay: str(run.replay), track: str(run.track || '') });
+      const target = Number.isInteger(run.target) && run.target > 0 ? { target: int(run.target) } : {};
+      await post(`runs?documentId=${run.id}`, { ...head, replay: str(run.replay), track: str(run.track || ''), ...target });
       const row = { ...head, run: str(run.id) };
       await post('scores', row);
       if (run.code.startsWith('DAILY-')) await post(collectionFor('daily', run.code.slice(6)), row);
@@ -83,7 +84,7 @@
       const doc = await call(`${base}/runs/${id}?${key}`, { method: 'GET' });
       const f = plain(doc.fields);
       if (typeof f.replay !== 'string') return null;
-      return { ...clean({ ...f, run: id }), id, replay: f.replay, track: typeof f.track === 'string' ? f.track : '' };
+      return { ...clean({ ...f, run: id }), id, replay: f.replay, track: typeof f.track === 'string' ? f.track : '', target: Number(f.target) || 0 };
     }
 
     // The best runs on a board, without their replays.
@@ -130,13 +131,61 @@
 
     // Presence: each browser keeps one small document up to date while its page is
     // open; whoever was seen in the last PRESENT_MS counts as playing now.
-    async function ping(id) {
+    // name: the player's initials, if known, so others can see who's on. (If the
+    // database's rules don't allow a name yet, it checks in without one.)
+    async function ping(id, name) {
       if (!on || !/^[0-9a-f]{20}$/.test(id || '')) return false;
-      await call(`${base}/presence/${id}?updateMask.fieldPaths=seen&${key}`, {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fields: { seen: { timestampValue: new Date().toISOString() } } }),
+      const seen = { timestampValue: new Date().toISOString() };
+      const send = (fields) => call(`${base}/presence/${id}?${Object.keys(fields).map((f) => 'updateMask.fieldPaths=' + f).join('&')}&${key}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields }),
       });
+      const initials = /^[A-Z0-9.! ]{1,3}$/.test(name || '') ? name : '';
+      if (initials) { try { await send({ seen, name: str(initials) }); return true; } catch (e) { /* older rules: no name */ } }
+      await send({ seen });
       return true;
+    }
+
+    // The initials of up to `limit` players on right now (those who have entered some).
+    async function onlineNames(limit = 8) {
+      if (!on) return null;
+      const query = {
+        structuredQuery: {
+          from: [{ collectionId: 'presence' }],
+          select: { fields: [{ fieldPath: 'name' }] },
+          where: { fieldFilter: { field: { fieldPath: 'seen' }, op: 'GREATER_THAN_OR_EQUAL', value: { timestampValue: new Date(Date.now() - PRESENT_MS).toISOString() } } },
+          orderBy: [{ field: { fieldPath: 'seen' }, direction: 'DESCENDING' }],
+          limit,
+        },
+      };
+      const rows = await call(`${base}:runQuery?${key}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(query),
+      });
+      return (Array.isArray(rows) ? rows : []).filter((r) => r && r.document)
+        .map((r) => String(plain(r.document.fields).name || '').toUpperCase())
+        .filter((n) => /^[A-Z0-9.! ]{1,3}$/.test(n));
+    }
+
+    // The best score anyone has posted on one run code (and who), or null.
+    async function bestForCode(code) {
+      if (!on || !/^([2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}|DAILY-[0-9]{4}-[0-9]{2}-[0-9]{2})$/.test(code || '')) return null;
+      const query = {
+        structuredQuery: {
+          from: [{ collectionId: 'scores' }],
+          select: { fields: ['name', 'score'].map((fieldPath) => ({ fieldPath })) },
+          where: { fieldFilter: { field: { fieldPath: 'code' }, op: 'EQUAL', value: str(code) } },
+          limit: 300,
+        },
+      };
+      const rows = await call(`${base}:runQuery?${key}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(query),
+      });
+      let best = null;
+      for (const r of Array.isArray(rows) ? rows : []) {
+        if (!r || !r.document) continue;
+        const f = clean(plain(r.document.fields));
+        if (!best || f.score > best.score) best = { name: f.name, score: f.score };
+      }
+      return best;
     }
 
     // A count, not a list: Firestore charges one read per thousand entries counted,
@@ -160,7 +209,7 @@
       return Number.isFinite(n) ? n : null;
     }
 
-    return { on, submit, top, fetchRun, recentRuns, ping, countPlayers };
+    return { on, submit, top, fetchRun, recentRuns, ping, countPlayers, onlineNames, bestForCode };
   }
 
   const api = { create };

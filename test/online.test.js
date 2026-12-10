@@ -29,9 +29,18 @@ function fakeFirestore() {
     }
     if (opts.method === 'POST' && path.endsWith(':runQuery')) {
       const q = JSON.parse(opts.body).structuredQuery;
-      const by = q.orderBy[0].field.fieldPath;
-      const val = (d) => (by === 'created' ? Date.parse(d.fields.created.timestampValue) : Number(d.fields[by].integerValue));
-      const docs = (store[q.from[0].collectionId] || []).slice().sort((a, b) => val(b) - val(a)).slice(0, q.limit);
+      const fv = (d, f) => { const v = d.fields[f]; return !v ? undefined : 'integerValue' in v ? Number(v.integerValue) : 'timestampValue' in v ? v.timestampValue : v.stringValue; };
+      let docs = (store[q.from[0].collectionId] || []).slice();
+      if (q.where) {
+        const w = q.where.fieldFilter, f = w.field.fieldPath, want = w.value.stringValue !== undefined ? w.value.stringValue : w.value.timestampValue;
+        docs = docs.filter((d) => (w.op === 'EQUAL' ? fv(d, f) === want : fv(d, f) >= want));
+      }
+      if (q.orderBy) {
+        const by = q.orderBy[0].field.fieldPath;
+        const val = (d) => (by === 'created' || by === 'seen' ? Date.parse(fv(d, by)) : Number(fv(d, by)));
+        docs.sort((a, b) => val(b) - val(a));
+      }
+      docs = docs.slice(0, q.limit);
       const keep = q.select.fields.map((f) => f.fieldPath);
       return json(docs.map((d) => ({ document: { name: d.name, fields: Object.fromEntries(Object.entries(d.fields).filter(([k]) => keep.includes(k))) } })));
     }
@@ -111,4 +120,26 @@ test('the latest runs: newest first, with their replay codes, without their reco
   const rows = await o.recentRuns(5);
   assert.deepStrictEqual(rows.map((r) => [r.id, r.name]), [['222222222222', 'BOB'], ['111111111111', 'SAM']]);
   assert.ok(rows.every((r) => !('replay' in r) && r.when > 0));
+});
+
+test('who is on: presence carries initials when known, and the names can be listed', async () => {
+  const fake = fakeFirestore();
+  const o = create({ projectId: 'demo', apiKey: 'k' }, fake.fetch);
+  await o.ping('0123456789abcdef0123', 'WAV');
+  await o.ping('fedcba9876543210fedc', '');      // no initials yet
+  await o.ping('aaaaaaaaaaaaaaaaaaaa', 'bad!name'); // not initials: sent without a name
+  assert.deepStrictEqual(await o.onlineNames(8), ['WAV']);
+  assert.strictEqual(await o.countPlayers(), 3);
+});
+
+test("the best score on one run code, and a run's target travels with it", async () => {
+  const fake = fakeFirestore();
+  const o = create({ projectId: 'demo', apiKey: 'k' }, fake.fetch);
+  await o.submit({ id: '111111111111', name: 'SAM', score: 4000, level: 3, code: 'K7QF-2M9X', speeds: [4], replay: 'A', track: '' });
+  await o.submit({ id: '222222222222', name: 'BOB', score: 7000, level: 4, code: 'K7QF-2M9X', speeds: [4], replay: 'B', track: '', target: 4000 });
+  await o.submit({ id: '333333333333', name: 'ZED', score: 9999, level: 5, code: 'ZZZZ-ZZZZ', speeds: [4], replay: 'C', track: '' });
+  assert.deepStrictEqual(await o.bestForCode('K7QF-2M9X'), { name: 'BOB', score: 7000 });
+  assert.strictEqual(await o.bestForCode('NOT A CODE'), null);
+  assert.strictEqual((await o.fetchRun('222222222222')).target, 4000);
+  assert.strictEqual((await o.fetchRun('111111111111')).target, 0);
 });
