@@ -125,10 +125,35 @@
     return toBase64(bytes);
   }
 
+  // Ghost samples contain a position and a pose. Store position differences and
+  // only store the pose when it changes; the marker preserves old recordings.
+  function packTrack(track) {
+    const bytes = [];
+    const varint = (n) => { do { let b = n & 127; n >>>= 7; if (n) b |= 128; bytes.push(b); } while (n); };
+    let previousPosition = 0, previousPose = 0;
+    for (let i = 0; i < track.length;) {
+      let j = i + 1;
+      while (j < track.length && track[j] === track[i]) j++;
+      const position = Math.floor(track[i] / 128), pose = track[i] % 128;
+      const delta = position - previousPosition;
+      const signed = ((delta << 1) ^ (delta >> 31)) >>> 0;
+      const poseChanged = pose !== previousPose, repeated = j - i > 1;
+      varint(signed * 4 + (poseChanged ? 1 : 0) + (repeated ? 2 : 0));
+      if (poseChanged) varint(pose);
+      if (repeated) varint(j - i);
+      previousPosition = position; previousPose = pose;
+      i = j;
+    }
+    const packed = '.' + toBase64(bytes);
+    const original = packFrames(track);
+    return packed.length < original.length ? packed : original;
+  }
+
   function unpackFrames(text) {
-    const bytes = fromBase64(text);
+    const deltaEncoded = text.startsWith('.');
+    const bytes = fromBase64(deltaEncoded ? text.slice(1) : text);
     const frames = [];
-    let p = 0;
+    let p = 0, previousPosition = 0, previousPose = 0;
     const varint = () => {
       let n = 0, shift = 0, b;
       do {
@@ -138,7 +163,16 @@
       return n >>> 0;
     };
     while (p < bytes.length) {
-      const mask = varint(), count = varint();
+      let mask = varint();
+      let count;
+      if (deltaEncoded) {
+        const flags = mask & 3, signed = mask >>> 2;
+        previousPosition += (signed >>> 1) ^ -(signed & 1);
+        if (flags & 1) previousPose = varint();
+        if (previousPosition < 0 || previousPosition > 0xffffff || previousPose > 127) throw new Error('bad replay text');
+        mask = previousPosition * 128 + previousPose;
+        count = flags & 2 ? varint() : 1;
+      } else count = varint();
       if (count > 1e7 || frames.length + count > 1e7) throw new Error('bad replay text');
       for (let k = 0; k < count; k++) frames.push(mask);
     }
@@ -189,7 +223,7 @@
 
   const api = {
     ALPHABET, newCode, dailyCode, normaliseCode, runSeed, levelSeed,
-    encodeInput, decodeInput, packFrames, unpackFrames, toShare, fromShare,
+    encodeInput, decodeInput, packFrames, packTrack, unpackFrames, toShare, fromShare,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Runs = api;

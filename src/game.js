@@ -290,7 +290,7 @@
     const list = loadGhosts();
     const old = list.find((g) => g.code === rec.code);
     if (old && (old.score > score || (old.score === score && old.level >= level))) return;
-    const g = { code: rec.code, speed: rec.speeds[0], score, level, name: loadName() || '???', track: Runs.packFrames(rec.track) };
+    const g = { code: rec.code, speed: rec.speeds[0], score, level, name: loadName() || '???', track: Runs.packTrack(rec.track) };
     saveGhosts([g, ...list.filter((x) => x.code !== rec.code)]);
   }
 
@@ -454,7 +454,7 @@
       code: rec.code, speeds: rec.speeds, name: loadName() || '???',
       score: best.score, level: best.level, when: rec.when, quit: !!quit,
       frames: Runs.packFrames(rec.frames),
-      track: rec.track && rec.track.length ? Runs.packFrames(rec.track) : '',
+      track: rec.track && rec.track.length ? Runs.packTrack(rec.track) : '',
     };
     saveReplays([rep, ...loadReplays()].slice(0, MAX_REPLAYS));
     keepGhost(rec, best.score, best.level);

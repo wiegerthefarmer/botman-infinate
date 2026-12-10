@@ -39,6 +39,29 @@ test('frames pack small and unpack exactly', () => {
   assert.ok(packed.length < 12000, 'ten minutes packs to ' + packed.length + ' chars');
 });
 
+test('ghost tracks use compact deltas and retain every sample', () => {
+  const track = [];
+  for (let i = 0; i < 36000; i++) {
+    const x = Math.floor(i / 4) % 512;
+    const y = 100 + Math.floor(i / 1000) % 50;
+    track.push(((512 + x) * 256 + y) * 128 + (i % 40 < 20 ? 8 : 16));
+  }
+  const packed = R.packTrack(track);
+  assert.ok(packed.startsWith('.'));
+  assert.ok(packed.length < R.packFrames(track).length * 0.7);
+  assert.deepStrictEqual(R.unpackFrames(packed), track);
+  assert.deepStrictEqual(R.unpackFrames(R.packFrames(track)), track);
+});
+
+test('ghost track encoding handles large jumps and uses the smaller format', () => {
+  const track = [0, 0x7fffffff, 0, ...Array.from({ length: 1000 }, (_, i) => 0x70000000 + i * 128)];
+  const packed = R.packTrack(track);
+  assert.ok(packed.startsWith('.'));
+  assert.deepStrictEqual(R.unpackFrames(packed), track);
+  assert.deepStrictEqual(R.unpackFrames(R.packTrack([0, 0, 0])), [0, 0, 0]);
+  assert.strictEqual(R.packTrack([0, 0, 0]), R.packFrames([0, 0, 0]));
+});
+
 test('a shared replay round-trips, and junk is refused', () => {
   const rep = { code: 'K7QF-2M9X', speeds: [4, 2], name: 'sam', score: 4200, level: 3, when: 1, frames: R.packFrames([0, 0, 2, 2, 2, 16]) };
   const back = R.fromShare(R.toShare(rep));
