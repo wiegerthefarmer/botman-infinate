@@ -217,6 +217,7 @@
             ...(typeof e.code === 'string' && Runs.normaliseCode(e.code) ? { code: e.code } : {}),
             ...(Array.isArray(e.speeds) ? { speeds: e.speeds } : {}),
             ...(typeof e.frames === 'string' ? { frames: e.frames } : {}),
+            ...(typeof e.run === 'string' && /^[0-9]{12}$/.test(e.run) ? { run: e.run } : {}),
           }))
           .sort((a, b) => b.score - a.score).slice(0, TABLE_SIZE);
       }
@@ -293,6 +294,30 @@
     saveGhosts([g, ...list.filter((x) => x.code !== rec.code)]);
   }
 
+  // A ghost from a packed path: where each level begins in it, so it starts
+  // each level when you do.
+  function makeGhost(packed, score, name) {
+    try {
+      const track = Runs.unpackFrames(packed);
+      if (!track.length) return null;
+      const starts = {};
+      track.forEach((v, i) => { const L = unGhost(v).level; if (!(L in starts)) starts[L] = i; });
+      return { track, starts, score, name };
+    } catch (e) { return null; }
+  }
+
+  // Replay codes: every saved run gets a 12-digit number, like a friend code, that
+  // finds it again (on this device, and in the world database once that is on).
+  const newReplayCode = () => Array.from({ length: 12 }, (_, i) => (i === 0 ? 1 + Math.floor(Math.random() * 9) : Math.floor(Math.random() * 10))).join('');
+  const isReplayCode = (c) => /^[0-9]{12}$/.test(c || '');
+  const showReplayCode = (c) => (isReplayCode(c) ? c.replace(/^(\d{4})(\d{4})(\d{4})$/, '$1-$2-$3') : '----');
+  // Find a run by its replay code: here first, then in the world database.
+  function findRun(id) {
+    const local = loadReplays().find((r) => r.id === id);
+    if (local) return Promise.resolve({ id, name: local.name, score: local.score, level: local.level, code: local.code, speeds: local.speeds, replay: local.frames, track: local.track || '' });
+    return Online.on ? Online.fetchRun(id) : Promise.resolve(null);
+  }
+
   const qualifies = (score) => score > 0 && (game.scores.length < TABLE_SIZE || score > game.scores[TABLE_SIZE - 1].score);
   const ENTRY_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.! ';
   // Speed 1-8 as on the old menus: frames between steps, so 1 is fastest.
@@ -315,7 +340,7 @@
   }
 
   const game = {
-    state: 'boot', // boot | loading | title | intro | play | dying | clear | over
+    state: 'power', // power (switched on, loading) | boot (demo) | loading | title | intro | play | dying | clear | over
     timer: 0,
     paused: false,
     level: 1,
@@ -409,16 +434,9 @@
     game.ghost = null;
     if (!replay && speeds.length === 1) {
       const g = loadGhosts().find((x) => x.code === code);
-      if (g) {
-        try {
-          const track = Runs.unpackFrames(g.track);
-          // where each level begins in the ghost's run, so it starts each level with you
-          const starts = {};
-          track.forEach((v, i) => { const L = unGhost(v).level; if (!(L in starts)) starts[L] = i; });
-          game.ghost = { track, starts, score: g.score, name: g.name };
-        } catch (e) { game.ghost = null; }
-      }
+      if (g) game.ghost = makeGhost(g.track, g.score, 'YOUR BEST');
     }
+    game.startGhost = game.ghost;
     game.paused = false;
     sound.stop();
     loadTurn(0);
@@ -432,10 +450,11 @@
     if (!rec || !rec.frames.length) return null;
     const best = game.players.reduce((a, P) => (P.score > a.score ? P : a), game.players[0]);
     const rep = {
-      id: Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36),
+      id: newReplayCode(),
       code: rec.code, speeds: rec.speeds, name: loadName() || '???',
       score: best.score, level: best.level, when: rec.when, quit: !!quit,
       frames: Runs.packFrames(rec.frames),
+      track: rec.track && rec.track.length ? Runs.packFrames(rec.track) : '',
     };
     saveReplays([rep, ...loadReplays()].slice(0, MAX_REPLAYS));
     keepGhost(rec, best.score, best.level);
@@ -477,19 +496,35 @@
     return -1;
   }
 
-  // Paused: RESUME or QUIT TO TITLE, picked with up/down and fire (Q quits at once).
+  // Paused: RESUME, RESTART RUN or QUIT TO TITLE, picked with up/down and fire, or
+  // by clicking (R restarts and Q quits at once).
+  const PAUSE_ITEMS = ['RESUME', 'RESTART RUN', 'QUIT TO TITLE'];
   function updatePauseMenu() {
+    let pick = -1;
     if (click) {
-      // RESUME is on row 12, QUIT TO TITLE on row 13; a click elsewhere does nothing
+      // the items are on rows 12, 13 and 14; a click elsewhere does nothing
       delete pressed.Enter;
       const row = clickRow();
-      if (row === 12) { game.paused = false; return; }
-      if (row === 13) { quitToTitle(); return; }
+      if (row >= 12 && row < 12 + PAUSE_ITEMS.length) pick = row - 12;
     }
-    if (hit('ArrowUp', 'KeyW', 'ArrowDown', 'KeyS')) { game.pauseSel ^= 1; sound.sfx('climb', game.pauseSel ? 60 : 67); }
-    const quit = hit('KeyQ') || (game.pauseSel === 1 && hit('Space', 'Enter', 'KeyZ', 'KeyX'));
-    if (quit) { quitToTitle(); return; }
-    if (game.pauseSel === 0 && hit('Space', 'Enter', 'KeyZ', 'KeyX')) game.paused = false;
+    const n = PAUSE_ITEMS.length;
+    if (hit('ArrowUp', 'KeyW')) { game.pauseSel = (game.pauseSel + n - 1) % n; sound.sfx('climb', 67); }
+    if (hit('ArrowDown', 'KeyS')) { game.pauseSel = (game.pauseSel + 1) % n; sound.sfx('climb', 60); }
+    if (hit('Space', 'Enter', 'KeyZ', 'KeyX')) pick = game.pauseSel;
+    if (hit('KeyQ')) pick = 2;
+    if (hit('KeyR')) pick = 1;
+    if (pick === 0) game.paused = false;
+    if (pick === 1) restartRun();
+    if (pick === 2) quitToTitle();
+  }
+
+  // Start this run again from level 1, same code and speeds, racing the same ghost.
+  // The abandoned attempt isn't kept.
+  function restartRun() {
+    const ghost = game.startGhost;
+    sound.sfx('bolt');
+    beginRun(game.run.code, game.record.speeds.slice(), null);
+    game.ghost = game.startGhost = ghost;
   }
 
   function quitToTitle() {
@@ -514,14 +549,27 @@
     sound.song('clear');
   }
 
+  // Put a saved run in the world database under its replay code (once).
+  function postRun(rep) {
+    if (!Online.on) return Promise.reject(new Error('offline'));
+    if (rep.posted) return Promise.resolve(true);
+    return Online.submit({ id: rep.id, name: loadName() || rep.name, score: rep.score, level: rep.level, code: rep.code, speeds: rep.speeds, replay: rep.frames, track: rep.track || '' })
+      .then((ok) => {
+        if (!ok) throw new Error('not stored');
+        rep.posted = true;
+        const list = loadReplays(); const r = list.find((x) => x.id === rep.id);
+        if (r) { r.posted = true; saveReplays(list); }
+        return true;
+      });
+  }
+
   // Post the run to the world tables (when they're switched on), then show the scores.
   function finishRun(entered) {
     const rep = game.lastReplay;
     game.post = null;
     if (Online.on && rep && rep.score > 0) {
       const post = (game.post = { status: 'sending' });
-      Online.submit({ name: loadName() || rep.name, score: rep.score, level: rep.level, code: rep.code, speeds: rep.speeds, replay: rep.frames })
-        .then(() => { post.status = 'sent'; if (game.state === 'scores') loadBoard(); }, () => { post.status = 'failed'; });
+      postRun(rep).then(() => { post.status = 'sent'; if (game.state === 'scores') loadBoard(); }, () => { post.status = 'failed'; });
       showScores(20, false, rep.code.startsWith('DAILY-') ? 'daily' : 'world');
     } else if (entered) showScores(8, false, 'local');
     else toTitle();
@@ -551,7 +599,7 @@
       const P = game.players[en.queue.shift()];
       const row = { name: en.letters.join(''), score: P.score, level: P.level, code: game.run.code };
       // keep the recording with the score, so the table can replay it
-      if (game.lastReplay) Object.assign(row, { speeds: game.lastReplay.speeds, frames: game.lastReplay.frames });
+      if (game.lastReplay) Object.assign(row, { speeds: game.lastReplay.speeds, frames: game.lastReplay.frames, run: game.lastReplay.id });
       if (en.first) {
         // the best player's initials are remembered, and sign the saved run
         saveName(row.name);
@@ -591,6 +639,12 @@
     if (hit('Escape')) { toTitle(true); return; }
     if (hit('KeyI')) { replayAction('import'); return; }
     if (!rv.list.length) { if (hit('Space', 'Enter', 'PadStart')) toTitle(true); return; }
+    if (hit('KeyR')) {
+      const r = rv.list[rv.sel];
+      if (!isReplayCode(r.id)) { r.id = newReplayCode(); saveReplays(rv.list); }
+      openChallenge(r.id, null);
+      return;
+    }
     if (hit('KeyS')) replayAction('share');
     else if (hit('Delete')) replayAction('delete');
     else if (hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) replayAction('watch');
@@ -602,7 +656,13 @@
     const rep = rv.list[rv.sel];
     if (act === 'back') toTitle(true);
     else if (act === 'watch' && rep) watchReplay(rep);
-    else if (act === 'share' && rep) modal.show('share', Runs.toShare(rep));
+    else if (act === 'share' && rep) {
+      // older runs get a replay code the first time they're shared
+      if (!isReplayCode(rep.id)) { rep.id = newReplayCode(); saveReplays(rv.list); }
+      modal.show('share', showReplayCode(rep.id));
+      // and, when the world database is on, the run goes into it so anyone can find it
+      if (Online.on) postRun(rep).then(() => modal.note('It\'s in the world database: anyone can type it under CHALLENGE A REPLAY.'), () => modal.note("Couldn't reach the world database just now; the code works on this device."));
+    }
     else if (act === 'import') modal.show('import', '');
     else if (act === 'delete' && rep) {
       rv.list.splice(rv.sel, 1);
@@ -622,7 +682,9 @@
       this.kind = kind;
       const ta = document.getElementById('modal-text');
       document.getElementById('modal-title').textContent = kind === 'share' ? 'SHARE THIS REPLAY' : 'IMPORT A REPLAY';
-      document.getElementById('modal-msg').textContent = kind === 'share' ? 'Copy this code and send it to someone. They import it under Replays.' : 'Paste a replay code below.';
+      document.getElementById('modal-msg').textContent = kind === 'share'
+        ? (Online.on ? 'Your replay code. Send it to a friend: they pick CHALLENGE A REPLAY on the title screen and type it.' : 'Your replay code. It finds this run on this device; once the world database is switched on, it works for anyone.')
+        : 'Type or paste a replay code (or an old long replay text).';
       document.getElementById('modal-ok').textContent = kind === 'share' ? 'COPY' : 'LOAD';
       ta.value = textValue;
       ta.readOnly = kind === 'share';
@@ -636,6 +698,7 @@
       this.el.hidden = true;
       for (const k in keys) keys[k] = false;
     },
+    note(text) { if (this.open && this.kind === 'share') document.getElementById('modal-msg').textContent = text; },
     ok() {
       const ta = document.getElementById('modal-text');
       const msg = document.getElementById('modal-msg');
@@ -645,9 +708,11 @@
         try { navigator.clipboard.writeText(ta.value).then(done, fallback); } catch (e) { fallback(); }
         return;
       }
+      const digits = ta.value.replace(/[^0-9]/g, '');
+      if (isReplayCode(digits) && !/[A-Za-z]/.test(ta.value)) { this.hide(); openChallenge(digits, null); return; }
       const rep = Runs.fromShare(ta.value);
       if (!rep) { msg.textContent = "That doesn't look like a replay code."; return; }
-      rep.id = Date.now().toString(36) + 'i';
+      rep.id = newReplayCode();
       const list = [rep, ...loadReplays()].slice(0, MAX_REPLAYS);
       saveReplays(list);
       game.rv = { list, sel: 0 };
@@ -720,9 +785,10 @@
       else if (click) delete pressed.Enter;
     }
     const row = rows && rows[sb.sel];
-    // R: play this run yourself, from the start, at the same speeds
-    if (row && row.code && hit('KeyR')) {
-      const code = Runs.normaliseCode(row.code);
+    // R: challenge this run (race it, with or without its ghost)
+    if (row && hit('KeyR')) {
+      if (isReplayCode(row.run)) { openChallenge(row.run, sb.tab); return; }
+      const code = Runs.normaliseCode(row.code || ''); // an older score: just play its run
       if (code) { sound.sfx('bolt'); beginRun(code, row.speeds && row.speeds.length ? row.speeds : [game.speed], null); return; }
     }
     if (hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) {
@@ -734,12 +800,68 @@
       }
       if (sb.fetching) return;
       sb.fetching = true;
-      Online.replay(row.id).then((frames) => {
+      findRun(row.run).then((run) => {
         sb.fetching = false;
-        if (!frames || game.sb !== sb) { sb.error = !frames; return; }
-        watchReplay({ code: row.code, speeds: row.speeds, frames, name: row.name, score: row.score, level: row.level }, sb.tab);
+        if (!run || game.sb !== sb) { sb.error = !run; return; }
+        watchReplay({ code: run.code, speeds: run.speeds, frames: run.replay, name: run.name, score: run.score, level: run.level }, sb.tab);
       }, () => { sb.fetching = false; sb.error = true; });
     }
+  }
+
+  // A challenge: a run found by its replay code. Race it (the same run code at the
+  // same speeds) with its ghost on or off, or watch it.
+  function openChallenge(id, back) {
+    game.state = 'challenge';
+    game.lv = null;
+    const ch = (game.ch = { id, status: 'loading', run: null, ghost: true, back: back || null });
+    findRun(id).then((run) => {
+      if (game.ch !== ch) return;
+      ch.run = run; ch.status = run ? 'ready' : 'missing';
+      if (run && !run.track) ch.ghost = false; // runs with several players have no ghost
+    }, () => { if (game.ch === ch) ch.status = 'error'; });
+  }
+  function leaveChallenge() {
+    const back = game.ch && game.ch.back;
+    game.ch = null;
+    if (back) showScores(30, false, back); else toTitle(true);
+  }
+  function updateChallenge() {
+    const ch = game.ch;
+    if (hit('Escape')) { leaveChallenge(); return; }
+    if (ch.status !== 'ready') { if (ch.status !== 'loading' && hit('Space', 'Enter', 'PadStart')) leaveChallenge(); return; }
+    const run = ch.run;
+    const row = clickRow();
+    if (row === 15 && run.track) { ch.ghost = !ch.ghost; sound.sfx('climb', ch.ghost ? 67 : 60); delete pressed.Enter; }
+    if (hit('ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD', 'KeyG') && run.track) { ch.ghost = !ch.ghost; sound.sfx('climb', ch.ghost ? 67 : 60); }
+    if (hit('KeyW')) { watchReplay({ code: run.code, speeds: run.speeds, frames: run.replay, name: run.name, score: run.score, level: run.level }, null); return; }
+    if (hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) {
+      const code = Runs.normaliseCode(run.code);
+      if (!code) { sound.sfx('warn'); return; }
+      sound.sfx('bolt');
+      beginRun(code, run.speeds, null);
+      game.ghost = game.startGhost = ch.ghost ? makeGhost(run.track, run.score, run.name) : null;
+      game.ch = null;
+    }
+  }
+  function drawChallenge() {
+    const ch = game.ch;
+    centre('CHALLENGE', 1, K.YELLOW, 2);
+    centre('REPLAY ' + showReplayCode(ch.id), 5, K.WHITE);
+    if (ch.status === 'loading') { centre('LOOKING IT UP...', 10, K.GREY); return; }
+    if (ch.status !== 'ready') {
+      centre(ch.status === 'missing' ? 'NO RUN HAS THAT CODE' : "COULDN'T REACH THE WORLD DATABASE", 10, K.LRED);
+      if (!Online.on) centre('(THE WORLD DATABASE IS NOT SWITCHED ON)', 12, K.GREY);
+      centre('FIRE OR ESC: BACK', 23, K.GREY);
+      return;
+    }
+    const run = ch.run;
+    centre(run.name + '  ' + pad(run.score, 6) + '  LEVEL ' + pad(run.level, 2), 8, K.CYAN);
+    centre('RUN ' + shortCode(run.code) + '  SPEED ' + run.speeds.join(','), 10, K.LBLUE);
+    const blink = Math.floor(game.time * 3) % 2 === 0;
+    if (run.track) centre('GHOST:  ' + (ch.ghost ? '>ON<   OFF ' : ' ON   >OFF<'), 15, blink ? K.YELLOW : K.WHITE);
+    else centre('NO GHOST FOR THIS RUN', 15, K.GREY);
+    centre('FIRE: RACE IT    W: WATCH IT', 20, K.GREY);
+    centre((run.track ? 'LEFT/RIGHT: GHOST ON/OFF   ' : '') + 'ESC: BACK', 22, K.GREY);
   }
 
   function toTitle(keepMusic) {
@@ -752,7 +874,32 @@
     if (!keepMusic) playNextTune();
   }
 
-  const MODES = ['NEW RUN', 'DAILY RUN', 'ENTER A RUN CODE', 'REPLAYS'];
+  const MODES = ['NEW RUN', 'DAILY RUN', 'ENTER A RUN CODE', 'CHALLENGE A REPLAY', 'REPLAYS'];
+
+  // Typing a replay code: twelve digits.
+  function updateReplayCodeEntry(m) {
+    const ce = m.rcode;
+    if (hit('ArrowUp') || hit('ArrowDown')) {
+      const d = ce.digits[ce.pos] === ' ' ? 0 : Number(ce.digits[ce.pos]);
+      ce.digits[ce.pos] = String((d + (hit('ArrowUp') ? 1 : 9)) % 10);
+      sound.sfx('climb', 64);
+    }
+    if (hit('ArrowRight') && ce.pos < 11) ce.pos++;
+    if (hit('ArrowLeft', 'Backspace') && ce.pos > 0) { ce.pos--; if (hit('Backspace')) ce.digits[ce.pos] = ' '; }
+    for (const code in pressed) {
+      const k = /^(?:Digit|Numpad)([0-9])$/.exec(code);
+      if (!k) continue;
+      ce.digits[ce.pos] = k[1];
+      sound.sfx('climb', 67);
+      if (ce.pos < 11) ce.pos++;
+    }
+    if (hit('Space', 'Enter', 'PadStart')) {
+      const id = ce.digits.join('');
+      if (isReplayCode(id)) { sound.sfx('bolt'); openChallenge(id, null); }
+      else if (ce.pos < 11) ce.pos++;
+      else sound.sfx('warn');
+    }
+  }
 
   // Typing a run code: letters and digits, or up/down to pick and left/right to move.
   function updateCodeEntry(m) {
@@ -786,20 +933,22 @@
     const m = game.menu;
     if (m.step !== 'mode' && hit('Escape')) { m.step = 'mode'; m.value = 1; return; }
     if (m.step === 'code') { updateCodeEntry(m); return; }
+    if (m.step === 'rcode') { updateReplayCodeEntry(m); return; }
     if (m.step === 'mode') {
       let pick = 0;
-      for (let n = 1; n <= 4; n++) if (hit('Digit' + n, 'Numpad' + n)) pick = n;
+      for (let n = 1; n <= MODES.length; n++) if (hit('Digit' + n, 'Numpad' + n)) pick = n;
       const row = clickRow();
-      if (row >= 18 && row <= 21) { pick = row - 17; m.value = pick; delete pressed.Enter; }
+      if (row >= 18 && row < 18 + MODES.length) { pick = row - 17; m.value = pick; delete pressed.Enter; }
       if (hit('ArrowUp', 'KeyW', 'ArrowLeft', 'KeyA')) { m.value = Math.max(1, m.value - 1); sound.sfx('climb', 60 + m.value); }
-      if (hit('ArrowDown', 'KeyS', 'ArrowRight', 'KeyD')) { m.value = Math.min(4, m.value + 1); sound.sfx('climb', 60 + m.value); }
+      if (hit('ArrowDown', 'KeyS', 'ArrowRight', 'KeyD')) { m.value = Math.min(MODES.length, m.value + 1); sound.sfx('climb', 60 + m.value); }
       if (!pick && hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) pick = m.value;
       if (!pick) return;
       sound.sfx('bolt');
       if (pick === 1) m.run = Runs.newCode();
       if (pick === 2) m.run = Runs.dailyCode();
       if (pick === 3) { m.step = 'code'; m.code = { letters: Array(8).fill(' '), pos: 0 }; return; }
-      if (pick === 4) { openReplays(false); return; }
+      if (pick === 4) { m.step = 'rcode'; m.rcode = { digits: Array(12).fill(' '), pos: 0 }; return; }
+      if (pick === 5) { openReplays(false); return; }
       m.step = 'players'; m.value = m.players;
       return;
     }
@@ -1025,6 +1174,12 @@
       return;
     }
     switch (game.state) {
+      case 'power':
+        // Switched on: the familiar blue screen, LOAD"*",8,1 typed out, the disk
+        // searched and loaded, RUN. Any key or tap skips straight to the demo.
+        game.powerT = (game.powerT || 0) + dt;
+        if (anyPressed || game.powerT >= POWER_END) startDemo();
+        break;
       case 'boot': {
         // The demo's music starts on its own where the browser allows it. A key
         // stops it and goes on to the title. Where sound is blocked until the
@@ -1086,6 +1241,9 @@
         break;
       case 'replays':
         updateReplays();
+        break;
+      case 'challenge':
+        updateChallenge();
         break;
       case 'dying':
         if (game.replay && hit('Escape', 'KeyP', 'KeyQ', 'PadStart')) { endReplay(); break; }
@@ -1151,6 +1309,41 @@
   }
 
   // Disk-loading stripes across the border, as a C64 fast loader would show.
+  // The power-on screen's script: what has been typed or printed by each moment.
+  const POWER_LINES = [
+    { at: 0, row: 1, text: '    **** 64 BASIC V2 ****' },
+    { at: 0, row: 3, text: ' 64K RAM SYSTEM  38911 BASIC BYTES FREE' },
+    { at: 0, row: 5, text: 'READY.' },
+    { at: 1.0, row: 6, text: 'LOAD"*",8,1', type: 0.11 },
+    { at: 2.6, row: 8, text: 'SEARCHING FOR *' },
+    { at: 3.6, row: 9, text: 'LOADING' },
+    { at: 6.2, row: 10, text: 'READY.' },
+    { at: 6.8, row: 11, text: 'RUN', type: 0.14 },
+  ];
+  const POWER_END = 7.8;
+  function startDemo() {
+    game.state = 'boot';
+    game.demo.soundWasOn = false;
+    sound.song('demo');
+  }
+  function drawPower() {
+    const t = game.powerT || 0;
+    ctx.fillStyle = C64[K.LBLUE];
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    ctx.fillStyle = C64[K.BLUE];
+    ctx.fillRect(OX, OY, SCREEN_W, SCREEN_H);
+    let cursor = { col: 0, row: 6 };
+    for (const l of POWER_LINES) {
+      if (t < l.at) break;
+      const n = l.type ? Math.min(l.text.length, Math.floor((t - l.at) / l.type)) : l.text.length;
+      textAt(l.text.slice(0, n), 0, l.row, K.LBLUE);
+      cursor = l.type && n < l.text.length ? { col: n, row: l.row } : { col: 0, row: l.row + 1 };
+    }
+    // the cursor: a flashing block, hidden while the disk is busy
+    const busy = t >= 2.6 && t < 6.2;
+    if (!busy && Math.floor(t * 3) % 2 === 0) cell(cursor.col, cursor.row, K.LBLUE);
+  }
+
   function drawLoadingBorder() {
     let y = 0;
     while (y < CANVAS_H) {
@@ -1435,12 +1628,13 @@
     }
     const post = game.post && !game.scoresFromTitle ? game.post.status : null;
     if (post === 'sending') centre('POSTING YOUR RUN...', 20, K.GREY);
-    if (post === 'sent') centre('YOUR RUN IS ON THE WORLD TABLE', 20, K.LGREEN);
+    if (post === 'sent') centre('ON THE WORLD TABLE: ' + showReplayCode(game.lastReplay.id), 20, K.LGREEN);
     if (post === 'failed') centre("COULDN'T POST YOUR RUN", 20, K.LRED);
     if (sb.fetching) centre('FETCHING THE REPLAY...', 21, K.GREY);
+    else if (!game.scoresFromTitle && game.lastReplay && isReplayCode(game.lastReplay.id) && !post) centre('YOUR REPLAY CODE ' + showReplayCode(game.lastReplay.id), 21, K.WHITE);
     if (game.scoresFromTitle) centre('PRESS FIRE', 23, Math.floor(game.time * 2) % 2 ? K.LGREEN : K.DGREY);
     else {
-      centre('FIRE OR CLICK: WATCH   R: PLAY THIS RUN', 22, K.GREY);
+      centre('FIRE OR CLICK: WATCH   R: CHALLENGE', 22, K.GREY);
       centre((boards.length > 1 ? 'LEFT/RIGHT: TABLE   ' : '') + 'ESC: DONE', 23, K.GREY);
     }
   }
@@ -1449,9 +1643,15 @@
   // In the style of a C64 crack intro: raster bars in the border, a starfield, a
   // bouncing colour-cycled logo, a ring of dancing sprites and a sine scroller.
   const STARS = Array.from({ length: 90 }, (_, i) => ({ x: (i * 97) % SCREEN_W, y: 4 + ((i * 53) % (SCREEN_H - 8)), layer: i % 3 }));
-  const SCROLL_TEXT = '          WIEGERTHEFARMER PRESENTS ...  BOTMAN INFINITE  ...  AN ENDLESS GIRDER CLIMB IN SIXTEEN GLORIOUS COLOURS' +
-    '  ...  SID MUSIC FROM THE BOTMAN TUNE MACHINE: A NEW TUNE EVERY TIME  ...  CLIMB, JUMP, DODGE THE SPARKS AND COLLECT EVERY BOLT' +
-    '  ...  GREETINGS TO EVERYONE WHO EVER TYPED LOAD"*",8,1 AND WAITED  ...  PRESS ANY KEY TO START  ...          ';
+  // The demo is a crack intro: the "crew" that cracked the game shows off.
+  const SCROLL_TEXT = '          YO! THE WTF CREW IS BACK WITH ANOTHER HOT ONE ...  BOTMAN INFINITE  ...  CRACKED, TRAINED AND' +
+    ' PUT BACK TOGETHER BY WIEGERTHEFARMER ON A HOT SUMMER NIGHT WITH A 6502 MONITOR AND TOO MUCH COFFEE  ...  +3 TRAINER:' +
+    ' ENDLESS LEVELS, A NEW TUNE EVERY TIME, AND GHOSTS OF YOUR BEST RUNS  ...  NO BOLTS WERE HARMED IN THE MAKING OF THIS CRACK' +
+    '  ...  GREETINGS FLY OUT TO EVERY SID CHIP STILL SINGING, EVERYONE WHO EVER TYPED SYS 64738, AND ALL THE KIDS WHO WAITED' +
+    ' FOR THE DRIVE TO STOP SPINNING  ...  CALL OUR BOARD AT 300 BAUD AND ASK FOR THE ROBOT  ...  PRESS ANY KEY  ...          ';
+  // The release notes the crew types up, one line at a time.
+  const NFO = ['RELEASED BY ....... THE WTF CREW', 'CRACKED BY ........ WIEGERTHEFARMER', 'TRAINER ........... +3 (SEE BELOW)',
+    'PROTECTION ........ NONE LEFT', 'DATE .............. ' + new Date().getUTCFullYear(), 'SIZE .............. 1 DISK SIDE'];
   const RASTER = [K.BLUE, K.LBLUE, K.CYAN, K.WHITE, K.CYAN, K.LBLUE, K.BLUE, K.BLACK, K.BROWN, K.ORANGE, K.YELLOW, K.WHITE, K.YELLOW, K.ORANGE, K.BROWN, K.BLACK,
     K.RED, K.LRED, K.PURPLE, K.WHITE, K.PURPLE, K.LRED, K.RED, K.BLACK];
 
@@ -1476,16 +1676,28 @@
       ctx.fillStyle = C64[[K.DGREY, K.GREY, K.WHITE][st.layer]];
       ctx.fillRect(OX + Math.floor(x), OY + st.y, st.layer === 2 ? 2 : 1, 1);
     }
-    // the logo: two lines of big letters, bouncing, each letter its own colour
-    const bounce = Math.abs(Math.sin(t * 2.2)) * 10;
-    [['BOTMAN', 14], ['INFINITE', 34]].forEach(([word, y0], line) => {
-      const x0 = OX + Math.floor((SCREEN_W - word.length * 16) / 2);
-      for (let i = 0; i < word.length; i++) {
-        const colour = BANNER[(i + line * 3 + Math.floor(t * 8)) % BANNER.length];
-        const wob = Math.sin(t * 3 + i * 0.6) * 2;
-        text(ctx, word[i], x0 + i * 16, OY + y0 + 18 - bounce + wob, colour, 2);
-      }
-    });
+    // the crew's logo, bouncing, each letter its own colour
+    const bounce = Math.abs(Math.sin(t * 2.2)) * 8;
+    const logo = 'WTF CREW';
+    const lx = OX + Math.floor((SCREEN_W - logo.length * 16) / 2);
+    for (let i = 0; i < logo.length; i++) {
+      const colour = BANNER[(i + Math.floor(t * 8)) % BANNER.length];
+      const wob = Math.sin(t * 3 + i * 0.6) * 2;
+      text(ctx, logo[i], lx + i * 16, OY + 12 + 10 - bounce + wob, colour, 2);
+    }
+    // the release notes, typed out a line at a time
+    const line = Math.floor(t / 2.4) % NFO.length;
+    const typed = NFO[line].slice(0, Math.floor((t % 2.4) * 30));
+    text(ctx, typed, OX + Math.floor((SCREEN_W - NFO[line].length * 8) / 2), OY + 6 * 8, K.LGREEN);
+    // a machine-code monitor, dumping memory as fast as it can
+    const addr = (0xc000 + Math.floor(t * 40) * 8) & 0xffff;
+    const hex = (n, w) => n.toString(16).toUpperCase().padStart(w, '0');
+    for (let r = 0; r < 2; r++) {
+      const a = (addr + r * 8) & 0xffff;
+      let bytes = '';
+      for (let b = 0; b < 8; b++) bytes += ' ' + hex((a * 73 + b * 151 + (a >> 3)) & 0xff, 2);
+      text(ctx, '>' + hex(a, 4) + bytes, OX + 4 * 8, OY + (8 + r) * 8, r ? K.DGREY : K.GREY);
+    }
     // a ring of robots, dancing
     for (let k = 0; k < 8; k++) {
       const a = t * 1.3 + (k * Math.PI * 2) / 8;
@@ -1576,6 +1788,20 @@
       hint('FIRE WHEN DONE  ESC TO GO BACK');
       return;
     }
+    if (m.step === 'rcode') {
+      textAt('ENTER A REPLAY CODE ?', 8, 18, K.LBLUE);
+      const ce = m.rcode;
+      for (let i = 0; i < 12; i++) {
+        const col = 11 + i + Math.floor(i / 4);
+        const ch = ce.digits[i] === ' ' ? '.' : ce.digits[i];
+        if (i === ce.pos && blink) { cell(col, 20, K.YELLOW); textAt(ch, col, 20, K.BLACK); } else textAt(ch, col, 20, K.WHITE);
+      }
+      textAt('-', 15, 20, K.GREY); textAt('-', 20, 20, K.GREY);
+      arrow(20);
+      centre('A FRIEND\'S CODE, OR ONE FROM A TABLE', 22, K.GREY);
+      hint('FIRE WHEN DONE  ESC TO GO BACK');
+      return;
+    }
     const answer = (val, active, col, row, colour) => {
       if (active) {
         if (blink) { cell(col, row, colour); textAt(String(val), col, row, K.BLACK); } else textAt(String(val), col, row, colour);
@@ -1624,9 +1850,10 @@
       textAt(line, 3, 6 + i, sel ? K.YELLOW : K.LBLUE);
       if (sel) ctx.drawImage(sprite('arrow', C64_CYCLE[Math.floor(game.time * 30) % C64_CYCLE.length], SHARED.bolt), OX + 4, OY + (6 + i) * 8 + 1);
     });
-    centre('FIRE: WATCH (HOLD FIRE TO SPEED UP)', 20, K.GREY);
-    centre('S: SHARE  I: IMPORT  DEL: DELETE', 21, K.GREY);
-    centre('ESC: BACK', 22, K.GREY);
+    const cur = rv.list[rv.sel];
+    if (cur) centre('REPLAY CODE ' + (isReplayCode(cur.id) ? showReplayCode(cur.id) : '(PRESS S)'), 19, K.WHITE);
+    centre('FIRE: WATCH   R: CHALLENGE   S: SHARE CODE', 21, K.GREY);
+    centre('I: TYPE A CODE   DEL: DELETE   ESC: BACK', 22, K.GREY);
   }
   const C64_CYCLE = [K.WHITE, K.RED, K.CYAN, K.PURPLE, K.GREEN, K.BLUE, K.YELLOW, K.ORANGE, K.BROWN, K.LRED, K.DGREY, K.GREY, K.LGREEN, K.LBLUE, K.LGREY];
 
@@ -1711,9 +1938,10 @@
   }
 
   function draw() {
+    if (game.state === 'power') { drawPower(); return; }
     if (game.state === 'boot') { /* the demo draws its own border */ }
     else if (game.state === 'loading') drawLoadingBorder();
-    else drawBorder(game.state === 'boot' ? K.LBLUE : ['title', 'entry', 'scores', 'replays'].includes(game.state) ? K.GREEN : game.scheme.border);
+    else drawBorder(game.state === 'boot' ? K.LBLUE : ['title', 'entry', 'scores', 'replays', 'challenge'].includes(game.state) ? K.GREEN : game.scheme.border);
 
     switch (game.state) {
       case 'boot':
@@ -1733,6 +1961,9 @@
         return;
       case 'replays':
         drawReplays();
+        return;
+      case 'challenge':
+        drawChallenge();
         return;
     }
 
@@ -1757,7 +1988,7 @@
         centre(game.lv.name, 12, K.ORANGE);
         centre(game.run.daily ? 'DAILY RUN ' + game.run.code.slice(6) : 'RUN ' + game.run.code, 15, K.GREY);
         centre('GET READY', 13, Math.floor(game.time * 4) % 2 ? K.WHITE : K.LGREY);
-        if (game.ghost && !game.replay) { centre('GHOST: YOUR BEST ' + pad(game.ghost.score, 6), 16, K.LGREY); }
+        if (game.ghost && !game.replay) { centre('GHOST: ' + game.ghost.name + ' ' + pad(game.ghost.score, 6), 16, K.LGREY); }
         break;
       case 'clear':
         box([11, 13]);
@@ -1780,14 +2011,13 @@
     if (game.paused && game.state === 'play') {
       box([10, 17]);
       centre('PAUSED', 10, K.WHITE);
-      const items = ['RESUME', 'QUIT TO TITLE'];
-      items.forEach((label, i) => {
+      PAUSE_ITEMS.forEach((label, i) => {
         const row = 12 + i;
         const sel = game.pauseSel === i;
         const str = (sel ? '> ' : '  ') + label + '  ';
         centre(str, row, sel ? K.YELLOW : K.GREY);
       });
-      centre('UP/DOWN  FIRE TO PICK', 15, K.DGREY);
+      centre('UP/DOWN  FIRE TO PICK', 16, K.DGREY);
       centre(game.run.daily ? 'DAILY RUN ' + game.run.code.slice(6) : 'RUN ' + game.run.code, 17, K.GREY);
     }
   }
@@ -1819,8 +2049,7 @@
 
   // The demo scene's music starts as soon as the page loads, if the browser allows
   // sound before the visitor has clicked or pressed anything.
-  sound.init();
-  sound.song('demo');
+  sound.init(); // the demo's music starts when the demo does
 
   // Exposed for automated smoke tests.
   window.__boltwalker = { game, player, startLevel, sound };

@@ -55,13 +55,18 @@ the browser key for the project, and under **Application restrictions** choose
 
 ## How it works
 
-- When a run ends, the game posts it with its replay to the all-time table
-  (`scores`). A daily run also goes on that day's table (`daily-YYYY-MM-DD`).
+- When a run ends, the game stores it under its 12-digit replay code
+  (`runs/<code>`), with its recording and, for one-player runs, the robot's path
+  for ghosts. Its score goes on the all-time table (`scores`), and a daily run's
+  also on that day's table (`daily-YYYY-MM-DD`); each table row names the replay
+  code. Sharing a saved run (S on the replays screen) stores it too.
+- Anyone can then type the replay code under **Challenge a replay** to race that
+  run (ghost on or off) or watch it.
 - The first time you post, the game asks for your three initials. After that it
   remembers them.
 - The high-score screen has three tables: **YOURS** (this device), **WORLD**
   (all-time) and **TODAY** (the daily run). On the world tables, pick a run and
-  press fire to watch it.
+  press fire to watch it, or R to challenge it.
 - Replays are what keep the table honest. Every posted score comes with the
   inputs that earned it, so anyone can watch exactly how it was done. The rules
   can't prove a score is real, though: someone determined could post a fake one

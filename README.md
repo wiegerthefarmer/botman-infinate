@@ -30,10 +30,14 @@ designs are original.
     domain) plays, slow and plain: the tune on its own, a low toll, and the
     march's dark rocking between two notes. The robot lies still until the march
     is done; only then is it rebuilt, or the game ends, or the turn passes.
-- **Demo scene:** before the title there's a crack-intro-style demo with its own
-  fast SID tune: raster bars, a starfield, a bouncing logo, dancing robots and a
-  sine scroller.
-  - Its music starts as soon as the page loads, where the browser allows it.
+- **Switching on:** the page starts like a C64 being switched on: the blue screen,
+  `LOAD"*",8,1` typed out, SEARCHING FOR *, LOADING, READY., RUN. Any key or tap
+  skips it.
+- **Demo scene:** then a crack intro, as if a crew had cracked the game, with its
+  own fast SID tune: raster bars, a starfield, the WTF CREW logo bouncing, release
+  notes typed out line by line, a machine-code monitor dumping memory, dancing
+  robots and a sine scroller full of greetings.
+  - Its music starts as soon as the demo does, where the browser allows it.
     Browsers often block sound until the visitor has clicked, tapped or pressed
     something; then a tap or click on the demo starts the music.
   - Any key stops the demo music and goes on to the title.
@@ -113,18 +117,29 @@ chains and poles never leave you stranded.
 ## Runs, the daily run and replays
 
 Every run has a code, like `K7QF-2M9X`, that decides all of its levels and sparks.
-The title screen offers four choices:
+The title screen offers five choices:
 1. **New run:** a fresh random code.
 2. **Daily run:** today's code (by UTC date). Everyone gets the same levels.
 3. **Enter a run code:** play a friend's run.
-4. **Replays:** every run you play is recorded as your joystick input, frame by
+4. **Challenge a replay:** type a replay code (below) and race that run.
+5. **Replays:** every run you play is recorded as your joystick input, frame by
    frame, and saved when it ends (the last 12 are kept).
 
-On the replays screen you can:
-- **watch** a run (hold fire to speed it up);
-- **share** it as a line of text to copy and send;
-- **import** a code someone sent you;
-- **delete** it.
+**Replay codes.** Every saved run gets a 12-digit replay code, like a friend code
+(`1974-4974-2679`). It's shown after the game, on the replays screen, and on the
+tables. When the world database is switched on, runs are stored there under their
+codes, so a friend only needs the code: they pick **Challenge a replay** and type
+it. The challenge screen shows whose run it is and lets you:
+- **race it** (fire): the same run code at the same speed, with its **ghost** on
+  or off (left/right);
+- **watch it** (W).
+
+R on any table row or saved replay opens its challenge. Until the world database
+is switched on, codes find runs on this device only.
+
+On the replays screen you can also **watch** a run (hold fire to speed it up),
+**share** it (S shows its code; I lets you type one, or paste an old long replay
+text) and **delete** it.
 
 ## Title screen and players
 
@@ -188,7 +203,7 @@ npm start        # then visit http://localhost:8000
 | ← → or A D | walk (on the title screen: change speed) |
 | ↑ ↓ or W S | climb ladders |
 | Z, X or Space | jump |
-| P / Esc | pause (then Resume or Quit to title, by keys or by clicking; Q quits at once) |
+| P / Esc | pause (then Resume, Restart run or Quit to title, by keys or by clicking; R restarts and Q quits at once) |
 | B | boss key: hides the game behind a dull spreadsheet, paused and silent; B again to come back |
 | M | sound on/off |
 | T | next title tune (on the title screen) |

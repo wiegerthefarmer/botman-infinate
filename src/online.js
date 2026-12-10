@@ -1,7 +1,10 @@
-// World leaderboard on Google Firebase (Cloud Firestore), through its REST API.
-// Each finished run is posted with its replay, to the all-time table ("scores")
-// and, for daily runs, to that day's table ("daily-YYYY-MM-DD"). Lists are fetched
-// without the replays; a replay is fetched only when someone wants to watch it.
+// World leaderboard and replay store on Google Firebase (Cloud Firestore), through
+// its REST API. Each finished run is stored once under its replay code, a
+// 12-digit number like a friend code ("runs/482109375512"), with its recording
+// and the robot's path (for ghosts). Its score goes on the all-time table
+// ("scores") and, for daily runs, that day's table ("daily-YYYY-MM-DD"), each
+// row naming the replay code. Tables are small; a run is fetched only when
+// someone wants to watch or race it.
 // Turned off until src/online-config.js names a Firebase project (see docs/ONLINE.md).
 (function (root) {
   'use strict';
@@ -49,25 +52,37 @@
         id: row.id, name: name || '???',
         score: Math.max(0, Number(row.score) || 0), level: Math.max(1, Number(row.level) || 1),
         code: String(row.code || ''), speeds: speeds.length ? speeds : [4],
+        run: /^[0-9]{12}$/.test(String(row.run || '')) ? String(row.run) : '',
       };
     }
 
-    // Post one run. Returns true when stored.
+    // Store one run under its replay code, and put its score on the tables.
+    // Returns true when stored.
     async function submit(run) {
-      if (!on) return false;
-      const body = {
-        fields: {
-          name: str(run.name), score: int(run.score), level: int(run.level),
-          code: str(run.code), speeds: str(run.speeds.join(',')), replay: str(run.replay),
-          created: { timestampValue: new Date().toISOString() }, v: int(1),
-        },
+      if (!on || !/^[0-9]{12}$/.test(run.id || '')) return false;
+      const head = {
+        name: str(run.name), score: int(run.score), level: int(run.level),
+        code: str(run.code), speeds: str(run.speeds.join(',')),
+        created: { timestampValue: new Date().toISOString() }, v: int(2),
       };
-      const post = (collection) => call(`${base}/${collection}?${key}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      const post = (path, fields) => call(`${base}/${path}${path.includes('?') ? '&' : '?'}${key}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields }),
       });
-      await post('scores');
-      if (run.code.startsWith('DAILY-')) await post(collectionFor('daily', run.code.slice(6)));
+      await post(`runs?documentId=${run.id}`, { ...head, replay: str(run.replay), track: str(run.track || '') });
+      const row = { ...head, run: str(run.id) };
+      await post('scores', row);
+      if (run.code.startsWith('DAILY-')) await post(collectionFor('daily', run.code.slice(6)), row);
       return true;
+    }
+
+    // A whole run by its replay code: who, what score, the run code and speeds,
+    // its recording, and the robot's path (empty for runs with several players).
+    async function fetchRun(id) {
+      if (!on || !/^[0-9]{12}$/.test(id)) return null;
+      const doc = await call(`${base}/runs/${id}?${key}`, { method: 'GET' });
+      const f = plain(doc.fields);
+      if (typeof f.replay !== 'string') return null;
+      return { ...clean({ ...f, run: id }), id, replay: f.replay, track: typeof f.track === 'string' ? f.track : '' };
     }
 
     // The best runs on a board, without their replays.
@@ -76,7 +91,7 @@
       const query = {
         structuredQuery: {
           from: [{ collectionId: collectionFor(board, date) }],
-          select: { fields: ['name', 'score', 'level', 'code', 'speeds'].map((fieldPath) => ({ fieldPath })) },
+          select: { fields: ['name', 'score', 'level', 'code', 'speeds', 'run'].map((fieldPath) => ({ fieldPath })) },
           orderBy: [{ field: { fieldPath: 'score' }, direction: 'DESCENDING' }],
           limit,
         },
@@ -89,15 +104,7 @@
         .map((r) => clean({ id: r.document.name, ...plain(r.document.fields) }));
     }
 
-    // One run's packed replay, by the id that top() returned.
-    async function replay(id) {
-      if (!on || !/^projects\/[^?#]+\/documents\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(id)) return null;
-      const doc = await call(`https://firestore.googleapis.com/v1/${id}?${key}&mask.fieldPaths=replay`, { method: 'GET' });
-      const r = plain(doc.fields).replay;
-      return typeof r === 'string' ? r : null;
-    }
-
-    return { on, submit, top, replay };
+    return { on, submit, top, fetchRun };
   }
 
   const api = { create };
