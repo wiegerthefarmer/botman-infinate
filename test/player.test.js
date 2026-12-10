@@ -217,9 +217,25 @@ test('a chain climbs you up on its own and ignores down; it sets you on the gird
   run(p, env, NONE, 4 * 20);
   assert.strictEqual(p.state, 'stand');
   assert.strictEqual(p.y, 80);
-  // a chain can't be climbed down from the top
+  // a chain can't be climbed down from the top: down just lies flat on the girder
   run(p, env, { down: true }, 8);
+  assert.strictEqual(p.state, 'crouch');
+  assert.strictEqual(p.y, 80);
+});
+
+test('down on a bare girder lies flat for as long as it is held, two pixels high', () => {
+  const env = world({});
+  const p = P.create(100, 120, 1);
+  run(p, env, { down: true }, 8);
+  assert.strictEqual(p.state, 'crouch');
+  assert.strictEqual(P.height(p), 2);
+  assert.strictEqual(P.pose(p).name, 'lie1');
+  run(p, env, { down: true, right: true }, 4);       // can't crawl: walking gets it up
+  assert.notStrictEqual(p.state, 'crouch');
+  run(p, env, { down: true }, 8);
+  run(p, env, NONE, 4);                              // letting go gets it up
   assert.strictEqual(p.state, 'stand');
+  assert.strictEqual(P.height(p), P.PH);
 });
 
 test('a pole slides you down on its own, cannot be climbed up, and is no fall', () => {

@@ -295,6 +295,13 @@
         break;
       }
 
+      case 'crouch': {
+        if (!supported(env, p.x, p.y)) { startFall(p); break; } // the girder went out from under it
+        if (!step) break;
+        if (!(dirY > 0) || dirX) p.state = 'stand'; // let go of down (or walk) to get up
+        break;
+      }
+
       default: { // stand / walk
         if (!step) break;
         const fire = inp.fire || p.fireLatch;
@@ -310,6 +317,9 @@
             break;
           }
         }
+        // Down with no ladder or pole below: drop flat on the girder (bullets aimed
+        // along the floor fly over), for as long as down is held.
+        if (dirY > 0 && !dirX && supported(env, p.x, p.y)) { p.state = 'crouch'; ev.push('crouch'); break; }
         if (dirX) walkStep(p, dirX, env, ev);
         else {
           p.state = 'stand';
@@ -372,6 +382,7 @@
       case 'jump': return { name: p.jumpDir ? 'leap' : 'arrive', flip: p.face < 0, rot: 0 }; // straight up: a jumping jack
       case 'fall': return { name: 'climbB', flip: false, rot: 0 };
       case 'tumble': return { name: 'climbB', flip: false, rot: p.phase === 'plunge' ? 1 : p.rot };
+      case 'crouch': return { name: 'lie1', flip: p.face < 0, rot: 0 };
       case 'dead': return { name: p.lieFrame ? 'lie1' : 'lie2', flip: p.face < 0, rot: 0, daze: p.lieStep };
       case 'arrive':
         if (p.arriveClock < ASSEMBLED) return { name: 'assemble', flip: false, rot: 0, clock: p.arriveClock };
@@ -381,7 +392,9 @@
     }
   }
 
-  const api = { FPS, STEP_X, CLIMB_Y, FALL_Y, JUMP_DX, JUMP_DY, LETHAL_FALL, LEDGE_BAND, LIE_FRAMES, ARRIVE_FRAMES, ASSEMBLY, ASSEMBLED, PW, PH, create, update, pose, kill, alive, supported, ladderFor };
+  // How tall the robot is right now: lying flat it's only two pixels high.
+  const height = (p) => (p.state === 'crouch' ? 2 : PH);
+  const api = { height, FPS, STEP_X, CLIMB_Y, FALL_Y, JUMP_DX, JUMP_DY, LETHAL_FALL, LEDGE_BAND, LIE_FRAMES, ARRIVE_FRAMES, ASSEMBLY, ASSEMBLED, PW, PH, create, update, pose, kill, alive, supported, ladderFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Player = api;
 })(typeof window !== 'undefined' ? window : globalThis);

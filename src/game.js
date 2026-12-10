@@ -360,6 +360,7 @@
 
   function startLevel(n, got) {
     game.level = n;
+    game.levelFrame0 = game.record ? game.record.frames.length : 0; // for lining the ghost up
     game.lv = generateLevel(n, Runs.levelSeed(game.run.seed, n));
     game.rng = seededRandom(game.lv.seed ^ 0x5eed);
     game.scheme = SCHEMES[(n - 1) % SCHEMES.length];
@@ -408,7 +409,15 @@
     game.ghost = null;
     if (!replay && speeds.length === 1) {
       const g = loadGhosts().find((x) => x.code === code);
-      if (g) { try { game.ghost = { track: Runs.unpackFrames(g.track), score: g.score, name: g.name }; } catch (e) { game.ghost = null; } }
+      if (g) {
+        try {
+          const track = Runs.unpackFrames(g.track);
+          // where each level begins in the ghost's run, so it starts each level with you
+          const starts = {};
+          track.forEach((v, i) => { const L = unGhost(v).level; if (!(L in starts)) starts[L] = i; });
+          game.ghost = { track, starts, score: g.score, name: g.name };
+        } catch (e) { game.ghost = null; }
+      }
     }
     game.paused = false;
     sound.stop();
@@ -884,7 +893,7 @@
       if (e === 'step') { if (++player.stepCount % 2 === 0) sound.sfx('step'); }
       else if (e === 'climb') { player.climbNote ^= 1; sound.sfx('climb', player.climbNote ? 67 : 72); }
       else if (e === 'jump') sound.sfx('jump');
-      else if (e === 'land') sound.sfx('land');
+      else if (e === 'land' || e === 'crouch') sound.sfx('land');
       else if (e === 'catch') sound.sfx('land');
       else if (e === 'rope') { player.climbNote ^= 1; sound.sfx('climb', player.climbNote ? 64 : 69); }
       else if (e === 'pole') {
@@ -904,7 +913,8 @@
 
   function overlapsPlayer(x, y, hw, hh) {
     if (!Player.alive(player)) return false;
-    return Math.abs(x - player.x) < hw + PW / 2 - 1 && Math.abs(y - (player.y - PH / 2)) < hh + PH / 2 - 1;
+    const h = Player.height(player); // lying flat, the robot is only two pixels high
+    return Math.abs(x - player.x) < hw + PW / 2 - 1 && Math.abs(y - (player.y - h / 2)) < hh + h / 2 - 1;
   }
 
   function updateWorld(dt) {
@@ -1200,8 +1210,10 @@
   function drawGhost() {
     const gh = game.ghost;
     if (!gh || game.replay || !game.record || !['play', 'dying'].includes(game.state)) return;
-    const i = game.record.frames.length - 1;
-    if (i < 0 || i >= gh.track.length) return; // its run ended here
+    const start = gh.starts[game.level];
+    if (start === undefined) return; // it never got this far
+    const i = start + (game.record.frames.length - game.levelFrame0) - 1;
+    if (i < start || i >= gh.track.length) return; // its run ended here
     const g = unGhost(gh.track[i]);
     if (!g.name || g.level !== game.level) return;
     const img = sprite(g.name, LOOKS[7].body, LOOKS[7].trim, g.flip, g.rot);
@@ -1218,6 +1230,7 @@
     if (game.state === 'clear' && p.pieceStarts) {
       if (game.clearClock >= CLEAR_CHEER) { drawAssembly(p, disassemblyClock(), true); return; }
     }
+    if (p.state === 'dead') { drawWreck(p, p.lieStep); return; }
     const ps = game.state === 'clear' ? { name: 'cheer', flip: false, rot: 0 } : Player.pose(p);
     if (ps.name === 'assemble') { drawAssembly(p, ps.clock); return; }
     const look = myLook();
@@ -1255,6 +1268,26 @@
       const x = Math.round(cx + Math.cos(a) * 6) - 1, y = Math.round(cy + Math.sin(a) * 2.5) - 1;
       shape.forEach((row, r) => { for (let c = 0; c < row.length; c++) if (row[c] === 'X') ctx.fillRect(x + c, y + r, 1, 1); });
     });
+  }
+
+  // Killed: when the robot finally lands it falls to pieces. Each part hops out
+  // and comes to rest on the girder, and the stars and birds circle its head.
+  const WRECK = [-13, 11, -4, 3, -18, 17, -8, 7]; // where each part ends up, from the middle
+  function drawWreck(p, clock) {
+    const look = myLook();
+    const img = sprite('stand', look.body, look.trim);
+    const fx = p.x - img.width / 2, fy = p.y - img.height;
+    const side = p.face < 0 ? -1 : 1;
+    let head = null;
+    PIECES.forEach(([sx, sy, w, h], k) => {
+      const e = Math.min(1, clock / (14 + k * 2));            // each part flies a little longer
+      const tx = p.x + WRECK[k] * side - w / 2, ty = p.y - h;  // resting on the girder
+      const x = fx + sx + (tx - fx - sx) * e;
+      const y = fy + sy + (ty - fy - sy) * e - Math.sin(Math.PI * e) * (6 + (k % 3) * 3);
+      ctx.drawImage(img, sx, sy, w, h, S(x), SY(y), w, h);
+      if (k === 6) head = { x: S(tx + w / 2), y: SY(ty) };     // the head
+    });
+    if (clock > 16 && head) { const ring = dazeRing(head.x, head.y - 4, clock); ring(false); ring(true); }
   }
 
   function drawAssembly(p, clock, apart) {

@@ -70,8 +70,11 @@ measured from a 1983 C64 game of this genre:
 - **Fall:** straight down. One floor is survivable; two are fatal.
 - **Death:** each girder the robot falls onto knocks it into a spinning bounce,
   in place or sideways. Between girders it plummets, falling through everything to
-  the bottom of the screen, where it bounces once more and lies dazed while stars
-  and little birds circle its head.
+  the bottom of the screen, where it bounces once more and falls to pieces, its
+  parts scattered along the girder while stars and little birds circle its head.
+- **Lying flat:** down on a girder with no ladder or pole below drops the robot
+  flat for as long as down is held. It's only two pixels high then, so shots
+  along the floor fly over it; walking or letting go gets it up.
 - **Jumping straight up:** a jumping jack, arms and legs spread.
 - **New life:** the robot assembles itself. Its parts fly in from all around,
   feet first, clank into place, its eyes power up, and it raises its arms.
@@ -166,7 +169,8 @@ Scores saved before this was added show no code and can't be watched.
 
 **Ghost:** when you play a run code again on your own (one player), a see-through
 grey robot races you: your best run so far on that code, where it was at that same
-moment of play, shown whenever it's on the same level as you. The level intro says
+moment of play on each level (it starts every level when you do), shown whenever
+it's on the same level as you. The level intro says
 "GHOST: YOUR BEST" and its score. Your best run on each of your eight most recent
 codes is kept, and a better run replaces it.
 
