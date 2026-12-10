@@ -121,7 +121,7 @@ body.playing.mousemoved:not(.touch) .playbtns { opacity: 1; pointer-events: auto
   font: 13px Arial, Helvetica, sans-serif;
   overflow: auto;
 }
-body.boss #game, body.boss .controls, body.boss .playbtns, body.boss .replaybar { visibility: hidden; }
+body.boss #game, body.boss .controls, body.boss .playbtns { visibility: hidden; }
 .sheet-bar { display: flex; gap: 18px; padding: 8px 12px; background: #f1f1f1; border-bottom: 1px solid #ccc; }
 .sheet-formula { display: flex; gap: 12px; padding: 6px 12px; border-bottom: 1px solid #ccc; font-family: Consolas, monospace; }
 .sheet-formula .cell { min-width: 48px; color: #555; border-right: 1px solid #ccc; }
@@ -148,9 +148,8 @@ body.boss #game, body.boss .controls, body.boss .playbtns, body.boss .replaybar 
 }
 
 /* Replays screen buttons (mouse and touch) and the share/import box. */
-.replaybar { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
-.replaybar[hidden], .modal[hidden] { display: none; }
-.replaybar button, .modal button {
+.modal[hidden] { display: none; }
+.modal button {
   background: #0000aa;
   color: #fff;
   border: 2px solid #0088ff;
@@ -158,7 +157,7 @@ body.boss #game, body.boss .controls, body.boss .playbtns, body.boss .replaybar 
   min-height: 44px;
   padding: 0 14px;
 }
-.replaybar button:focus-visible, .modal button:focus-visible, .modal textarea:focus-visible { outline: 3px solid #eeee77; }
+.modal button:focus-visible, .modal textarea:focus-visible { outline: 3px solid #eeee77; }
 .modal {
   position: fixed;
   inset: 0;

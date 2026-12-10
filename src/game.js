@@ -627,24 +627,65 @@
   function openReplays(restartMusic) {
     game.state = 'replays';
     game.lv = null;
-    game.rv = { list: loadReplays(), sel: 0 };
+    const list = loadReplays();
+    // runs saved before replay codes existed get one now
+    if (list.some((r) => !isReplayCode(r.id))) { list.forEach((r) => { if (!isReplayCode(r.id)) r.id = newReplayCode(); }); saveReplays(list); }
+    game.rv = { list, sel: 0 };
     if (restartMusic) sound.theme(game.tune);
+  }
+
+  // The replays screen's commands, as words on the screen: a key and a name, and
+  // a click (or tap) on one does it.
+  const REPLAY_ACTIONS = [
+    { key: 'FIRE', name: 'WATCH', act: 'watch', row: 21 },
+    { key: 'R', name: 'CHALLENGE', act: 'challenge', row: 21 },
+    { key: 'S', name: 'SHARE', act: 'share', row: 21 },
+    { key: 'I', name: 'TYPE A CODE', act: 'import', row: 23, always: true },
+    { key: 'DEL', name: 'DELETE', act: 'delete', row: 23 },
+    { key: 'ESC', name: 'BACK', act: 'back', row: 23, always: true },
+  ];
+  // Lay out a row of actions, centred, two spaces apart; returns each one's columns.
+  function layoutActions(items) {
+    const rows = {};
+    for (const a of items) (rows[a.row] = rows[a.row] || []).push(a);
+    const out = [];
+    for (const [row, list] of Object.entries(rows)) {
+      const width = list.reduce((w, a) => w + a.key.length + 1 + a.name.length, 0) + (list.length - 1) * 3;
+      let col = Math.floor((40 - width) / 2);
+      for (const a of list) { out.push({ ...a, row: Number(row), col, end: col + a.key.length + 1 + a.name.length }); col = out[out.length - 1].end + 3; }
+    }
+    return out;
+  }
+  function drawActions(items) {
+    for (const a of layoutActions(items)) {
+      textAt(a.key, a.col, a.row, K.WHITE);
+      textAt(a.name, a.col + a.key.length + 1, a.row, K.LBLUE);
+    }
+  }
+  function actionAt(items) {
+    if (!click) return null;
+    const col = Math.floor(click.x / 8), row = Math.floor(click.y / 8);
+    const a = layoutActions(items).find((x) => x.row === row && col >= x.col && col < x.end);
+    return a ? a.act : null;
   }
 
   function updateReplays() {
     const rv = game.rv;
     if (modal.open) return;
+    // a click on a run picks it; a click on a command does it
+    if (click) {
+      delete pressed.Enter;
+      const row = clickRow();
+      if (row >= 6 && row < 6 + rv.list.length) { rv.sel = row - 6; sound.sfx('climb', 64); return; }
+      const act = actionAt(rv.list.length ? REPLAY_ACTIONS : REPLAY_ACTIONS.filter((a) => a.always));
+      if (act) { replayAction(act); return; }
+    }
     if (hit('ArrowUp', 'KeyW') && rv.sel > 0) { rv.sel--; sound.sfx('climb', 64); }
     if (hit('ArrowDown', 'KeyS') && rv.sel < rv.list.length - 1) { rv.sel++; sound.sfx('climb', 60); }
     if (hit('Escape')) { toTitle(true); return; }
     if (hit('KeyI')) { replayAction('import'); return; }
     if (!rv.list.length) { if (hit('Space', 'Enter', 'PadStart')) toTitle(true); return; }
-    if (hit('KeyR')) {
-      const r = rv.list[rv.sel];
-      if (!isReplayCode(r.id)) { r.id = newReplayCode(); saveReplays(rv.list); }
-      openChallenge(r.id, null);
-      return;
-    }
+    if (hit('KeyR')) { replayAction('challenge'); return; }
     if (hit('KeyS')) replayAction('share');
     else if (hit('Delete')) replayAction('delete');
     else if (hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) replayAction('watch');
@@ -656,6 +697,7 @@
     const rep = rv.list[rv.sel];
     if (act === 'back') toTitle(true);
     else if (act === 'watch' && rep) watchReplay(rep);
+    else if (act === 'challenge' && rep) openChallenge(rep.id, null);
     else if (act === 'share' && rep) {
       // older runs get a replay code the first time they're shared
       if (!isReplayCode(rep.id)) { rep.id = newReplayCode(); saveReplays(rv.list); }
@@ -722,9 +764,6 @@
   if (modal.el) {
     document.getElementById('modal-ok').addEventListener('click', () => modal.ok());
     document.getElementById('modal-close').addEventListener('click', () => modal.hide());
-  }
-  for (const btn of document.querySelectorAll('[data-act]')) {
-    btn.addEventListener('click', (e) => { e.stopPropagation(); sound.init(); replayAction(btn.dataset.act); });
   }
 
   // High scores: YOURS (this device), WORLD (all-time) and TODAY (the daily run).
@@ -1838,7 +1877,7 @@
     if (!rv.list.length) {
       centre('NO SAVED RUNS YET', 8, K.WHITE);
       centre('EVERY RUN YOU PLAY IS SAVED HERE.', 10, K.GREY);
-      centre('I: IMPORT A CODE  ESC: BACK', 22, K.GREY);
+      drawActions(REPLAY_ACTIONS.filter((a) => a.always));
       return;
     }
     textAt('RUN        WHO  SCORE   LV  DATE', 3, 4, K.GREY);
@@ -1846,14 +1885,13 @@
       const sel = i === rv.sel;
       const when = r.when ? new Date(r.when).toISOString().slice(5, 10) : '-----';
       const run = shortCode(r.code);
-      const line = run.padEnd(10) + ' ' + (r.name || '???').padEnd(3) + '  ' + pad(r.score, 6) + '  ' + pad(r.level, 2) + '  ' + when + (r.quit ? ' Q' : '');
+      const line = run.padEnd(10) + ' ' + (r.name || '???').padEnd(3) + '  ' + pad(r.score, 6) + '  ' + pad(r.level, 2) + '  ' + when;
       textAt(line, 3, 6 + i, sel ? K.YELLOW : K.LBLUE);
       if (sel) ctx.drawImage(sprite('arrow', C64_CYCLE[Math.floor(game.time * 30) % C64_CYCLE.length], SHARED.bolt), OX + 4, OY + (6 + i) * 8 + 1);
     });
     const cur = rv.list[rv.sel];
-    if (cur) centre('REPLAY CODE ' + (isReplayCode(cur.id) ? showReplayCode(cur.id) : '(PRESS S)'), 19, K.WHITE);
-    centre('FIRE: WATCH   R: CHALLENGE   S: SHARE CODE', 21, K.GREY);
-    centre('I: TYPE A CODE   DEL: DELETE   ESC: BACK', 22, K.GREY);
+    if (cur) centre('REPLAY CODE ' + showReplayCode(cur.id), 19, K.WHITE);
+    drawActions(REPLAY_ACTIONS);
   }
   const C64_CYCLE = [K.WHITE, K.RED, K.CYAN, K.PURPLE, K.GREEN, K.BLUE, K.YELLOW, K.ORANGE, K.BROWN, K.LRED, K.DGREY, K.GREY, K.LGREEN, K.LBLUE, K.LGREY];
 
@@ -2024,7 +2062,6 @@
 
   // ---------- loop ----------
   let last = performance.now(), acc = 0;
-  const replayBar = document.getElementById('replaybar');
   const PLAYING = new Set(['intro', 'play', 'dying', 'clear', 'over', 'replayEnd']);
   function present() {
     const playing = PLAYING.has(game.state);
@@ -2042,7 +2079,6 @@
     while (acc >= STEP) { for (let k = 0; k < fast; k++) update(STEP); acc -= STEP; }
     draw();
     present();
-    if (replayBar) replayBar.hidden = game.state !== 'replays';
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
