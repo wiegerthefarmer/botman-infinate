@@ -1317,8 +1317,10 @@
     }
     ctx.restore();
     const blink = Math.floor(t * 2) % 2 === 0;
-    if (!sound.running) centre(blink ? 'TAP FOR SOUND' : 'ANY KEY TO START', 23, blink ? K.WHITE : K.YELLOW);
-    else if (blink) centre('PRESS ANY KEY TO START', 23, K.YELLOW);
+    // No "press for sound" nag: where the browser holds the sound back, the first
+    // click or tap on the scene quietly starts its music.
+    const touch = document.body.classList.contains('touch');
+    if (blink) centre(touch ? 'PRESS JUMP TO START' : 'PRESS ANY KEY TO START', 23, K.YELLOW);
   }
 
   // The title, laid out like a C64 text screen: 40 columns by 25 rows.
