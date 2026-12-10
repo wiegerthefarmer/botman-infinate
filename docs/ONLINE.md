@@ -59,7 +59,10 @@ the browser key for the project, and under **Application restrictions** choose
   (`runs/<code>`), with its recording and, for one-player runs, the robot's path
   for ghosts. Its score goes on the all-time table (`scores`), and a daily run's
   also on that day's table (`daily-YYYY-MM-DD`); each table row names the replay
-  code. Sharing a saved run (S on the replays screen) stores it too.
+  code. Ghost paths use compact position differences to make longer runs fit;
+  older saved paths remain readable. Firestore rules still limit recordings to
+  under 300,000 characters and paths to under 400,000 characters. Sharing a
+  saved run (S on the replays screen) stores it too.
 - Anyone can then type the replay code under **Challenge a replay** to race that
   run (ghost on or off) or watch it.
 - The first time you post, the game asks for your three initials. After that it
