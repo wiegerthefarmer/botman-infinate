@@ -21,12 +21,16 @@ designs are original.
     from its seed, mostly in major keys with fanfare rhythms and melodies that climb:
     a key, a chord progression, a bassline, drums, arpeggios and a two-part melody.
   - Each tune opens the old cartridge way: its home chord built one slow,
-    held note at a time (do... mi... so...), then straight into the full theme.
+    held note at a time (do... mi... so...), ringing right up to the downbeat,
+    where the tune comes straight in on the high "do" over the same chord.
   - The title moves on to the next tune each time you come back to it, and T skips
     to the next tune.
   - There are also jingles for level start, level clear and game over.
-  - While the robot lies dazed, a jaunty arrangement of the opening of Chopin's
-    funeral march (public domain) plays over an oom-pah bass.
+  - While the robot lies dazed, and on while it is put back together, the
+    opening of Chopin's funeral march (public domain) plays, slow and plain: the
+    tune on its own, a low toll, and the march's dark rocking between two notes.
+    On game over, or when the turn passes to another player, the robot lies still
+    until the march is done.
 - **Demo scene:** before the title there's a crack-intro-style demo with its own
   fast SID tune: raster bars, a starfield, a bouncing logo, dancing robots and a
   sine scroller.
@@ -34,6 +38,10 @@ designs are original.
     Browsers often block sound until the visitor has clicked, tapped or pressed
     something; then a tap or click on the demo starts the music.
   - Any key stops the demo music and goes on to the title.
+- **Title robot:** the robot rises out of the rainbow bar on the title screen and
+  shows off its moves along the top of it, over and over: it walks, blinks, takes
+  a running jump, cheers, hops, trips into a spinning tumble, lies dazed under its
+  circling stars and birds, springs back up and walks home.
 - **Screen:** the C64 border frames the demo and the menus. During play it goes,
   and the game screen fills the window.
 
@@ -63,14 +71,18 @@ measured from a 1983 C64 game of this genre:
 - **Fall:** straight down. One floor is survivable; two are fatal.
 - **Death:** each girder the robot falls onto knocks it into a spinning bounce,
   in place or sideways. Between girders it plummets, falling through everything to
-  the bottom of the screen, where it bounces once more and lies dazed with stars
-  over its head.
+  the bottom of the screen, where it bounces once more and lies dazed while stars
+  and little birds circle its head.
 - **New life:** the robot assembles itself. Its parts fly in from all around,
   feet first, clank into place, its eyes power up, and it raises its arms.
 - **Death sounds:** each bounce makes a "boing", each girder hit adds a crash and a
   clang, and a whistle falls in pitch as the robot falls.
-- **Sparks:** they drift in from an edge and, once lined up with the robot, turn
-  90° and dive straight at it.
+- **Sparks:** a warning arrow shows where one will come in; it drifts across. The
+  moment it and the robot line up, whether it crosses the robot's row or column
+  or the robot steps into its line, it stops, flashes while it takes aim, then
+  fires along that line at the robot. The aim always leaves time to react (a
+  moment plus a few of your own steps), shots along a row fly at leg height so a
+  jump always clears them, and shots down a column miss if you step aside.
 - **Speed (1–8):** chosen per player on the title screen. It is the number of
   video frames between steps (60 a second, as on a North American C64), so 1 is
   fastest. Sparks and crawlers keep pace.
@@ -115,6 +127,13 @@ early-80s C64 games:
 - **NUMBER OF PLAYERS (1–4):** players take turns. When one loses a life, the next
   player plays their own level with their own score.
 - **PLAYER #n SPEED (1–8):** one for each player.
+
+Each player's robot has its own colour: player 1 mint green, player 2 ice blue,
+player 3 cherry red, player 4 sky blue. The speed questions show each player's
+robot, and the name, lives and robot on screen are in the colours of whoever is
+playing. The colours come from a list of robot looks in `src/gfx.js`, which also
+holds looks for rewards to unlock later. None of them is yellow, purple or orange,
+so a robot never looks like a spark, a crawler or a bolt.
 
 Answer with a number key, or with left/right and fire, which also works on a
 joystick or a touch screen.

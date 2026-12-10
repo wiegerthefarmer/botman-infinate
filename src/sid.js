@@ -161,6 +161,11 @@
       // Plain, nearly square pulse for the opening's long held notes: instant
       // attack, steady sustain, quick release; no filter, sweep or vibrato.
       hold: { ad: 0x00, sr: 0x91, pw: 0x888, table: [{ w: PULSE }] },
+      // The funeral march: each note struck then fading (so repeated notes are
+      // clear), a slow gentle vibrato, and a long ring at the end.
+      dirge: { ad: 0x09, sr: 0x6a, pw: 0x800, table: [{ w: PULSE }], vib: [16, 0.12, 9] },
+      toll: { ad: 0x0a, sr: 0x5a, table: [{ w: TRI }] },
+      rock: { ad: 0x08, sr: 0x48, table: [{ w: TRI }] },
 
       // sound effects
       jump: { ad: 0x09, sr: 0x00, table: [{ w: PULSE }], pw: 0x300, slide: 0.9, gate: 6 },
@@ -375,15 +380,18 @@
         if (spec.arps === 'held') return `${c} . . . . . . . . . . . . . . -`;
         return `${c} . . . . . ${c} . . . - . ${c} . . -`;
       };
-      const rest = '- . . . . . . . . . . . . . . .';
       const lead = (bars, inst) => bars.map((bar, i) => (i === 0 ? bar.replace(/^(\S+)/, '$1:' + inst) : bar));
-      const groove = [spec.chords[0], spec.chords[0], ...spec.chords, ...spec.chords];
+      // The opening leads straight in: the tune starts on the downbeat, over the
+      // chord the opening built, on the high "do" just above its last note.
+      const melodyA = spec.melodyA.slice();
+      melodyA[0] = melodyA[0].replace(/^\S+/, nn(homeChord(spec)[0] + 12));
+      const groove = [...spec.chords, ...spec.chords];
       return {
-        speed: spec.speed, loopRow: 32,
+        speed: spec.speed, loopRow: 0,
         tracks: [
           parse(groove.map(bassBar).join(' ')),
           parse(groove.map(arpBar).join(' ')),
-          parse([rest, rest, ...lead(spec.melodyA, spec.leads[0]), ...lead(spec.melodyB, spec.leads[1])].join(' ')),
+          parse([...lead(melodyA, spec.leads[0]), ...lead(spec.melodyB, spec.leads[1])].join(' ')),
         ],
         filter: { mask: 1, cutoff: 0x2a0, res: 11, mode: LP, wobble: 0x120 },
       };
@@ -392,16 +400,18 @@
     // The opening, in the old cartridge style: a beat of quiet, then the theme's
     // home chord built one long note at a time, about a second apart (root, third,
     // fifth: do... mi... so...), each held under the next. The full chord rings
-    // for a moment, then the upbeat theme starts.
+    // right up to the downbeat, where the upbeat theme takes over without a gap.
     const INTRO = { rest: 4, gap: 9, ring: 13 }; // rows of 0.12 s
-    function buildIntro(spec) {
+    function homeChord(spec) {
       const [root, q] = spec.chords[0];
       const base = (root >= 8 ? 36 : 48) + root;
-      const notes = [base, base + (q === 'm' ? 3 : 4), base + 7];
-      const end = INTRO.rest + 2 * INTRO.gap + INTRO.ring; // the row where all three let go
-      const tracks = notes.map((n, k) => {
+      return [base, base + (q === 'm' ? 3 : 4), base + 7];
+    }
+    function buildIntro(spec) {
+      const length = INTRO.rest + 2 * INTRO.gap + INTRO.ring;
+      const tracks = homeChord(spec).map((n, k) => {
         const start = INTRO.rest + k * INTRO.gap;
-        return parse(['- '.repeat(start).trim(), nn(n) + ':hold', '. '.repeat(end - start - 1).trim(), '-'].join(' '));
+        return parse(['- '.repeat(start).trim(), nn(n) + ':hold', '. '.repeat(length - start - 1).trim()].join(' '));
       });
       return { speed: 6, next: 'main', tracks, filter: { mask: 0, cutoff: 0x400, res: 0, mode: LP } };
     }
@@ -459,18 +469,19 @@
       };
     }
 
-    // While the robot lies dazed with stars over its head: the opening of Chopin's
-    // funeral march (public domain, in its own key, B flat minor), in a jaunty
-    // arrangement with an oom-pah bass, the tune doubled an octave down.
+    // While the robot lies dazed with stars over its head, and on while it is put
+    // back together: the opening of Chopin's funeral march (public domain, in its
+    // own key, B flat minor), slow and plain. Each part keeps to its own register
+    // so the tune stays clear: the melody alone on a hollow square tone, a round
+    // low toll on the half bars, and the march's dark rocking between F and G flat.
+    const DEATH = { speed: 7 }; // frames (50Hz) per sixteenth: about 0.14 s
     function deathSong() {
-      // in sixteenths: 4 | 3 1 4 | 3 1 3 1 3 1 4
-      const tune = [['a#4', 4], ['a#4', 3], ['a#4', 1], ['a#4', 4], ['c#5', 3], ['c5', 1], ['c5', 3], ['a#4', 1], ['a#4', 3], ['a4', 1], ['a#4', 4]];
-      const line = (oct, inst) => tune.map(([n, len], i) => {
-        const name = n.replace(/\d$/, (d) => String(Number(d) + oct));
-        return [name + (i === 0 ? ':' + inst : ''), ...Array(len - 1).fill('.')].join(' ');
-      }).join(' ') + ' . . . -';
-      const bass = Array.from({ length: 8 }, (_, i) => (i % 2 ? 'f2:bass . . .' : 'a#2:bass . . .')).join(' ');
-      return { speed: 4, tracks: [parse(bass), parse(line(0, 'jingle')), parse(line(-1, 'tri'))], filter: { mask: 1, cutoff: 0x500, res: 4, mode: LP } };
+      // in sixteenths: 4 | 3 1 4 | 3 1 3 1 3 1 8, then it rings out
+      const tune = [['a#4', 4], ['a#4', 3], ['a#4', 1], ['a#4', 4], ['c#5', 3], ['c5', 1], ['c5', 3], ['a#4', 1], ['a#4', 3], ['a4', 1], ['a#4', 8]];
+      const melody = tune.map(([n, len], i) => [n + (i === 0 ? ':dirge' : ''), ...Array(len - 1).fill('.')].join(' ')).join(' ') + ' -';
+      const toll = 'a#2:toll . . . . . . . f2 . . . . . . . a#2 . . . . . . . a#2 . . . . . . . -';
+      const rock = 'f3:rock . . . f#3 . . . f3 . . . f#3 . . . f3 . . . f#3 . . . f3 . . . . . . . -';
+      return { speed: DEATH.speed, tracks: [parse(toll), parse(melody), parse(rock)], filter: { mask: 0, cutoff: 0x400, res: 0, mode: LP } };
     }
 
     const theme0 = makeTheme(0);

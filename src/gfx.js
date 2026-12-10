@@ -152,11 +152,11 @@
       '....3...', '....1...', '...2222.', '...2233.', '...2222.', '2...11..',
       '.2222222', '..2222.1', '..2222..', '..1111..', '.22..22.', '.1....1.',
     ],
-    lie1: [ // flat on its back, dazed: stars twinkle over the head (two frames)
-      '3..3....', '..3...3.', '.3......', '..2..2..', '32222221', '.2.11.21',
+    lie1: [ // flat on its back, head at the left, legs twitching (two frames);
+      '32222221', '.2.11.21', // the stars and birds circling its head are drawn by the game
     ],
     lie2: [
-      '.3...3..', '3...3...', '...3....', '........', '32222221', '.21112.1',
+      '32222221', '.21112.1',
     ],
     rope1: [ // hand over hand up a chain (also used climbing onto a ledge)
       '...2....', '...21...', '..2222..', '..2222..', '..2222..', '...112..',
@@ -189,6 +189,22 @@
 
   // Shared colours: [multicolor 1, multicolor 2].
   const SHARED = { player: [DGREY, WHITE], crawler: [DGREY, WHITE], bolt: [ORANGE, WHITE], spark: [YELLOW, WHITE] };
+
+  // Robot looks: the paint a robot wears. As on the C64, a sprite has its own
+  // colour while the two trim colours are shared, so a look is mostly its body
+  // colour. Each player starts in their own seat's look; the looks after those
+  // four are for rewards to unlock later. None of them is yellow (sparks),
+  // purple (crawlers) or orange (bolts), so the robot never looks like a hazard.
+  const LOOKS = [
+    { id: 'mint', name: 'MINT', body: LGREEN },
+    { id: 'ice', name: 'ICE', body: CYAN },
+    { id: 'cherry', name: 'CHERRY', body: LRED },
+    { id: 'sky', name: 'SKY', body: LBLUE },
+    { id: 'chrome', name: 'CHROME', body: LGREY, reward: true },
+    { id: 'forest', name: 'FOREST', body: GREEN, reward: true },
+    { id: 'navy', name: 'NAVY', body: BLUE, reward: true },
+    { id: 'ghost', name: 'GHOST', body: WHITE, trim: [GREY, DGREY], reward: true },
+  ].map((l) => ({ trim: SHARED.player, ...l }));
 
   const spriteCache = new Map();
   function sprite(name, colour, shared, flip = false, rot = 0) {
@@ -265,7 +281,7 @@
   }
 
   root.Gfx = {
-    C64, FONT, ART, SHARED, SCHEMES, text, sprite, tile,
+    C64, FONT, ART, SHARED, SCHEMES, LOOKS, text, sprite, tile,
     colour: { BLACK, WHITE, RED, CYAN, PURPLE, GREEN, BLUE, YELLOW, ORANGE, BROWN, LRED, DGREY, GREY, LGREEN, LBLUE, LGREY },
   };
 })(window);

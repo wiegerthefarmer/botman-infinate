@@ -4,7 +4,11 @@
 
   const Level = window.Level;
   const { W, H, TILE, FLOORS, generateLevel } = Level;
-  const { C64, SHARED, SCHEMES, text, sprite, tile, colour: K } = window.Gfx;
+  const { C64, SHARED, SCHEMES, LOOKS, text, sprite, tile, colour: K } = window.Gfx;
+  // The look a player's robot wears: their seat's own colours, for now. (Later,
+  // a player could pick from the looks they have unlocked.)
+  const lookOf = (i) => LOOKS[(i || 0) % 4];
+  const myLook = () => lookOf(game.players && game.players.length ? game.cur : 0);
 
   // A PAL C64 shows a 320x200 screen inside a border: 384x272 visible pixels.
   const SCREEN_W = W * TILE, SCREEN_H = H * TILE; // 320 x 200
@@ -404,6 +408,13 @@
     game.cur = i;
     Object.assign(game, { score: P.score, lives: P.lives, level: P.level, speed: P.speed });
   }
+  // After this death, does the same player carry straight on? Then the march plays
+  // on over the robot being rebuilt; otherwise (game over, or the next player's
+  // turn) the robot lies still until the march has finished.
+  const MARCH_TAIL = 2.3; // seconds of the funeral march left when the daze ends
+  function respawnsNow() {
+    return game.lives - 1 >= 0 && !game.players.some((P, i) => i !== game.cur && P.lives >= 0);
+  }
   function nextPlayer() {
     const n = game.players.length;
     for (let k = 1; k <= n; k++) {
@@ -748,6 +759,13 @@
 
   // Enemies run at the same pace as the player: speed 4 is the reference.
   const pace = () => 4 / game.speed;
+  // Sparks line up with the player within these distances of the body's centre,
+  // and a shot along a row flies this far above the feet: low enough that a jump
+  // lifts the whole body clear of it.
+  const SPARK_ROW = 7, SPARK_COL = 5, SPARK_LEGS = 4;
+  // How long a spark takes aim: a moment to notice, plus a few of the player's
+  // own steps (so the slower the game, the longer the aim).
+  const aimTime = () => 0.25 + 5 * (game.speed / Player.FPS);
 
   function die() {
     if (game.state !== 'play') return;
@@ -814,7 +832,7 @@
       else if (e === 'plunge') whistle();
       else if (e === 'clank') sound.sfx('clank');
       else if (e === 'power') sound.sfx('power');
-      else if (e === 'done') game.timer = 0;
+      else if (e === 'done') game.timer = respawnsNow() ? 0 : MARCH_TAIL;
     }
   }
 
@@ -863,8 +881,12 @@
       if (overlapsPlayer(c.x, c.row * TILE - 3, 5, 2)) die();
     }
 
-    // Sparks: a warning arrow flashes where one will enter. It drifts across, and
-    // the moment it lines up with the player it turns 90 degrees and dives at them.
+    // Sparks: a warning arrow flashes where one will enter, then it drifts straight
+    // across. The moment it and the player line up (it crosses the player's row or
+    // column, or the player steps into its line), it stops, flashes and takes aim
+    // for a moment, then fires along that line at the player, fast. The aim always
+    // leaves time to react: shots along a row fly at leg height, so a jump clears
+    // them, and shots down a column miss once the player steps aside.
     game.graceTimer -= dt;
     game.sparkTimer -= dt;
     if (game.sparkTimer <= 0 && game.graceTimer <= 0 && game.sparks.length + game.warnings.length < lv.maxSparks) {
@@ -881,26 +903,40 @@
       if (w.t > 0) continue;
       const v = lv.sparkSpeed * pace();
       game.sparks.push(w.side
-        ? { x: w.side < 0 ? -4 : SCREEN_W + 4, y: w.y, vx: -w.side * v, vy: 0, turned: false }
-        : { x: w.x, y: 16, vx: 0, vy: v, turned: false });
+        ? { x: w.side < 0 ? -4 : SCREEN_W + 4, y: w.y, vx: -w.side * v, vy: 0, mode: 'drift' }
+        : { x: w.x, y: 16, vx: 0, vy: v, mode: 'drift' });
       sound.sfx('spark');
     }
     game.warnings = game.warnings.filter((w) => w.t > 0);
     const px = player.x, py = player.y - PH / 2;
     for (const s of game.sparks) {
-      const nx = s.x + s.vx * dt, ny = s.y + s.vy * dt;
-      if (!s.turned && Player.alive(player)) {
-        const v = lv.sparkSpeed * pace() * 1.5;
-        if (s.vx && Math.sign(px - s.x) !== Math.sign(px - nx)) {
-          s.x = px; s.y = ny; s.vx = 0; s.vy = Math.sign(py - s.y || 1) * v; s.turned = true; sound.sfx('warn');
-          continue;
-        }
-        if (s.vy && Math.sign(py - s.y) !== Math.sign(py - ny)) {
-          s.y = py; s.x = nx; s.vy = 0; s.vx = Math.sign(px - s.x || 1) * v; s.turned = true; sound.sfx('warn');
-          continue;
+      const onScreen = s.x >= 2 && s.x <= SCREEN_W - 2 && s.y >= 8 && s.y <= SCREEN_H - 2;
+      if (s.mode === 'drift' && onScreen && Player.alive(player)) {
+        const row = Math.abs(s.y - py) <= SPARK_ROW, col = Math.abs(s.x - px) <= SPARK_COL;
+        if (row || col) {
+          // lined up: take aim along the row (at leg height) or down the column
+          s.mode = 'aim'; s.t = 0; s.T = aimTime(); s.from = { x: s.x, y: s.y };
+          s.axis = row ? 'row' : 'col';
+          s.to = row ? { x: s.x, y: player.y - SPARK_LEGS } : { x: px, y: s.y };
+          sound.sfx('warn');
         }
       }
-      s.x = nx; s.y = ny;
+      if (s.mode === 'aim') {
+        s.t += dt;
+        const e = Math.min(1, s.t / (s.T * 0.4)); // slide onto the line of fire, then hold
+        s.x = s.from.x + (s.to.x - s.from.x) * e;
+        s.y = s.from.y + (s.to.y - s.from.y) * e;
+        if (s.t >= s.T) {
+          const v = lv.sparkSpeed * pace() * 1.5;
+          // fire towards wherever the player is now, along the line it aimed down
+          if (s.axis === 'row') { s.vx = (Math.sign(player.x - s.x) || 1) * v; s.vy = 0; }
+          else { s.vy = (Math.sign(player.y - PH / 2 - s.y) || 1) * v; s.vx = 0; }
+          s.mode = 'shot';
+          sound.sfx('spark');
+        }
+      } else {
+        s.x += s.vx * dt; s.y += s.vy * dt;
+      }
       if (overlapsPlayer(s.x, s.y, 2, 2)) die();
     }
     game.sparks = game.sparks.filter((s) => s.x > -20 && s.x < SCREEN_W + 20 && s.y > 0 && s.y < SCREEN_H + 20);
@@ -1090,11 +1126,15 @@
     const p = player;
     const ps = Player.pose(p);
     if (ps.name === 'assemble') { drawAssembly(p, ps.clock); return; }
-    const img = sprite(ps.name, K.LGREEN, SHARED.player, ps.flip, ps.rot);
+    const look = myLook();
+    const img = sprite(ps.name, look.body, look.trim, ps.flip, ps.rot);
     // Feet on p.y; rotated tumble frames are centred on the body instead.
     const top = ps.rot ? p.y - 6 - img.height / 2 : p.y - img.height;
     const x0 = S(p.x - img.width / 2), y0 = SY(top);
+    const daze = ps.daze !== undefined && dazeRing(ps.flip ? x0 + img.width - 3 : x0 + 3, y0 - 5, ps.daze);
+    if (daze) daze(false); // the far side of the ring, behind the head
     ctx.drawImage(img, x0, y0);
+    if (daze) daze(true);
     if (ps.eyes !== undefined) { // powering up: the eyes flash
       ctx.fillStyle = C64[ps.eyes ? K.WHITE : K.YELLOW];
       ctx.fillRect(x0 + 4, y0 + 3, 2, 1);
@@ -1102,9 +1142,31 @@
     }
   }
 
+  // Dazed: little stars and birds circle the robot's head on a flat ellipse,
+  // dimmer while they pass behind it. Returns a drawer for the far or near half.
+  const DAZE_SHAPES = {
+    star: ['.X.', 'XXX', '.X.'],
+    birdUp: ['X.X', '.X.'],   // wings up
+    birdDown: ['.X.', 'X.X'], // wings down
+  };
+  const DAZE_RING = ['star', 'bird', 'star', 'bird'];
+  function dazeRing(cx, cy, clock) {
+    const turn = (clock / 54) * Math.PI * 2; // about once round a second
+    return (near) => DAZE_RING.forEach((kind, k) => {
+      const a = turn + (k * Math.PI * 2) / DAZE_RING.length;
+      const front = Math.sin(a) > 0;
+      if (front !== near) return;
+      const shape = kind === 'star' ? DAZE_SHAPES.star : DAZE_SHAPES[((clock >> 3) + k) & 1 ? 'birdUp' : 'birdDown'];
+      ctx.fillStyle = C64[kind === 'star' ? (front ? K.YELLOW : K.ORANGE) : (front ? K.WHITE : K.GREY)];
+      const x = Math.round(cx + Math.cos(a) * 6) - 1, y = Math.round(cy + Math.sin(a) * 2.5) - 1;
+      shape.forEach((row, r) => { for (let c = 0; c < row.length; c++) if (row[c] === 'X') ctx.fillRect(x + c, y + r, 1, 1); });
+    });
+  }
+
   function drawAssembly(p, clock) {
     if (game.state !== 'play') return; // parts start flying once play begins
-    const img = sprite('stand', K.LGREEN, SHARED.player);
+    const look = myLook();
+    const img = sprite('stand', look.body, look.trim);
     const fx = p.x - img.width / 2, fy = p.y - img.height;
     const { stagger, flight } = Player.ASSEMBLY;
     PIECES.forEach(([sx, sy, w, h], k) => {
@@ -1145,7 +1207,9 @@
     ctx.clip();
     for (const s of game.sparks) {
       const f = Math.floor(game.time * 20) % 2 ? 'spark1' : 'spark2';
-      ctx.drawImage(sprite(f, K.YELLOW, SHARED.spark), S(s.x - 3), SY(s.y - 1));
+      // taking aim: it flashes white and red
+      const colour = s.mode === 'aim' ? (Math.floor(game.time * 12) % 2 ? K.WHITE : K.LRED) : K.YELLOW;
+      ctx.drawImage(sprite(f, colour, SHARED.spark), S(s.x - 3), SY(s.y - 1));
     }
     ctx.restore();
   }
@@ -1167,7 +1231,7 @@
 
   function drawHud() {
     text(ctx, 'SCORE ' + pad(game.score, 6), OX, OY, K.WHITE);
-    if (game.players.length > 1) text(ctx, 'PLAYER ' + (game.cur + 1), OX + 16 * 8, OY, K.LGREEN);
+    if (game.players.length > 1) text(ctx, 'PLAYER ' + (game.cur + 1), OX + 16 * 8, OY, myLook().body);
     else text(ctx, 'HI ' + pad(Math.max(game.hi, game.score), 6), OX + 16 * 8, OY, K.LGREY);
     text(ctx, 'LEVEL ' + pad(game.level, 2), OX + 31 * 8, OY, K.YELLOW);
     const left = game.bolts.filter((b) => !b.got).length;
@@ -1176,7 +1240,7 @@
     const mid = game.replay && Math.floor(game.time * 2) % 2 === 0 ? 'REPLAY' : game.lv.name;
     text(ctx, mid, OX + Math.floor((10 + 33) / 2 - mid.length / 2) * 8, OY + 8, mid === 'REPLAY' ? K.YELLOW : K.ORANGE);
     for (let i = 0; i < Math.max(0, game.lives); i++) {
-      ctx.drawImage(sprite('life', K.LGREEN, SHARED.player), OX + SCREEN_W - 14 - i * 14, OY + 10);
+      ctx.drawImage(sprite('life', myLook().body, myLook().trim), OX + SCREEN_W - 14 - i * 14, OY + 10);
     }
   }
 
@@ -1193,7 +1257,7 @@
     const P = game.players[i];
     const blink = Math.floor(game.time * 4) % 2 === 0;
     centre('GAME OVER', 3, K.LRED);
-    if (game.players.length > 1) centre('PLAYER #' + (i + 1), 6, K.LGREEN);
+    if (game.players.length > 1) centre('PLAYER #' + (i + 1), 6, lookOf(i).body);
     centre('A NEW HIGH SCORE!', 8, BANNER[Math.floor(game.time * 10) % BANNER.length]);
     centre(pad(P.score, 6) + '   LEVEL ' + pad(P.level, 2), 10, K.WHITE);
     centre('ENTER YOUR INITIALS', 13, K.CYAN);
@@ -1390,8 +1454,10 @@
     answer(m.step === 'players' ? m.value : m.players, m.step === 'players', 34, 18, K.LBLUE);
     for (let i = 0; i < 4; i++) {
       const used = m.step === 'players' || i < m.players;
-      const colour = used ? K.PURPLE : K.DGREY;
+      const colour = used ? lookOf(i).body : K.DGREY;
       textAt('PLAYER #' + (i + 1) + ' SPEED (1-8) ?', 9, 20 + i, colour);
+      // each player's robot, in its own colours
+      if (used) ctx.drawImage(sprite('life', lookOf(i).body, lookOf(i).trim), OX + 6 * 8 + 4, OY + (20 + i) * 8 + 2);
       const done = m.step === 'speed' && i < m.cur;
       const active = m.step === 'speed' && i === m.cur;
       if (used && (done || active)) answer(active ? m.value : m.speeds[i], active, 33, 20 + i, colour);
@@ -1433,25 +1499,84 @@
   }
   const C64_CYCLE = [K.WHITE, K.RED, K.CYAN, K.PURPLE, K.GREEN, K.BLUE, K.YELLOW, K.ORANGE, K.BROWN, K.LRED, K.DGREY, K.GREY, K.LGREEN, K.LBLUE, K.LGREY];
 
-  // The robot rises out of the bar in its spread-arms pose, then paces along the top of it.
+  // The robot rises out of the bar in its spread-arms pose, then shows off its
+  // moves along the top of it, over and over: it walks out, stops and blinks,
+  // takes a running jump (the real arc), walks on and cheers, turns back, hops on
+  // the spot, trips into a spinning tumble, lies dazed under its circling stars
+  // and birds, springs up with its arms flung wide, and walks home.
+  const BOUNCE_DY = [-2, -2, 0, 0, 2, 2];
+  const TITLE_MOVES = (() => {
+    const moves = [];
+    let x = 0, t = 0;
+    const add = (m) => { moves.push({ ...m, t0: t, x0: x }); t += m.time; x += m.dx || 0; };
+    const walk = (steps, dir) => add({ kind: 'walk', dir, steps, time: steps / 7, dx: dir * steps * 4 });
+    const jump = (dir) => {
+      const dx = dir ? Player.JUMP_DX.reduce((a, b) => a + b, 0) * dir : 0;
+      add({ kind: 'jump', dir, time: Player.JUMP_DY.length / 12, dx });
+    };
+    walk(16, 1);
+    add({ kind: 'blink', dir: 1, time: 1.0 });
+    jump(1);
+    walk(10, 1);
+    add({ kind: 'cheer', dir: 1, time: 1.3 });
+    walk(14, -1);
+    add({ kind: 'stand', dir: -1, time: 0.4 });
+    jump(0);
+    add({ kind: 'tumble', dir: -1, time: 0.75 });
+    add({ kind: 'daze', dir: -1, time: 2.4 });
+    add({ kind: 'spring', dir: -1, time: 0.5 });
+    walk(Math.round(x / 4), -1); // back to where it started
+    return { moves, length: t };
+  })();
+
   function drawTitleRobot(t) {
     const top = OY + 6 * 8;                  // top edge of the bar
-    const left = OX + BANNER_L * 8 + 8, right = OX + (BANNER_R + 1) * 8 - 24;
+    const left = OX + BANNER_L * 8 + 8;
     const RISE = 2.5;
-    let img, x, y;
     if (t < RISE) {
-      img = sprite('arrive', K.LGREEN, SHARED.player);
-      x = left; y = top - img.height * Math.min(1, t / RISE);
-    } else {
-      const span = right - left, pxs = 20;   // pixels per second, a slow amble
-      const d = ((t - RISE) * pxs) % (span * 2);
-      const goingRight = d < span;
-      x = goingRight ? left + d : right - (d - span);
-      const step = Math.floor(x / 4) % 2;
-      img = sprite(step ? 'walk1' : 'walk2', K.LGREEN, SHARED.player, !goingRight);
-      y = top - img.height;
+      const img = sprite('arrive', LOOKS[0].body, LOOKS[0].trim);
+      ctx.drawImage(img, left, Math.round(top - img.height * Math.min(1, t / RISE)));
+      return;
     }
-    ctx.drawImage(img, Math.round(x), Math.round(y));
+    const lt = (t - RISE) % TITLE_MOVES.length;
+    const m = TITLE_MOVES.moves.find((mv) => lt < mv.t0 + mv.time) || TITLE_MOVES.moves[0];
+    const u = (lt - m.t0) / m.time;          // 0..1 through this move
+    const flip = m.dir < 0;
+    let name = 'stand', x = m.x0, lift = 0, rot = 0, eyes, daze;
+    if (m.kind === 'walk') {
+      const step = Math.min(m.steps - 1, Math.floor(u * m.steps));
+      x = m.x0 + m.dir * 4 * (step + 1);
+      name = step % 2 ? 'walk1' : 'walk2';
+    } else if (m.kind === 'jump') {
+      const k = Math.min(Player.JUMP_DY.length - 1, Math.floor(u * Player.JUMP_DY.length));
+      for (let i = 0; i <= k; i++) { lift -= Player.JUMP_DY[i]; x += m.dir * Player.JUMP_DX[i]; }
+      if (!m.dir) x = m.x0;
+      name = 'leap';
+    } else if (m.kind === 'blink') {
+      eyes = Math.floor(u * 10) & 1;
+    } else if (m.kind === 'cheer') {
+      name = 'cheer';
+    } else if (m.kind === 'tumble') {
+      const k = Math.floor(u * 12);          // two spinning bounces, as when it dies
+      name = 'climbB'; rot = (k >> 1) % 4;
+      lift = -BOUNCE_DY.slice(0, (k % 6) + 1).reduce((a, b) => a + b, 0);
+    } else if (m.kind === 'daze') {
+      name = Math.floor(u * 12) % 2 ? 'lie1' : 'lie2';
+      daze = (lt - m.t0) * 60;
+    } else if (m.kind === 'spring') {
+      name = 'arrive';
+    }
+    const img = sprite(name, LOOKS[0].body, LOOKS[0].trim, flip, rot);
+    const x0 = Math.round(left + x), y0 = Math.round(rot ? top - 6 - img.height / 2 - lift : top - img.height - lift);
+    const ring = daze !== undefined && dazeRing(flip ? x0 + img.width - 3 : x0 + 3, y0 - 5, daze);
+    if (ring) ring(false);
+    ctx.drawImage(img, x0, y0);
+    if (ring) ring(true);
+    if (eyes !== undefined) {
+      ctx.fillStyle = C64[eyes ? K.WHITE : K.YELLOW];
+      ctx.fillRect(x0 + 4, y0 + 3, 2, 1);
+      ctx.fillRect(x0 + 10, y0 + 3, 2, 1);
+    }
   }
 
   function draw() {
@@ -1495,7 +1620,7 @@
     switch (game.state) {
       case 'intro':
         box([10, 15]);
-        if (game.players.length > 1) centre('PLAYER #' + (game.cur + 1), 10, K.LGREEN);
+        if (game.players.length > 1) centre('PLAYER #' + (game.cur + 1), 10, myLook().body);
         centre('LEVEL ' + game.level, 11, K.YELLOW);
         centre(game.lv.name, 12, K.ORANGE);
         centre(game.run.daily ? 'DAILY RUN ' + game.run.code.slice(6) : 'RUN ' + game.run.code, 15, K.GREY);
@@ -1514,7 +1639,7 @@
         const n = game.players.length;
         box([9, 14 + n]);
         centre('GAME OVER', 9, K.LRED);
-        game.players.forEach((P, i) => centre((n > 1 ? 'PLAYER #' + (i + 1) + '  ' : '') + pad(P.score, 6) + '  LEVEL ' + pad(P.level, 2), 11 + i, K.WHITE));
+        game.players.forEach((P, i) => centre((n > 1 ? 'PLAYER #' + (i + 1) + '  ' : '') + pad(P.score, 6) + '  LEVEL ' + pad(P.level, 2), 11 + i, n > 1 ? lookOf(i).body : K.WHITE));
         if (game.timer <= 0 && Math.floor(game.time * 2) % 2 === 0) centre('PRESS FIRE', 13 + n, K.LGREEN);
         break;
       }

@@ -99,18 +99,46 @@ test("each opening builds its theme's home chord one slow note at a time, then t
   }
 });
 
+test('each opening leads straight into its song: no gap, same chord, the tune lands on high do', () => {
+  for (let i = 0; i < 40; i++) {
+    const t = M.makeTheme(i);
+    const last = t.intro.tracks.map((tr) => tr[tr.length - 1]);
+    assert.ok(last.every((tok) => !tok || !tok.off), 'tune ' + i + ': the chord is still ringing on the last row');
+    const rootNote = t.intro.tracks[0].find((tok) => tok && !tok.off).n;
+    const lead = t.main.tracks[2][0];
+    assert.ok(lead && !lead.off, 'tune ' + i + ': the melody starts on the downbeat');
+    assert.strictEqual(lead.n, rootNote + 12, 'tune ' + i + ': on the high do');
+    assert.strictEqual(t.main.tracks[1][0].n % 12, t.spec.chords[0][0], 'tune ' + i + ': over the same chord');
+  }
+});
+
 test('different tune numbers give different themes', () => {
   const sigs = new Set();
   for (let i = 1; i <= 20; i++) sigs.add(JSON.stringify(M.themeSpec(i).melodyA));
   assert.ok(sigs.size >= 18);
 });
 
-test('the death song is Chopin\'s march over an oom-pah bass, and fits the time spent dazed', () => {
+test('the death song is Chopin\'s march, slow, clear, and timed to the daze and the rebuild', () => {
+  const Player = require('../src/player.js');
   const d = M.SONGS.death;
-  const tune = d.tracks[1].filter((t) => t && !t.off).map((t) => t.n);
-  assert.deepStrictEqual(tune.slice(0, 7), ['a#4', 'a#4', 'a#4', 'a#4', 'c#5', 'c5', 'c5'].map(M.note));
-  const seconds = (d.tracks[0].length * d.speed) / 50;
-  assert.ok(seconds <= 2.6, seconds);
+  const notes = (tr) => tr.filter((t) => t && !t.off);
+  const tune = notes(d.tracks[1]).map((t) => t.n);
+  assert.deepStrictEqual(tune, ['a#4', 'a#4', 'a#4', 'a#4', 'c#5', 'c5', 'c5', 'a#4', 'a#4', 'a4', 'a#4'].map(M.note));
+  const row = d.speed / 50; // seconds per sixteenth
+  assert.ok(row >= 0.12, 'slow: ' + row + ' s per sixteenth');
+  // each part in its own register, so nothing muddies the tune
+  const top = (tr) => Math.max(...notes(tr).map((t) => t.n)), bottom = (tr) => Math.min(...notes(tr).map((t) => t.n));
+  assert.ok(bottom(d.tracks[1]) > top(d.tracks[2]) + 12, 'melody well above the rocking part');
+  assert.ok(bottom(d.tracks[2]) > top(d.tracks[0]), 'rocking part above the toll');
+  // the long last note lands while the robot is being put back together, and the
+  // march is over by the time it is back under control
+  const lie = Player.LIE_FRAMES / 60, built = (Player.LIE_FRAMES + Player.ASSEMBLED) / 60;
+  let lastRow = -1;
+  d.tracks[1].forEach((t, i) => { if (t && !t.off) lastRow = i; });
+  const lastStart = lastRow * row;
+  assert.ok(lastStart > lie && lastStart < built, 'last note at ' + lastStart);
+  const end = d.tracks[0].length * row;
+  assert.ok(end <= (Player.LIE_FRAMES + Player.ARRIVE_FRAMES) / 60 + 0.3, 'over at ' + end);
 });
 
 test('title tunes are mostly in major keys', () => {

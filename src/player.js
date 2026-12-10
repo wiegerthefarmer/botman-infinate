@@ -190,7 +190,7 @@
         break;
       }
       case 'dead':
-        if (step) p.lieFrame ^= 1; // the stars twinkle once a step
+        if (step) p.lieFrame ^= 1; // the legs twitch once a step
         if (++p.lieStep === LIE_FRAMES) ev.push('done');
         break;
 
@@ -372,7 +372,7 @@
       case 'jump': return { name: 'leap', flip: p.face < 0, rot: 0 };
       case 'fall': return { name: 'climbB', flip: false, rot: 0 };
       case 'tumble': return { name: 'climbB', flip: false, rot: p.phase === 'plunge' ? 1 : p.rot };
-      case 'dead': return { name: p.lieFrame ? 'lie1' : 'lie2', flip: p.face < 0, rot: 0 };
+      case 'dead': return { name: p.lieFrame ? 'lie1' : 'lie2', flip: p.face < 0, rot: 0, daze: p.lieStep };
       case 'arrive':
         if (p.arriveClock < ASSEMBLED) return { name: 'assemble', flip: false, rot: 0, clock: p.arriveClock };
         if (p.arriveClock < POWER_UP) return { name: 'stand', flip: false, rot: 0, eyes: (p.arriveClock >> 2) & 1 };
