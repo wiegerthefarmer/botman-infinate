@@ -258,6 +258,41 @@
       try { localStorage.setItem('botman.replays', JSON.stringify(list.slice(0, n))); return; } catch (e) { /* too big: drop the oldest */ }
     }
   }
+  // Ghosts: for each run code, the path of your best single-player run on it, one
+  // sample per frame of play (level, position, pose), so a later attempt at the
+  // same code can race it. A few codes are kept, the most recent first.
+  const MAX_GHOSTS = 8;
+  const GHOST_POSES = ['', 'stand', 'walk1', 'walk2', 'climbA', 'climbB', 'climbC', 'leap', 'arrive', 'rope1', 'rope2', 'pole', 'lie1', 'lie2', 'cheer'];
+  function loadGhosts() {
+    try { const g = JSON.parse(localStorage.getItem('botman.ghosts') || '[]'); return Array.isArray(g) ? g : []; } catch (e) { return []; }
+  }
+  function saveGhosts(list) {
+    try { localStorage.setItem('botman.ghosts', JSON.stringify(list.slice(0, MAX_GHOSTS))); } catch (e) { /* storage full or unavailable */ }
+  }
+  // One frame of the robot as a number: level, x, y and pose (0 = not shown).
+  function ghostSample() {
+    const ps = Player.pose(player);
+    const n = GHOST_POSES.indexOf(ps.name);
+    const pose = n > 0 ? n * 8 + (ps.flip ? 4 : 0) + (ps.rot & 3) : 0;
+    const x = Math.max(0, Math.min(511, Math.round(player.x))), y = Math.max(0, Math.min(255, Math.round(player.y)));
+    return ((Math.min(game.level, 127) * 512 + x) * 256 + y) * 128 + pose;
+  }
+  function unGhost(v) {
+    const pose = v % 128; v = (v - pose) / 128;
+    const y = v % 256; v = (v - y) / 256;
+    const x = v % 512, level = (v - x) / 512;
+    return { level, x, y, name: GHOST_POSES[pose >> 3], flip: !!(pose & 4), rot: pose & 3 };
+  }
+  // Keep this run's path if it beats the best on its code.
+  function keepGhost(rec, score, level) {
+    if (!rec || !rec.track || !rec.track.length || rec.speeds.length !== 1 || !score) return;
+    const list = loadGhosts();
+    const old = list.find((g) => g.code === rec.code);
+    if (old && (old.score > score || (old.score === score && old.level >= level))) return;
+    const g = { code: rec.code, speed: rec.speeds[0], score, level, name: loadName() || '???', track: Runs.packFrames(rec.track) };
+    saveGhosts([g, ...list.filter((x) => x.code !== rec.code)]);
+  }
+
   const qualifies = (score) => score > 0 && (game.scores.length < TABLE_SIZE || score > game.scores[TABLE_SIZE - 1].score);
   const ENTRY_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.! ';
   // Speed 1-8 as on the old menus: frames between steps, so 1 is fastest.
@@ -368,7 +403,13 @@
     game.run = { code, seed: Runs.runSeed(code), daily: code.startsWith('DAILY-') };
     game.players = speeds.map((speed) => ({ score: 0, lives: 3, level: 1, speed, got: null }));
     game.replay = replay ? { frames: Runs.unpackFrames(replay.frames), i: 0, rep: replay } : null;
-    game.record = replay ? null : { code, speeds: speeds.slice(), frames: [], when: Date.now() };
+    game.record = replay ? null : { code, speeds: speeds.slice(), frames: [], track: speeds.length === 1 ? [] : null, when: Date.now() };
+    // racing your best run on this code, if there is one (single player only)
+    game.ghost = null;
+    if (!replay && speeds.length === 1) {
+      const g = loadGhosts().find((x) => x.code === code);
+      if (g) { try { game.ghost = { track: Runs.unpackFrames(g.track), score: g.score, name: g.name }; } catch (e) { game.ghost = null; } }
+    }
     game.paused = false;
     sound.stop();
     loadTurn(0);
@@ -388,6 +429,7 @@
       frames: Runs.packFrames(rec.frames),
     };
     saveReplays([rep, ...loadReplays()].slice(0, MAX_REPLAYS));
+    keepGhost(rec, best.score, best.level);
     return rep;
   }
 
@@ -1024,6 +1066,7 @@
           game.record.frames.push(Runs.encodeInput(inp));
         }
         updatePlayer(inp);
+        if (game.record && game.record.track) game.record.track.push(ghostSample());
         if (game.state === 'play') updateWorld(dt);
         break;
       }
@@ -1151,6 +1194,23 @@
   // Level cleared: a cheer, then the build run backwards, so the parts fly off.
   const CLEAR_CHEER = 0.6;
   const disassemblyClock = () => Player.ASSEMBLED - (game.clearClock - CLEAR_CHEER) * Player.FPS;
+
+  // The ghost: your best run on this code, see-through, where it was at this same
+  // moment of play, shown while it's on the same level as you.
+  function drawGhost() {
+    const gh = game.ghost;
+    if (!gh || game.replay || !game.record || !['play', 'dying'].includes(game.state)) return;
+    const i = game.record.frames.length - 1;
+    if (i < 0 || i >= gh.track.length) return; // its run ended here
+    const g = unGhost(gh.track[i]);
+    if (!g.name || g.level !== game.level) return;
+    const img = sprite(g.name, LOOKS[7].body, LOOKS[7].trim, g.flip, g.rot);
+    const top = g.rot ? g.y - 6 - img.height / 2 : g.y - img.height;
+    ctx.save();
+    ctx.globalAlpha = 0.45;
+    ctx.drawImage(img, S(g.x - img.width / 2), SY(top));
+    ctx.restore();
+  }
 
   function drawPlayer() {
     if (game.state === 'over') return;
@@ -1646,6 +1706,7 @@
     drawLevel();
     drawBolts();
     drawCrawlers();
+    drawGhost();
     drawPlayer();
     drawSparks();
     drawParticles();
@@ -1657,12 +1718,13 @@
     };
     switch (game.state) {
       case 'intro':
-        box([10, 15]);
+        box([10, game.ghost && !game.replay ? 16 : 15]);
         if (game.players.length > 1) centre('PLAYER #' + (game.cur + 1), 10, myLook().body);
         centre('LEVEL ' + game.level, 11, K.YELLOW);
         centre(game.lv.name, 12, K.ORANGE);
         centre(game.run.daily ? 'DAILY RUN ' + game.run.code.slice(6) : 'RUN ' + game.run.code, 15, K.GREY);
         centre('GET READY', 13, Math.floor(game.time * 4) % 2 ? K.WHITE : K.LGREY);
+        if (game.ghost && !game.replay) { centre('GHOST: YOUR BEST ' + pad(game.ghost.score, 6), 16, K.LGREY); }
         break;
       case 'clear':
         box([11, 13]);

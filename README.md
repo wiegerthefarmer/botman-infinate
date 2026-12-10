@@ -164,6 +164,12 @@ tables alike), pick a score with up/down and press fire, or click it, to watch t
 run; press R to play the same run yourself from the start, at the same speeds.
 Scores saved before this was added show no code and can't be watched.
 
+**Ghost:** when you play a run code again on your own (one player), a see-through
+grey robot races you: your best run so far on that code, where it was at that same
+moment of play, shown whenever it's on the same level as you. The level intro says
+"GHOST: YOUR BEST" and its score. Your best run on each of your eight most recent
+codes is kept, and a better run replaces it.
+
 ## Play
 
 Open `index.html` in a browser. Or serve the folder, which lets the sound run on
