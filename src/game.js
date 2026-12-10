@@ -1214,10 +1214,20 @@
     }
     switch (game.state) {
       case 'power':
-        // Switched on: the familiar blue screen, LOAD"*",8,1 typed out, the disk
-        // searched and loaded, RUN. Any key or tap skips straight to the demo.
+        // Switched on: the familiar blue screen with LOAD"*",8,1 typed out, waiting
+        // for RETURN. That one key press (or tap) is also what lets the browser
+        // play sound. Then the disk is searched and loaded, RUN is typed for you,
+        // and the demo starts; another key skips the wait.
         game.powerT = (game.powerT || 0) + dt;
-        if (anyPressed || game.powerT >= POWER_END) startDemo();
+        if (game.powerGo === undefined) {
+          if (anyPressed) { game.powerGo = 0; game.powerT = Math.max(game.powerT, POWER_TYPED); sound.sfx('step'); }
+        } else {
+          const before = game.powerGo;
+          game.powerGo += dt;
+          // the drive's head rattling while it loads
+          if (game.powerGo >= GO_LOADING && game.powerGo < GO_READY && Math.floor(game.powerGo * 5) !== Math.floor(before * 5)) sound.sfx('step');
+          if ((anyPressed && game.powerGo > 0.2) || game.powerGo >= GO_END) startDemo();
+        }
         break;
       case 'boot': {
         // The demo's music starts on its own where the browser allows it. A key
@@ -1348,39 +1358,49 @@
   }
 
   // Disk-loading stripes across the border, as a C64 fast loader would show.
-  // The power-on screen's script: what has been typed or printed by each moment.
+  // The power-on screen's script. Before RETURN: the banner, READY. and the load
+  // command typed out (times from switching on). After RETURN: the disk's answer
+  // and RUN (times from the key press).
+  const POWER_TYPED = 1.0 + 11 * 0.11; // the moment LOAD"*",8,1 is fully typed
+  const GO_LOADING = 1.2, GO_READY = 4.2, GO_END = 5.4;
   const POWER_LINES = [
     { at: 0, row: 1, text: '    **** 64 BASIC V2 ****' },
     { at: 0, row: 3, text: ' 64K RAM SYSTEM  38911 BASIC BYTES FREE' },
     { at: 0, row: 5, text: 'READY.' },
     { at: 1.0, row: 6, text: 'LOAD"*",8,1', type: 0.11 },
-    { at: 2.6, row: 8, text: 'SEARCHING FOR *' },
-    { at: 3.6, row: 9, text: 'LOADING' },
-    { at: 6.2, row: 10, text: 'READY.' },
-    { at: 6.8, row: 11, text: 'RUN', type: 0.14 },
+    { go: 0.3, row: 8, text: 'SEARCHING FOR *' },
+    { go: GO_LOADING, row: 9, text: 'LOADING' },
+    { go: GO_READY, row: 10, text: 'READY.' },
+    { go: GO_READY + 0.4, row: 11, text: 'RUN', type: 0.14 },
   ];
-  const POWER_END = 7.8;
   function startDemo() {
     game.state = 'boot';
     game.demo.soundWasOn = false;
     sound.song('demo');
   }
   function drawPower() {
-    const t = game.powerT || 0;
+    const t = game.powerT || 0, go = game.powerGo;
     ctx.fillStyle = C64[K.LBLUE];
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
     ctx.fillStyle = C64[K.BLUE];
     ctx.fillRect(OX, OY, SCREEN_W, SCREEN_H);
     let cursor = { col: 0, row: 6 };
     for (const l of POWER_LINES) {
-      if (t < l.at) break;
-      const n = l.type ? Math.min(l.text.length, Math.floor((t - l.at) / l.type)) : l.text.length;
+      const since = l.go === undefined ? t - l.at : go === undefined ? -1 : go - l.go;
+      if (since < 0) break;
+      const n = l.type ? Math.min(l.text.length, Math.floor(since / l.type)) : l.text.length;
       textAt(l.text.slice(0, n), 0, l.row, K.LBLUE);
-      cursor = l.type && n < l.text.length ? { col: n, row: l.row } : { col: 0, row: l.row + 1 };
+      // the cursor sits after the load command until RETURN is pressed
+      cursor = l.type && (n < l.text.length || (go === undefined && l.go === undefined)) ? { col: n, row: l.row } : { col: 0, row: l.row + 1 };
     }
     // the cursor: a flashing block, hidden while the disk is busy
-    const busy = t >= 2.6 && t < 6.2;
+    const busy = go !== undefined && go < GO_READY;
     if (!busy && Math.floor(t * 3) % 2 === 0) cell(cursor.col, cursor.row, K.LBLUE);
+    // the one thing to do: press RETURN
+    if (go === undefined && t >= POWER_TYPED && Math.floor(t * 2) % 2 === 0) {
+      const touch = document.body.classList.contains('touch') || (window.matchMedia && matchMedia('(pointer: coarse)').matches);
+      centre(touch ? 'TAP TO PRESS RETURN' : 'PRESS RETURN', 22, K.WHITE);
+    }
   }
 
   function drawLoadingBorder() {

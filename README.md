@@ -31,8 +31,11 @@ designs are original.
     march's dark rocking between two notes. The robot lies still until the march
     is done; only then is it rebuilt, or the game ends, or the turn passes.
 - **Switching on:** the page starts like a C64 being switched on: the blue screen,
-  `LOAD"*",8,1` typed out, SEARCHING FOR *, LOADING, READY., RUN. Any key or tap
-  skips it.
+  with `LOAD"*",8,1` typed out, waiting for you to press RETURN (or tap). That one
+  press is also what lets the browser play sound, which browsers block until the
+  visitor does something. Then the drive searches and loads (you hear its head
+  rattle), READY., RUN is typed for you, and the demo starts with its music.
+  Another key skips the loading.
 - **Demo scene:** then a crack intro, as if a crew had cracked the game, with its
   own fast SID tune: raster bars, a starfield, the WTF CREW logo bouncing, release
   notes typed out line by line, a machine-code monitor dumping memory, dancing
