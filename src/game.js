@@ -453,6 +453,7 @@
   // mask per frame of play); a replay feeds a recording back in instead.
   function beginRun(code, speeds, replay) {
     game.run = { code, seed: Runs.runSeed(code), daily: code.startsWith('DAILY-') };
+    if (!replay) fetchWorldCut(game.run.daily);
     game.players = speeds.map((speed) => ({ score: 0, lives: 3, level: 1, speed, got: null }));
     game.replay = replay ? { frames: Runs.unpackFrames(replay.frames), i: 0, rep: replay, resume: !!replay.resume } : null;
     game.record = replay ? null : { code, speeds: speeds.slice(), frames: [], track: speeds.length === 1 ? [] : null, when: Date.now() };
@@ -637,8 +638,10 @@
   // their initials, best first (pre-filled with the remembered ones).
   function endGame(quit) {
     game.lastReplay = saveRun(quit);
-    // (online, the tables are the world's: initials are only asked for once, below)
-    const queue = Online.on ? [] : game.players.map((P, i) => i).filter((i) => qualifies(game.players[i].score))
+    // Online, the table is the world's (or today's, on a daily run): anyone whose
+    // score makes its top 10 enters initials, filled in with the remembered ones.
+    const makes = Online.on ? (score) => score > 0 && score > (game.worldCut || 0) : qualifies;
+    const queue = game.players.map((P, i) => i).filter((i) => makes(game.players[i].score))
       .sort((a, b) => game.players[b].score - game.players[a].score);
     // The world table needs a name: if nobody has entered initials yet, ask the best player.
     const best = game.players.reduce((b, P, i) => (P.score > game.players[b].score ? i : b), 0);
@@ -1066,6 +1069,16 @@
   }
 
   // The world's best score, for the title (one small read each time it's shown).
+  // The score to beat to make the world's top 10 (today's, on a daily run): fetched
+  // as a run starts, so game over knows whether to ask for initials.
+  function fetchWorldCut(daily) {
+    game.worldCut = 0;
+    if (!Online.on) return;
+    Online.top(daily ? 'daily' : 'all', Runs.dailyCode().slice(6), 10).then((rows) => {
+      if (rows) game.worldCut = rows.length < 10 ? 0 : rows[rows.length - 1].score;
+    }, () => {});
+  }
+
   function fetchWorldBest() {
     if (!Online.on) return;
     Online.top('all', '', 1).then((rows) => { if (rows && rows[0]) game.worldBest = rows[0]; }, () => {});
