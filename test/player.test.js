@@ -272,3 +272,14 @@ test('a moving ladder can be grabbed from the girder tile beside it', () => {
   assert.strictEqual(p.state, 'climb');
   assert.strictEqual(p.x, 100);
 });
+
+test('the screen edges join up like a tunnel: walking off one side comes in at the other', () => {
+  const env = world({});
+  const p = P.create(12, 120, -1);           // near the left edge, facing left
+  run(p, env, { left: true }, 4 * 4);        // four steps left
+  assert.strictEqual(p.state === 'walk' || p.state === 'stand', true);
+  assert.ok(p.x > 300, 'came in on the right: ' + p.x);
+  assert.strictEqual(p.y, 120);              // still on the floor, no fall
+  run(p, env, { right: true }, 4 * 6);       // and back out the other way
+  assert.strictEqual(p.x, 20);                // 316 + 6 steps of 4 = 340, which is 20 on the left
+});
