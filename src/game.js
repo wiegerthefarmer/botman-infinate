@@ -241,6 +241,8 @@
     try { localStorage.setItem('botman.tune', String(game.tune)); } catch (e) { /* storage unavailable */ }
     sound.theme(game.tune);
     game.tuneShown = 3; // seconds to show "TUNE n" on the title
+    // a new tune opens with its own do... mi... so...: the robot rises again with it
+    if (game.state === 'title') { game.titleTime = 0; game.titleBot = null; }
   }
 
   // Your initials, remembered from the first time you make the table.
@@ -378,7 +380,7 @@
       Online.ping(id).then(() => Online.countPlayers()).then((n) => { if (n !== null) game.online = n; }, () => {});
     };
     beat();
-    setInterval(beat, 45000);
+    setInterval(beat, 60000); // once a minute: a write and a cheap count
   }
   game.tune = loadTune();
   game.tuneShown = 0;
@@ -400,7 +402,7 @@
 
   function startLevel(n, got) {
     game.level = n;
-    game.levelFrame0 = game.record ? game.record.frames.length : 0; // for lining the ghost up
+    game.levelFrame0 = game.record ? game.record.frames.length : game.replay ? game.replay.i : 0; // for lining the ghost up
     game.lv = generateLevel(n, Runs.levelSeed(game.run.seed, n));
     game.rng = seededRandom(game.lv.seed ^ 0x5eed);
     game.scheme = SCHEMES[(n - 1) % SCHEMES.length];
@@ -443,7 +445,7 @@
   function beginRun(code, speeds, replay) {
     game.run = { code, seed: Runs.runSeed(code), daily: code.startsWith('DAILY-') };
     game.players = speeds.map((speed) => ({ score: 0, lives: 3, level: 1, speed, got: null }));
-    game.replay = replay ? { frames: Runs.unpackFrames(replay.frames), i: 0, rep: replay } : null;
+    game.replay = replay ? { frames: Runs.unpackFrames(replay.frames), i: 0, rep: replay, resume: !!replay.resume } : null;
     game.record = replay ? null : { code, speeds: speeds.slice(), frames: [], track: speeds.length === 1 ? [] : null, when: Date.now() };
     // racing your best run on this code, if there is one (single player only)
     game.ghost = null;
@@ -543,12 +545,18 @@
     game.ghost = game.startGhost = ghost;
   }
 
-  // A run set aside to carry on later: each player's score, lives, level and bolts.
-  // Carrying on starts the current level afresh, and the run isn't recorded.
+  // A run set aside to carry on later: its code, speeds and every input so far (and
+  // its ghost). Carrying on replays those inputs at full speed, silently, then hands
+  // over, so it's the very same game, exactly where it was left, and still recorded:
+  // it keeps its replay code and can go on the world table.
+  // (Runs saved by an earlier version hold scores and lives instead; those restart
+  // their level and aren't recorded.)
   const SAVE_KEY = 'boltwalker.saved';
+  const okSpeeds = (sp) => Array.isArray(sp) && sp.length >= 1 && sp.length <= 4 && sp.every((n) => n >= 1 && n <= 8);
   function loadSaved() {
     try {
       const v = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
+      if (v && Runs.normaliseCode(v.code) && typeof v.frames === 'string' && okSpeeds(v.speeds)) return v;
       if (v && Runs.normaliseCode(v.code) && Array.isArray(v.players) && v.players.length >= 1 && v.players.length <= 4
         && v.players.every((P) => P && P.score >= 0 && P.lives >= 0 && P.level >= 1 && P.speed >= 1 && P.speed <= 8)
         && v.cur >= 0 && v.cur < v.players.length) return v;
@@ -557,8 +565,15 @@
   }
   function saveAndQuit() {
     saveTurn();
-    const players = game.players.map((P) => ({ score: P.score, lives: P.lives, level: P.level, speed: P.speed, got: P.got || null }));
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ code: game.run.code, cur: game.cur, players })); } catch (e) { /* storage unavailable */ }
+    const rec = game.record, g = game.startGhost;
+    const saved = rec
+      ? {
+        code: rec.code, speeds: rec.speeds, when: rec.when, frames: Runs.packFrames(rec.frames),
+        track: rec.track && rec.track.length ? Runs.packTrack(rec.track) : '',
+        ghost: g ? { track: Runs.packTrack(g.track), score: g.score, name: g.name } : null,
+      }
+      : { code: game.run.code, cur: game.cur, players: game.players.map((P) => ({ score: P.score, lives: P.lives, level: P.level, speed: P.speed, got: P.got || null })) };
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(saved)); } catch (e) { sound.sfx('warn'); return; }
     game.paused = false;
     game.record = null;
     sound.sfx('bolt');
@@ -566,13 +581,41 @@
     toTitle(false);
   }
   function continueRun(v) {
+    try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* storage unavailable */ }
+    if (typeof v.frames === 'string') {
+      beginRun(Runs.normaliseCode(v.code), v.speeds, { frames: v.frames, resume: true, track: v.track, when: v.when });
+      game.startGhost = v.ghost ? makeGhost(v.ghost.track, v.ghost.score, v.ghost.name) : null;
+      sound.hush = true; // not a peep while it races through
+      return;
+    }
     beginRun(v.code, v.players.map((P) => P.speed), null);
     game.record = null;
     game.ghost = game.startGhost = null;
     game.players = v.players.map((P) => ({ ...P }));
     loadTurn(v.cur);
     startLevel(game.level, game.players[v.cur].got);
-    try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* storage unavailable */ }
+  }
+  // Every saved input has been replayed: carry on live from here, paused, so the
+  // player can get ready.
+  function handOver() {
+    const r = game.replay;
+    game.record = {
+      code: game.run.code, speeds: game.players.map((P) => P.speed), frames: r.frames.slice(), when: r.rep.when || Date.now(),
+      track: game.players.length === 1 ? (r.rep.track ? Runs.unpackFrames(r.rep.track) : []) : null,
+    };
+    game.replay = null;
+    game.ghost = game.startGhost;
+    sound.hush = false;
+    game.paused = true;
+    game.pauseSel = 0;
+  }
+  function drawResuming() {
+    if (!(game.replay && game.replay.resume)) return;
+    ctx.fillStyle = C64[K.BLACK];
+    ctx.fillRect(OX + 64, OY + 11 * 8 - 4, 192, 3 * 8 + 8);
+    centre('CONTINUING YOUR RUN', 11, K.WHITE);
+    const bar = Math.round((24 * game.replay.i) / (game.replay.frames.length || 1));
+    centre('#'.repeat(bar).padEnd(24, '.'), 13, K.LGREEN);
   }
 
   function quitToTitle() {
@@ -845,7 +888,7 @@
   function leaveScores() {
     const fromTitle = game.scoresFromTitle;
     toTitle(fromTitle);
-    if (fromTitle) game.titleTime = 3; // the robot is already up on the bar
+    if (fromTitle) game.titleTime = TITLE_MAIN; // the robot is already up on the bar
   }
 
   function updateScores(dt) {
@@ -954,7 +997,8 @@
   function toTitle(keepMusic) {
     game.state = 'title';
     game.lv = null;
-    game.titleTime = 0;
+    game.titleTime = keepMusic ? TITLE_MAIN : 0; // with the tune already playing, the robot is already up
+    game.titleBot = null;
     game.titleIdle = 0;
     const saved = loadMenu();
     game.menu = { step: 'mode', value: 1, players: saved.players, cur: 0, speeds: saved.speeds.slice(), run: null };
@@ -1285,7 +1329,7 @@
     game.particles = game.particles.filter((q) => q.life > 0);
 
     // Watching a replay: Esc, P, Q or Start leaves it at any point.
-    if (game.replay && ['intro', 'play', 'dying', 'clear', 'over'].includes(game.state) && hit('Escape', 'KeyP', 'KeyQ', 'PadStart')) {
+    if (game.replay && !game.replay.resume && ['intro', 'play', 'dying', 'clear', 'over'].includes(game.state) && hit('Escape', 'KeyP', 'KeyQ', 'PadStart')) {
       endReplay();
       pressed = {}; anyPressed = false;
       return;
@@ -1345,9 +1389,10 @@
         break;
       case 'play': {
         let inp;
+        if (game.replay && game.replay.resume && game.replay.i >= game.replay.frames.length) { handOver(); break; }
         if (game.replay) {
           // watching: Esc or P leaves; the recorded inputs drive the robot
-          if (hit('Escape', 'KeyP', 'KeyQ', 'PadStart')) { endReplay(); break; }
+          if (!game.replay.resume && hit('Escape', 'KeyP', 'KeyQ', 'PadStart')) { endReplay(); break; }
           const r = game.replay;
           if (r.i >= r.frames.length) { game.state = 'replayEnd'; game.timer = 2; break; }
           inp = Runs.decodeInput(r.frames[r.i++]);
@@ -1695,7 +1740,7 @@
     const left = game.bolts.filter((b) => !b.got).length;
     text(ctx, 'BOLTS ' + pad(left, 2), OX, OY + 8, K.CYAN);
     // the level's name, in the middle of the second line (blinking REPLAY when watching)
-    const mid = game.replay && Math.floor(game.time * 2) % 2 === 0 ? 'REPLAY' : game.lv.name;
+    const mid = game.replay && !game.replay.resume && Math.floor(game.time * 2) % 2 === 0 ? 'REPLAY' : game.lv.name;
     const extra = game.lifeFlash > 0;
     const shown = extra ? 'EXTRA LIFE!' : mid;
     text(ctx, shown, OX + Math.floor((10 + 33) / 2 - shown.length / 2) * 8, OY + 8, extra ? K.LGREEN : mid === 'REPLAY' ? K.YELLOW : K.ORANGE);
@@ -2006,43 +2051,63 @@
   // the spot, trips into a spinning tumble, lies dazed under its circling stars
   // and birds, springs up with its arms flung wide, and walks home.
   const BOUNCE_DY = [-2, -2, 0, 0, 2, 2];
-  const TITLE_MOVES = (() => {
+  // When the title tune's opening notes sound, in seconds from its start (see the
+  // opening in sid.js: a rest of 4 rows, a note every 9, then 13 rows of ringing, at
+  // 0.12s a row): the robot rises out of the bar a third at a time on do, mi and
+  // so, holds its arms wide while the chord rings, and sets off when the tune does.
+  const TITLE_NOTES = [0.48, 1.56, 2.64], TITLE_MAIN = 4.2;
+  const BAR_SPAN = (BANNER_R + 1 - BANNER_L) * 8 - 24; // how far along the bar it can go
+
+  // Its routine is made up as it goes, from its real moves, so no two visits to
+  // the title look the same: walks of any length either way, blinks, looks round,
+  // running jumps, jumping jacks, cheers, lying flat, and now and then a trip into
+  // a spinning tumble and a daze.
+  function titleMoves(rnd, x0) {
     const moves = [];
-    let x = 0, t = 0;
+    let x = x0, t = 0;
     const add = (m) => { moves.push({ ...m, t0: t, x0: x }); t += m.time; x += m.dx || 0; };
-    const walk = (steps, dir) => add({ kind: 'walk', dir, steps, time: steps / 7, dx: dir * steps * 4 });
-    const jump = (dir) => {
-      const dx = dir ? Player.JUMP_DX.reduce((a, b) => a + b, 0) * dir : 0;
-      add({ kind: 'jump', dir, time: Player.JUMP_DY.length / 12, dx });
-    };
-    walk(16, 1);
-    add({ kind: 'blink', dir: 1, time: 1.0 });
-    jump(1);
-    walk(10, 1);
-    add({ kind: 'cheer', dir: 1, time: 1.3 });
-    walk(14, -1);
-    add({ kind: 'stand', dir: -1, time: 0.4 });
-    jump(0);
-    add({ kind: 'tumble', dir: -1, time: 0.75 });
-    add({ kind: 'daze', dir: -1, time: 2.4 });
-    add({ kind: 'spring', dir: -1, time: 0.5 });
-    walk(Math.round(x / 4), -1); // back to where it started
-    return { moves, length: t };
-  })();
+    const JUMP = Player.JUMP_DX.reduce((a, b) => a + b, 0);
+    const room = (dir) => (dir > 0 ? BAR_SPAN - x : x);
+    for (let n = 0; n < 12; n++) {
+      const r = rnd();
+      let dir = rnd() < 0.5 ? -1 : 1;
+      if (room(dir) < 24) dir = -dir;
+      if (r < 0.34) {
+        const steps = Math.max(2, Math.min(Math.floor(room(dir) / 4), 3 + Math.floor(rnd() * 14)));
+        add({ kind: 'walk', dir, steps, time: steps / (5 + rnd() * 4), dx: dir * steps * 4 });
+      } else if (r < 0.48 && room(dir) > JUMP) add({ kind: 'jump', dir, time: Player.JUMP_DY.length / 12, dx: dir * JUMP });
+      else if (r < 0.58) add({ kind: 'jump', dir: 0, face: dir, time: Player.JUMP_DY.length / 12 });
+      else if (r < 0.66) add({ kind: 'blink', dir, time: 0.6 + rnd() * 0.8 });
+      else if (r < 0.74) add({ kind: 'look', dir, time: 1.2 + rnd() });
+      else if (r < 0.82) add({ kind: 'cheer', dir, time: 0.8 + rnd() });
+      else if (r < 0.9) add({ kind: 'flat', dir, time: 0.8 + rnd() });
+      else {
+        add({ kind: 'tumble', dir, time: 0.75 });
+        add({ kind: 'daze', dir, time: 1.6 + rnd() * 1.2 });
+        add({ kind: 'spring', dir, time: 0.5 });
+      }
+    }
+    return { moves, length: t, end: x };
+  }
 
   function drawTitleRobot(t) {
     const top = OY + 6 * 8;                  // top edge of the bar
     const left = OX + BANNER_L * 8 + 8;
-    const RISE = 2.5;
-    if (t < RISE) {
+    if (t < TITLE_MAIN) {
+      // rising a third at a time, each step on one of the opening's notes
       const img = sprite('arrive', LOOKS[0].body, LOOKS[0].trim);
-      ctx.drawImage(img, left, Math.round(top - img.height * Math.min(1, t / RISE)));
+      let up = 0;
+      TITLE_NOTES.forEach((at) => { if (t > at) up += Math.min(1, (t - at) / 0.35) / 3; });
+      if (up > 0) ctx.drawImage(img, left, Math.round(top - img.height * up));
       return;
     }
-    const lt = (t - RISE) % TITLE_MOVES.length;
-    const m = TITLE_MOVES.moves.find((mv) => lt < mv.t0 + mv.time) || TITLE_MOVES.moves[0];
-    const u = (lt - m.t0) / m.time;          // 0..1 through this move
-    const flip = m.dir < 0;
+    // the routine, made up a dozen moves at a time and carried on from where it got to
+    const tb = game.titleBot || (game.titleBot = { from: TITLE_MAIN, part: titleMoves(Math.random, 0) });
+    while (t >= tb.from + tb.part.length) { tb.from += tb.part.length; tb.part = titleMoves(Math.random, tb.part.end); }
+    const lt = t - tb.from;
+    const m = tb.part.moves.find((mv) => lt < mv.t0 + mv.time) || tb.part.moves[tb.part.moves.length - 1];
+    const u = Math.min(1, (lt - m.t0) / m.time); // 0..1 through this move
+    let flip = (m.face || m.dir) < 0;
     let name = 'stand', x = m.x0, lift = 0, rot = 0, eyes, daze;
     if (m.kind === 'walk') {
       const step = Math.min(m.steps - 1, Math.floor(u * m.steps));
@@ -2052,11 +2117,15 @@
       const k = Math.min(Player.JUMP_DY.length - 1, Math.floor(u * Player.JUMP_DY.length));
       for (let i = 0; i <= k; i++) { lift -= Player.JUMP_DY[i]; x += m.dir * Player.JUMP_DX[i]; }
       if (!m.dir) x = m.x0;
-      name = 'leap';
+      name = m.dir ? 'leap' : 'arrive'; // straight up: a jumping jack
     } else if (m.kind === 'blink') {
       eyes = Math.floor(u * 10) & 1;
+    } else if (m.kind === 'look') {
+      flip = Math.floor(u * 4) % 2 ? !flip : flip; // looks one way, then the other
     } else if (m.kind === 'cheer') {
       name = 'cheer';
+    } else if (m.kind === 'flat') {
+      name = 'lie1';
     } else if (m.kind === 'tumble') {
       const k = Math.floor(u * 12);          // two spinning bounces, as when it dies
       name = 'climbB'; rot = (k >> 1) % 4;
@@ -2169,6 +2238,7 @@
   let last = performance.now(), acc = 0;
   const PLAYING = new Set(['intro', 'play', 'dying', 'clear', 'over', 'replayEnd']);
   function present() {
+    drawResuming();
     const playing = PLAYING.has(game.state);
     const w = playing ? SCREEN_W : CANVAS_W, h = playing ? SCREEN_H : CANVAS_H;
     // Blow the picture up by a whole number first, so the browser's own scaling to the
@@ -2186,6 +2256,12 @@
     last = now;
     // watching a replay: holding fire runs it at four times the speed
     const fast = game.replay && input.fire() ? 4 : 1;
+    if (game.replay && game.replay.resume) {
+      // continuing a saved run: race through its inputs, about 12ms of work a frame
+      const t0 = performance.now();
+      while (game.replay && game.replay.resume && performance.now() - t0 < 12) update(STEP);
+      acc = 0;
+    }
     while (acc >= STEP) { for (let k = 0; k < fast; k++) update(STEP); acc -= STEP; }
     draw();
     present();

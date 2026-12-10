@@ -726,6 +726,7 @@
     }
 
     send(m) {
+      if (this.hush && m.cmd !== 'mute') return; // fast-forwarding a saved run: silence
       if (this.port) this.port.postMessage(m);
       else if (m.cmd !== 'sfx' && m.cmd !== 'silence') { this.pending = this.pending.filter((p) => p.cmd === 'mute'); this.pending.push(m); }
     }
