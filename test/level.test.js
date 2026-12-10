@@ -74,3 +74,16 @@ test('no dead ends: from every reachable spot you can get back to the start', ()
   }
   assert.ok(poles > 0 && chains > 0);
 });
+
+test('every chain, pole, ladder and lift can be got onto', () => {
+  for (let n = 1; n <= 300; n++) {
+    const lv = L.generateLevel(n);
+    const seen = L.reachable(lv);
+    const at = (r, c) => [-1, 0, 1].some((dx) => seen.has(r + ',' + (c + dx)));
+    for (const l of lv.ladders) {
+      if (l.rope) assert.ok(at(l.bottom + 1, l.x) || at(l.bottom + 2, l.x), `level ${n}: chain at ${l.x}`);
+      else if (l.pole) assert.ok(at(l.top, l.x), `level ${n}: pole at ${l.x}`);
+      else assert.ok(at(l.top, l.x) || at(l.bottom, l.x), `level ${n}: ladder at ${l.x}`);
+    }
+  }
+});

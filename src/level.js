@@ -1,4 +1,4 @@
-// Procedural level generation for Boltwalker.
+// Procedural level generation for Botman Jr.
 // Works in the browser (window.Level) and in Node (module.exports) so it can be tested.
 (function (root) {
   'use strict';
@@ -160,6 +160,8 @@
         if ([...usedCols].some((u) => Math.abs(u - c) < 3)) continue;
         let clear = true;
         for (let rr = top + 1; rr < top + 5; rr++) if (solid[rr][c] || solid[rr][c - 1] || solid[rr][c + 1]) clear = false;
+        // the floor under its end must be there, so you can reach up or jump to it
+        if (!solid[top + 5] || !solid[top + 5][c] || !solid[top + 5][c - 1] || !solid[top + 5][c + 1]) clear = false;
         if (!clear) continue;
         ladders.push({ x: c, top, bottom: top + ri(3, 4), rope: true });
         usedCols.add(c);
@@ -319,7 +321,7 @@
       if (Math.abs(l.x - c) > 1) continue;
       const onIt = r >= l.top && r <= l.bottom;
       if (l.rope) {
-        const reach = r > l.bottom && r - l.bottom <= 2;
+        const reach = r > l.bottom && r - l.bottom <= 2 && solid[r][l.x];
         if (onIt || reach) for (let rr = l.top; rr <= Math.min(r, l.bottom); rr++) for (const dx of [-1, 0, 1]) add(rr, l.x + dx);
       } else if (l.pole) {
         if (onIt) for (let rr = r; rr <= l.bottom; rr++) for (const dx of [-1, 0, 1]) add(rr, l.x + dx);
@@ -369,6 +371,20 @@
     if (!lv.bolts.length || !lv.bolts.every((b) => seen.has(b.floor + ',' + b.x))) return false;
     // No dead ends: from anywhere you can get to, you can get back to the start.
     for (const k of seen) if (!home.has(k)) return false;
+    // Nothing out of reach: every ladder, chain, pole and lift can be got onto.
+    const at = (r, c) => seen.has(r + ',' + c);
+    for (const l of lv.ladders) {
+      const near = (r) => [-1, 0, 1].some((dx) => at(r, l.x + dx));
+      if (l.rope && ![1, 2].some((d) => near(l.bottom + d))) return false;
+      if (l.pole && !near(l.top)) return false;
+      if (!l.rope && !l.pole && !near(l.top) && !near(l.bottom)) return false;
+    }
+    for (const lf of lv.lifts || []) {
+      const lo = Math.floor(lf.minY / TILE), hi = Math.floor(lf.maxY / TILE);
+      let ok = false;
+      for (let r = lo; r <= hi && !ok; r++) ok = [-1, 0, 1].some((dx) => at(r, lf.x + dx));
+      if (!ok) return false;
+    }
     return true;
   }
 

@@ -1,6 +1,7 @@
-# Boltwalker
+# Botman Jr
 
-An endless girder-climbing platformer, made as a love letter to the Commodore 64.
+An endless girder-climbing platformer in the style of the Commodore 64 platform
+games of the early 1980s.
 
 Climb ladders, hop gaps and collect every bolt on the screen while dodging sparks
 and crawlers. Each level is built from a seed, so level 12 is always the same
@@ -15,8 +16,9 @@ designs are original.
 - **Sound:** a software SID chip (`src/sid.js`) with triangle, sawtooth, pulse and
   noise waveforms, ADSR envelopes, ring modulation, sync and a resonant filter.
   A 50 Hz driver plays the music and sound effects, the way C64 music players did.
-- **Music:** an original title theme, with jingles for level start, level clear and
-  game over.
+- **Music:** an original title theme that opens plainly, with organ chords whose
+  voices enter one at a time, then builds into a full arrangement. There are
+  jingles for level start, level clear and game over.
 
 ## Movement
 
@@ -79,6 +81,13 @@ The title screen asks two questions, in the manner of early-80s C64 games:
 
 Answer with a number key, or with left/right and fire, which also works on a
 joystick or a touch screen.
+
+## High scores
+
+The top 8 scores are kept in your browser. If you make the table, you enter three
+initials: up/down changes a letter, left/right moves between letters, and fire
+finishes; typing works too. Left alone, the title screen shows the table now and
+then.
 
 ## Play
 

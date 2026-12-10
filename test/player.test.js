@@ -234,3 +234,25 @@ test('a pole slides you down on its own, cannot be climbed up, and is no fall', 
   run(p, env, { up: true }, 16);                    // no climbing back up
   assert.strictEqual(p.y, 120);
 });
+
+test('jumping at a chain catches it, sideways or straight up, even when its end is 16px up', () => {
+  const chain = { x: 12, top: 10, bottom: 13, rope: true }; // end at y=104; the floor is at y=120
+  const env = world({ ladders: [chain] });
+  const up = P.create(100, 120, 1);
+  const ev = run(up, env, (i) => (i < 4 ? { fire: true } : NONE), 4 * 6);
+  assert.ok(ev.includes('catch'));
+  assert.strictEqual(up.state, 'climb');
+  const side = P.create(84, 120, 1);
+  const ev2 = run(side, env, (i) => (i < 4 ? { right: true, fire: true } : NONE), 4 * 8);
+  assert.ok(ev2.includes('catch'));
+  assert.strictEqual(side.x, 100);
+});
+
+test('a moving ladder can be grabbed from the girder tile beside it', () => {
+  const lift = { x: 12, top: 12, bottom: 16, lift: true }; // spans y 96..128
+  const env = world({ ladders: [lift] });
+  const p = P.create(92, 120, 1);                    // 8px left of its centre
+  run(p, env, { up: true }, 4);
+  assert.strictEqual(p.state, 'climb');
+  assert.strictEqual(p.x, 100);
+});

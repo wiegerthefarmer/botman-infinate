@@ -1,5 +1,5 @@
 // C64-style graphics: the 16-colour palette, an 8x8 font, multicolor sprites and
-// character tiles. All artwork here is original to Boltwalker.
+// character tiles. All artwork here is original to Botman Jr.
 (function (root) {
   'use strict';
 

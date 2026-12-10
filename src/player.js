@@ -64,7 +64,8 @@
   function ladderFor(env, x, y, dir) {
     for (const l of env.ladders) {
       const cx = l.x * env.TILE + env.TILE / 2;
-      if (Math.abs(x - cx) > STEP_X) continue;
+      // Lifts and chains hang in open space: you can grab them from the girder tile beside them.
+      if (Math.abs(x - cx) > (l.lift || l.rope ? env.TILE : STEP_X)) continue;
       if ((l.rope && dir > 0) || (l.pole && dir < 0)) continue;
       const top = l.top * env.TILE, bot = l.bottom * env.TILE;
       const reach = l.rope ? 16 : 0;
@@ -74,10 +75,14 @@
     return null;
   }
 
-  // A ladder whose centre is exactly here and whose span holds this height.
-  function ladderAt(env, x, y) {
+  // A ladder whose centre is here and whose span holds this height. Chains are
+  // caught by the hands, so they reach PH below their end, and need no sideways move.
+  function ladderAt(env, x, y, sideways) {
     for (const l of env.ladders) {
-      if (l.x * env.TILE + env.TILE / 2 === x && y >= l.top * env.TILE && y <= l.bottom * env.TILE) return l;
+      if (!sideways && !l.rope) continue;
+      const reach = l.rope ? PH : 0;
+      if (Math.abs(l.x * env.TILE + env.TILE / 2 - x) <= (l.rope ? STEP_X : 0) &&
+          y >= l.top * env.TILE && y <= l.bottom * env.TILE + reach) return l;
     }
     return null;
   }
@@ -221,9 +226,15 @@
           if (ledge >= 0) { startLedge(p, ledge, 0); p.fireLatch = false; ev.push('catch'); break; }
         }
         // Passing a ladder mid-jump catches it.
-        if (p.jumpDir && dx) {
-          const l = ladderAt(env, p.x, p.y);
-          if (l) { p.state = 'climb'; p.ladder = l; p.fireLatch = false; ev.push(l.pole ? 'pole' : 'catch'); break; }
+        {
+          const l = ladderAt(env, p.x, p.y, !!(p.jumpDir && dx));
+          if (l) {
+            p.state = 'climb'; p.ladder = l; p.fireLatch = false;
+            p.x = l.x * env.TILE + env.TILE / 2;
+            p.y = Math.min(p.y, l.bottom * env.TILE);
+            ev.push(l.pole ? 'pole' : 'catch');
+            break;
+          }
         }
         if (dy > 0) {
           const land = landing(env, p.x, y0, p.y);

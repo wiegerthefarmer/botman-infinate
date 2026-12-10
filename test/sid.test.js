@@ -36,3 +36,19 @@ test('the title song loops instead of stopping', () => {
   e.render(new Float32Array(44100 * 70));
   assert.ok(e.song, 'still playing after 70 seconds');
 });
+
+test('every song has tracks of equal length', () => {
+  for (const [name, song] of Object.entries(M.SONGS)) {
+    const lens = song.tracks.map((t) => t.length);
+    assert.ok(lens.every((l) => l === lens[0]), `${name}: ${lens}`);
+  }
+});
+
+test('the title opens with the plain organ part, then moves on to the full theme', () => {
+  const e = new M.Engine(44100);
+  e.command({ cmd: 'song', name: 'title' });
+  e.render(new Float32Array(44100 * 5));
+  assert.strictEqual(e.song.def, M.SONGS.title);
+  e.render(new Float32Array(44100 * 25));
+  assert.strictEqual(e.song.def, M.SONGS.titleMain);
+});

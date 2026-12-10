@@ -1,4 +1,4 @@
-// Boltwalker: an endless girder-climbing platformer in the style of 1980s C64 games.
+// Botman Jr: an endless girder-climbing platformer in the style of 1980s C64 games.
 (function () {
   'use strict';
 
@@ -146,6 +146,25 @@
   function loadHi() {
     try { return Number(localStorage.getItem('boltwalker.hi') || 0); } catch (e) { return 0; }
   }
+  // High-score table: the top 8, each with three initials and the level reached.
+  const TABLE_SIZE = 8;
+  function loadScores() {
+    try {
+      const t = JSON.parse(localStorage.getItem('boltwalker.scores') || 'null');
+      if (Array.isArray(t)) {
+        return t.filter((e) => e && typeof e.name === 'string' && Number.isFinite(e.score))
+          .map((e) => ({ name: e.name.slice(0, 3).toUpperCase(), score: e.score, level: Number(e.level) || 1 }))
+          .sort((a, b) => b.score - a.score).slice(0, TABLE_SIZE);
+      }
+    } catch (e) { /* storage unavailable or bad data */ }
+    const hi = loadHi(); // carry over the old single best score
+    return hi ? [{ name: '???', score: hi, level: 1 }] : [];
+  }
+  function saveScores() {
+    try { localStorage.setItem('boltwalker.scores', JSON.stringify(game.scores)); } catch (e) { /* storage unavailable */ }
+  }
+  const qualifies = (score) => score > 0 && (game.scores.length < TABLE_SIZE || score > game.scores[TABLE_SIZE - 1].score);
+  const ENTRY_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.! ';
   // Speed 1-8 as on the old menus: frames between steps, so 1 is fastest.
   function loadSpeed() {
     try { const v = Number(localStorage.getItem('boltwalker.speed')); return v >= 1 && v <= 8 ? v : 4; } catch (e) { return 4; }
@@ -172,7 +191,8 @@
     level: 1,
     score: 0,
     lives: 3,
-    hi: loadHi(),
+    hi: 0,
+    scores: [],
     speed: loadSpeed(),
     menu: null,      // title-screen questions: players, then each player's speed
     players: [],     // hot-seat players: score, lives, level, speed, bolts collected
@@ -190,10 +210,25 @@
     frame: 0,
   };
   const player = {};
+  game.scores = loadScores();
+  game.hi = game.scores.length ? game.scores[0].score : 0;
+
+  // Gameplay randomness comes from the level's seed, so the same inputs always play
+  // out the same way: the groundwork for replays. (Particles stay truly random.)
+  function seededRandom(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
 
   function startLevel(n, got) {
     game.level = n;
     game.lv = generateLevel(n);
+    game.rng = seededRandom(game.lv.seed ^ 0x5eed);
     game.scheme = SCHEMES[(n - 1) % SCHEMES.length];
     game.bolts = game.lv.bolts.map((b, i) => ({ ...b, got: !!(got && got[i]) }));
     game.bolts.forEach((b, i) => { if (b.got) triggerEffects(i, false); }); // a returning player's traps stay sprung
@@ -262,21 +297,68 @@
   function quitToTitle() {
     game.paused = false;
     saveTurn();
-    const best = Math.max(...game.players.map((P) => P.score));
-    if (best > game.hi) {
-      game.hi = best;
-      try { localStorage.setItem('boltwalker.hi', String(game.hi)); } catch (e) { /* storage unavailable */ }
-    }
-    toTitle();
+    endGame();
   }
 
-  function toTitle() {
+  // The game is over: players who made the table enter their initials, best first.
+  function endGame() {
+    const queue = game.players.map((P, i) => i).filter((i) => qualifies(game.players[i].score))
+      .sort((a, b) => game.players[b].score - game.players[a].score);
+    if (!queue.length) { toTitle(); return; }
+    game.entry = { queue, letters: ['A', 'A', 'A'], pos: 0, newIndex: -1 };
+    game.state = 'entry';
+    sound.song('clear');
+  }
+
+  function updateEntry() {
+    const en = game.entry;
+    const cycle = (d) => {
+      const i = ENTRY_CHARS.indexOf(en.letters[en.pos]);
+      en.letters[en.pos] = ENTRY_CHARS[(i + d + ENTRY_CHARS.length) % ENTRY_CHARS.length];
+      sound.sfx('climb', 60 + (i % 12));
+    };
+    if (hit('ArrowUp')) cycle(1);
+    if (hit('ArrowDown')) cycle(-1);
+    if (hit('ArrowRight') && en.pos < 2) en.pos++;
+    if (hit('ArrowLeft', 'Backspace') && en.pos > 0) en.pos--;
+    // Typing works too (Z and X are letters here, not fire).
+    for (const code in pressed) {
+      const m = /^Key([A-Z])$|^Digit([0-9])$/.exec(code);
+      if (!m) continue;
+      en.letters[en.pos] = m[1] || m[2];
+      sound.sfx('climb', 67);
+      if (en.pos < 2) en.pos++;
+    }
+    if (hit('Space', 'Enter', 'PadStart')) {
+      if (en.pos < 2) { en.pos++; return; }
+      const P = game.players[en.queue.shift()];
+      const row = { name: en.letters.join(''), score: P.score, level: P.level };
+      game.scores.push(row);
+      game.scores.sort((a, b) => b.score - a.score);
+      game.scores = game.scores.slice(0, TABLE_SIZE);
+      game.hi = game.scores[0].score;
+      en.newIndex = game.scores.indexOf(row);
+      saveScores();
+      sound.sfx('bolt');
+      if (en.queue.length) { en.letters = ['A', 'A', 'A']; en.pos = 0; return; }
+      showScores(8, false);
+    }
+  }
+
+  function showScores(seconds, fromTitle) {
+    game.state = 'scores';
+    game.timer = seconds;
+    game.scoresFromTitle = fromTitle;
+  }
+
+  function toTitle(keepMusic) {
     game.state = 'title';
     game.lv = null;
     game.titleTime = 0;
+    game.titleIdle = 0;
     const saved = loadMenu();
     game.menu = { step: 'players', value: saved.players, players: saved.players, cur: 0, speeds: saved.speeds.slice() };
-    sound.song('title');
+    if (!keepMusic) sound.song('title');
   }
 
   // Title-screen questions, answered with a number key, or with left/right and fire.
@@ -431,11 +513,11 @@
     game.sparkTimer -= dt;
     if (game.sparkTimer <= 0 && game.graceTimer <= 0 && game.sparks.length + game.warnings.length < lv.maxSparks) {
       game.sparkTimer = lv.sparkInterval / pace();
-      const fromTop = Math.random() < 0.25;
-      const side = Math.random() < 0.5 ? -1 : 1;
+      const fromTop = game.rng() < 0.25;
+      const side = game.rng() < 0.5 ? -1 : 1;
       game.warnings.push(fromTop
-        ? { side: 0, x: 16 + Math.floor(Math.random() * (SCREEN_W - 32)), y: 20, t: 0.8 }
-        : { side, x: side < 0 ? 4 : SCREEN_W - 4, y: 24 + Math.floor(Math.random() * 160), t: 0.8 });
+        ? { side: 0, x: 16 + Math.floor(game.rng() * (SCREEN_W - 32)), y: 20, t: 0.8 }
+        : { side, x: side < 0 ? 4 : SCREEN_W - 4, y: 24 + Math.floor(game.rng() * 160), t: 0.8 });
       sound.sfx('warn');
     }
     for (const w of game.warnings) {
@@ -487,7 +569,21 @@
         break;
       case 'title':
         game.titleTime += dt;
+        game.titleIdle = anyPressed ? 0 : game.titleIdle + dt;
         updateMenu();
+        // Left alone, the title shows the high scores for a while, arcade style.
+        if (game.state === 'title' && game.titleIdle > 15 && game.menu.step === 'players' && game.scores.length) showScores(8, true);
+        break;
+      case 'entry':
+        updateEntry();
+        break;
+      case 'scores':
+        game.timer -= dt;
+        if (game.timer <= 0 || anyPressed) {
+          const fromTitle = game.scoresFromTitle;
+          toTitle(fromTitle);
+          if (fromTitle) game.titleTime = 3; // the robot is already up on the bar
+        }
         break;
       case 'intro':
         game.timer -= dt;
@@ -510,11 +606,6 @@
             game.state = 'over';
             game.timer = 1;
             sound.song('over');
-            const best = Math.max(...game.players.map((P) => P.score));
-            if (best > game.hi) {
-              game.hi = best;
-              try { localStorage.setItem('boltwalker.hi', String(game.hi)); } catch (e) { /* storage unavailable */ }
-            }
           } else if (next === game.cur) {
             spawnPlayer(true); // same player again: the new life assembles where the level starts
             game.state = 'play';
@@ -530,7 +621,7 @@
         break;
       case 'over':
         game.timer -= dt;
-        if (game.timer <= 0 && input.start()) toTitle();
+        if (game.timer <= 0 && input.start()) endGame();
         break;
     }
     if (pressed.KeyM) sound.toggleMute();
@@ -697,18 +788,51 @@
     }
   }
 
-  const BANNER = [K.WHITE, K.YELLOW, K.ORANGE, K.LRED, K.RED, K.PURPLE, K.BLUE, K.LBLUE, K.CYAN, K.LGREEN, K.GREEN, K.BROWN, K.GREY, K.LGREY, K.DGREY];
+  // Bright colours only, so the black (inverse) letters on the bar stay readable.
+  const BANNER = [K.WHITE, K.YELLOW, K.ORANGE, K.LRED, K.PURPLE, K.LBLUE, K.CYAN, K.LGREEN, K.GREEN, K.GREY, K.LGREY];
   const BANNER_L = 6, BANNER_R = 33; // columns of the rainbow bar
 
   function textAt(str, col, row, colour) { text(ctx, str, OX + col * 8, OY + row * 8, colour); }
   function cell(col, row, colour) { ctx.fillStyle = C64[colour]; ctx.fillRect(OX + col * 8, OY + row * 8, 8, 8); }
 
+  function drawEntry() {
+    const en = game.entry;
+    const i = en.queue[0];
+    const P = game.players[i];
+    const blink = Math.floor(game.time * 4) % 2 === 0;
+    centre('GAME OVER', 3, K.LRED);
+    if (game.players.length > 1) centre('PLAYER #' + (i + 1), 6, K.LGREEN);
+    centre('A NEW HIGH SCORE!', 8, BANNER[Math.floor(game.time * 10) % BANNER.length]);
+    centre(pad(P.score, 6) + '   LEVEL ' + pad(P.level, 2), 10, K.WHITE);
+    centre('ENTER YOUR INITIALS', 13, K.CYAN);
+    const x0 = OX + (SCREEN_W - 3 * 24) / 2;
+    en.letters.forEach((ch, k) => {
+      const x = x0 + k * 24;
+      text(ctx, ch === ' ' ? '-' : ch, x, OY + 15 * 8, k === en.pos ? K.YELLOW : K.WHITE, 2);
+      if (k === en.pos && blink) { ctx.fillStyle = C64[K.YELLOW]; ctx.fillRect(x, OY + 17 * 8 + 2, 16, 2); }
+    });
+    centre('UP/DOWN LETTER   LEFT/RIGHT MOVE', 20, K.GREY);
+    centre('OR TYPE THEM.  FIRE WHEN DONE', 21, K.GREY);
+  }
+
+  function drawScores() {
+    centre('HIGH SCORES', 2, K.YELLOW, 2);
+    const newIndex = game.entry && !game.scoresFromTitle ? game.entry.newIndex : -1;
+    const blink = Math.floor(game.time * 4) % 2 === 0;
+    for (let k = 0; k < TABLE_SIZE; k++) {
+      const e = game.scores[k];
+      const row = 6 + k * 2;
+      const line = pad(k + 1, 2).replace(/^0/, ' ') + '.  ' + (e ? e.name.padEnd(3) + '  ' + pad(e.score, 6) + '  LEVEL ' + pad(e.level, 2) : '...  ......  ........');
+      const colour = k === newIndex ? (blink ? K.YELLOW : K.WHITE) : [K.WHITE, K.CYAN, K.LGREEN, K.LBLUE, K.PURPLE, K.ORANGE, K.LRED, K.GREY][k];
+      centre(line, row, colour);
+    }
+    centre('PRESS FIRE', 23, Math.floor(game.time * 2) % 2 ? K.LGREEN : K.DGREY);
+  }
+
   // The title, laid out like a C64 text screen: 40 columns by 25 rows.
   function drawTitle() {
     const t = game.titleTime;
     const blink = Math.floor(game.time * 3) % 2 === 0;
-    centre('A LOVE LETTER', 1, K.WHITE);
-    centre('TO THE C64', 3, K.WHITE);
 
     drawTitleRobot(t); // behind the bar, so it seems to climb out of it
 
@@ -718,13 +842,14 @@
       const col = BANNER[(c + shift) % BANNER.length];
       for (let r = 6; r <= 8; r++) cell(c, r, col);
     }
-    const name = 'BOLTWALKER';
+    const name = 'BOTMAN JR';
     const nc = Math.floor((40 - name.length) / 2);
     for (let i = 0; i < name.length; i++) textAt(name[i], nc + i, 7, K.BLACK);
 
     centre('(C) 2026', 11, K.CYAN);
     centre('AN ENDLESS GIRDER CLIMB', 12, K.CYAN);
-    centre('HI SCORE ' + pad(game.hi, 6), 14, K.ORANGE);
+    const best = game.scores[0];
+    centre(best ? 'HI SCORE ' + pad(best.score, 6) + ' ' + best.name : 'HI SCORE ' + pad(0, 6), 14, K.ORANGE);
     for (let c = 4; c <= 35; c++) cell(c, 16, K.GREEN);
 
     // The questions. Answered ones show their number; the current one blinks.
@@ -777,19 +902,24 @@
 
   function draw() {
     if (game.state === 'loading') drawLoadingBorder();
-    else drawBorder(game.state === 'boot' ? K.LBLUE : game.state === 'title' ? K.GREEN : game.scheme.border);
+    else drawBorder(game.state === 'boot' ? K.LBLUE : ['title', 'entry', 'scores'].includes(game.state) ? K.GREEN : game.scheme.border);
 
     switch (game.state) {
       case 'boot':
-        centre('BOLTWALKER', 9, K.LBLUE);
+        centre('BOTMAN JR', 9, K.LBLUE);
         if (Math.floor(game.time * 2) % 2 === 0) centre('PRESS ANY KEY', 12, K.WHITE);
-        centre('A LOVE LETTER TO THE C64', 20, K.GREY);
         return;
       case 'loading':
         centre('LOADING', 12, K.WHITE);
         return;
       case 'title':
         drawTitle();
+        return;
+      case 'entry':
+        drawEntry();
+        return;
+      case 'scores':
+        drawScores();
         return;
     }
 

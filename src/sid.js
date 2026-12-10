@@ -150,6 +150,9 @@
       lead2: { ad: 0x08, sr: 0xa8, table: [{ w: SAW, n: 12 }, { w: SAW }], vib: [8, 0.18, 5] },
       jingle: { ad: 0x05, sr: 0x99, table: [{ w: PULSE, n: 12 }, { w: PULSE }], arp: [0, 12], pw: 0x600, pwSweep: 0x40 },
       tri: { ad: 0x08, sr: 0xa8, table: [{ w: TRI }] },
+      // Plain square-wave organ for the opening: no filter, no sweep, no vibrato.
+      organ: { ad: 0x09, sr: 0x7a, pw: 0x800, table: [{ w: PULSE }] },
+      organHit: { ad: 0x04, sr: 0x65, pw: 0x800, table: [{ w: PULSE }] },
 
       // sound effects
       jump: { ad: 0x09, sr: 0x00, table: [{ w: PULSE }], pw: 0x300, slide: 0.9, gate: 6 },
@@ -251,8 +254,39 @@
       return { speed: 6, loopRow: 32, tracks: [parse(bass), parse(arps), parse(lead)], filter: { mask: 1, cutoff: 0x2a0, res: 11, mode: LP, wobble: 0x120 } };
     }
 
+    // The opening: voices enter one at a time on a held chord, then plain block
+    // chords restruck together, before the full arrangement takes over.
+    function titleIntro() {
+      const held = (n, wait, len) => ['- '.repeat(wait).trim(), n + ':organ', '. '.repeat(len - 1).trim()].filter(Boolean).join(' ');
+      const opening = [
+        held('a2', 0, 32) + ' ' + held('f2', 0, 32),
+        held('e4', 8, 24) + ' ' + held('c4', 8, 24),
+        held('a4', 16, 8) + ' ' + held('c5', 0, 8) + ' ' + held('a4', 16, 8) + ' ' + held('f4', 0, 8),
+      ];
+      // Block chords, one row each: bass, inner voice, tune on top.
+      const chords = [
+        ['a2', 'c4', 'e5 e5 e5 e5 d5 d5 c5 c5'],
+        ['f2', 'a3', 'c5 c5 c5 c5 a4 a4 c5 c5'],
+        ['c3', 'e4', 'e5 e5 g5 g5 e5 e5 c5 c5'],
+        ['g2', 'd4', 'd5 d5 d5 d5 b4 b4 d5 d5'],
+        ['a2', 'c4', 'e5 e5 e5 e5 a5 a5 g5 g5'],
+        ['f2', 'a3', 'f5 f5 e5 e5 c5 c5 a4 a4'],
+        ['g2', 'b3', 'b4 b4 d5 d5 g5 g5 f5 f5'],
+        ['e2', 'g#3', 'e5 . . . g#4 . . -'],
+      ];
+      const v1 = chords.map(([b]) => `${b}:organHit ${b} ${b} ${b} ${b} ${b} ${b} ${b}`).join(' ');
+      const v2 = chords.map(([, m]) => `${m}:organHit ${m} ${m} ${m} ${m} ${m} ${m} ${m}`).join(' ');
+      const v3 = chords.map(([, , t], i) => (i === 0 ? t.replace(/^(\S+)/, '$1:organHit') : t)).join(' ');
+      return {
+        speed: 8, next: 'titleMain',
+        tracks: [parse(opening[0] + ' ' + v1), parse(opening[1] + ' ' + v2), parse(opening[2] + ' ' + v3)],
+        filter: { mask: 0, cutoff: 0x400, res: 0, mode: LP },
+      };
+    }
+
     const SONGS = {
-      title: titleSong(),
+      title: titleIntro(),
+      titleMain: titleSong(),
       start: {
         speed: 4,
         tracks: [
@@ -370,6 +404,7 @@
             const len = tracks[0].length;
             if (s.row >= len) {
               if (s.def.loopRow !== undefined) s.row = s.def.loopRow;
+              else if (s.def.next) { this.playSong(s.def.next); return this.tick(); }
               else { this.stopSong(); }
             }
             if (this.song) {
