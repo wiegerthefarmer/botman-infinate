@@ -63,6 +63,10 @@
   };
 
   // ---------- state ----------
+  function loadHi() {
+    try { return Number(localStorage.getItem('boltwalker.hi') || 0); } catch (e) { return 0; }
+  }
+
   const game = {
     state: 'boot', // boot | loading | title | intro | play | dying | clear | over
     timer: 0,
@@ -70,7 +74,7 @@
     level: 1,
     score: 0,
     lives: 3,
-    hi: Number(localStorage.getItem('boltwalker.hi') || 0),
+    hi: loadHi(),
     lv: null,
     scheme: SCHEMES[0],
     bolts: [],
@@ -327,7 +331,7 @@
             sound.song('over');
             if (game.score > game.hi) {
               game.hi = game.score;
-              localStorage.setItem('boltwalker.hi', String(game.hi));
+              try { localStorage.setItem('boltwalker.hi', String(game.hi)); } catch (e) { /* storage unavailable */ }
             }
           } else {
             spawnPlayer();
