@@ -283,3 +283,15 @@ test('the screen edges join up like a tunnel: walking off one side comes in at t
   run(p, env, { right: true }, 4 * 6);       // and back out the other way
   assert.strictEqual(p.x, 20);                // 316 + 6 steps of 4 = 340, which is 20 on the left
 });
+
+test('jumping straight up off a moving ladder catches it again on the way down', () => {
+  const lift = { x: 12, top: 12, bottom: 16, lift: true }; // spans y 96..128, in mid-air
+  const env = world({ ladders: [lift] });
+  const p = P.create(100, 112, 1);
+  Object.assign(p, { state: 'climb', ladder: lift });
+  const ev = run(p, env, (i) => (i < 4 ? { up: true, fire: true } : NONE), 4 * 20);
+  assert.ok(ev.includes('jump'), 'it jumped');
+  assert.ok(ev.includes('catch'), 'and caught the ladder again');
+  assert.strictEqual(p.state, 'climb');
+  assert.strictEqual(p.ladder, lift);
+});

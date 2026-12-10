@@ -78,9 +78,11 @@
 
   // A ladder whose centre is here and whose span holds this height. Chains are
   // caught by the hands, so they reach PH below their end, and need no sideways move.
-  function ladderAt(env, x, y, sideways) {
+  // falling: on the way down. A straight-up jump catches a moving ladder (a lift)
+  // again as it comes down, so the robot can hop on a lift and keep riding it.
+  function ladderAt(env, x, y, sideways, falling) {
     for (const l of env.ladders) {
-      if (!sideways && !l.rope) continue;
+      if (!sideways && !l.rope && !(l.lift && falling)) continue;
       const reach = l.rope ? PH : 0;
       if (Math.abs(l.x * env.TILE + env.TILE / 2 - x) <= (l.rope ? STEP_X : 0) &&
           y >= l.top * env.TILE && y <= l.bottom * env.TILE + reach) return l;
@@ -235,7 +237,7 @@
         }
         // Passing a ladder mid-jump catches it.
         {
-          const l = ladderAt(env, p.x, p.y, !!(p.jumpDir && dx));
+          const l = ladderAt(env, p.x, p.y, !!(p.jumpDir && dx), dy > 0);
           if (l) {
             p.state = 'climb'; p.ladder = l; p.fireLatch = false;
             p.x = l.x * env.TILE + env.TILE / 2;
