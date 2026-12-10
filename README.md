@@ -99,6 +99,16 @@ early-80s C64 games:
 Answer with a number key, or with left/right and fire, which also works on a
 joystick or a touch screen.
 
+## World leaderboard and website
+
+The game can be published as a website with GitHub Pages, with a world
+leaderboard on a free Firebase project:
+- an all-time table and a table for each day's daily run;
+- every posted score comes with its replay, so anyone can watch how it was earned.
+
+The setup steps are in [`docs/ONLINE.md`](docs/ONLINE.md). Until it's set up, scores
+and replays stay on each player's device.
+
 ## High scores
 
 The top 8 scores are kept in your browser. If you make the table, you enter three
@@ -135,6 +145,7 @@ Falling one floor is fine, but falling two will scrap your robot.
 | File | What it does |
 | --- | --- |
 | `src/level.js` | Seeded level generator, plus a reachability check that every level must pass |
+| `src/online.js` | World leaderboard (Firestore REST); off until `src/online-config.js` names a project |
 | `src/runs.js` | Run codes, the daily code, per-level seeds, and replay packing and sharing |
 | `src/player.js` | Step-based movement: walking, climbing, jumping, falling, dying, assembling |
 | `src/sid.js` | SID chip emulation, music/sfx driver, instruments and songs |

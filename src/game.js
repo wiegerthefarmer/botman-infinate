@@ -310,13 +310,17 @@
     return rep;
   }
 
-  function watchReplay(rep) {
-    beginRun(rep.code, rep.speeds, rep);
+  // `back` is the scores tab to return to when the replay came from a world table.
+  function watchReplay(rep, back) {
+    if (!Runs.normaliseCode(rep.code)) return;
+    game.replayBack = back || null;
+    beginRun(Runs.normaliseCode(rep.code), rep.speeds, rep);
   }
 
   function endReplay() {
     game.replay = null;
-    openReplays(true);
+    if (game.replayBack) { const tab = game.replayBack; game.replayBack = null; sound.song('title'); showScores(30, false, tab); }
+    else openReplays(true);
   }
 
   // Hot-seat turns: the current player's numbers live on game.* while they play.
@@ -358,11 +362,27 @@
     game.lastReplay = saveRun(quit);
     const queue = game.players.map((P, i) => i).filter((i) => qualifies(game.players[i].score))
       .sort((a, b) => game.players[b].score - game.players[a].score);
-    if (!queue.length) { toTitle(); return; }
+    // The world table needs a name: if nobody has entered initials yet, ask the best player.
+    const best = game.players.reduce((b, P, i) => (P.score > game.players[b].score ? i : b), 0);
+    if (Online.on && game.lastReplay && game.players[best].score > 0 && !loadName() && !queue.includes(best)) queue.unshift(best);
+    if (!queue.length) { finishRun(false); return; }
     const name = loadName();
     game.entry = { queue, letters: name ? name.padEnd(3).split('') : ['A', 'A', 'A'], pos: 0, newIndex: -1, first: true };
     game.state = 'entry';
     sound.song('clear');
+  }
+
+  // Post the run to the world tables (when they're switched on), then show the scores.
+  function finishRun(entered) {
+    const rep = game.lastReplay;
+    game.post = null;
+    if (Online.on && rep && rep.score > 0) {
+      const post = (game.post = { status: 'sending' });
+      Online.submit({ name: loadName() || rep.name, score: rep.score, level: rep.level, code: rep.code, speeds: rep.speeds, replay: rep.frames })
+        .then(() => { post.status = 'sent'; if (game.state === 'scores') loadBoard(); }, () => { post.status = 'failed'; });
+      showScores(20, false, rep.code.startsWith('DAILY-') ? 'daily' : 'world');
+    } else if (entered) showScores(8, false, 'local');
+    else toTitle();
   }
 
   function updateEntry() {
@@ -398,15 +418,17 @@
         }
         en.first = false;
       }
-      game.scores.push(row);
-      game.scores.sort((a, b) => b.score - a.score);
-      game.scores = game.scores.slice(0, TABLE_SIZE);
-      game.hi = game.scores[0].score;
-      en.newIndex = game.scores.indexOf(row);
-      saveScores();
+      if (qualifies(P.score)) {
+        game.scores.push(row);
+        game.scores.sort((a, b) => b.score - a.score);
+        game.scores = game.scores.slice(0, TABLE_SIZE);
+        game.hi = game.scores[0].score;
+        en.newIndex = game.scores.indexOf(row);
+        saveScores();
+      }
       sound.sfx('bolt');
       if (en.queue.length) { en.letters = ['A', 'A', 'A']; en.pos = 0; return; }
-      showScores(8, false);
+      finishRun(true);
     }
   }
 
@@ -496,10 +518,64 @@
     btn.addEventListener('click', (e) => { e.stopPropagation(); sound.init(); replayAction(btn.dataset.act); });
   }
 
-  function showScores(seconds, fromTitle) {
+  // High scores: YOURS (this device), WORLD (all-time) and TODAY (the daily run).
+  const BOARDS = () => (Online.on ? ['local', 'world', 'daily'] : ['local']);
+  const BOARD_NAMES = { local: 'YOURS', world: 'WORLD', daily: 'TODAY' };
+
+  function showScores(seconds, fromTitle, tab) {
     game.state = 'scores';
     game.timer = seconds;
     game.scoresFromTitle = fromTitle;
+    game.sb = { tab: tab || (Online.on ? 'world' : 'local'), sel: 0, rows: null, loading: false, error: false };
+    loadBoard();
+  }
+
+  function loadBoard() {
+    const sb = game.sb;
+    if (sb.tab === 'local') return;
+    sb.rows = null; sb.loading = true; sb.error = false; sb.sel = 0;
+    Online.top(sb.tab === 'daily' ? 'daily' : 'all', Runs.dailyCode().slice(6), 10).then(
+      (rows) => { if (game.sb === sb) { sb.rows = rows || []; sb.loading = false; } },
+      () => { if (game.sb === sb) { sb.loading = false; sb.error = true; } },
+    );
+  }
+
+  function leaveScores() {
+    const fromTitle = game.scoresFromTitle;
+    toTitle(fromTitle);
+    if (fromTitle) game.titleTime = 3; // the robot is already up on the bar
+  }
+
+  function updateScores(dt) {
+    const sb = game.sb;
+    game.timer -= dt;
+    if (game.scoresFromTitle) { if (game.timer <= 0 || anyPressed) leaveScores(); return; } // attract mode
+    if (anyPressed) game.timer = Math.max(game.timer, 30); // someone's looking: don't rush them
+    if (game.timer <= 0 || hit('Escape')) { leaveScores(); return; }
+    const boards = BOARDS();
+    const move = (hit('ArrowRight', 'KeyD') ? 1 : 0) - (hit('ArrowLeft', 'KeyA') ? 1 : 0);
+    if (move && boards.length > 1) {
+      sb.tab = boards[(boards.indexOf(sb.tab) + move + boards.length) % boards.length];
+      sound.sfx('climb', 64);
+      loadBoard();
+      return;
+    }
+    const rows = sb.tab === 'local' ? null : sb.rows;
+    if (rows && rows.length) {
+      if (hit('ArrowUp', 'KeyW') && sb.sel > 0) sb.sel--;
+      if (hit('ArrowDown', 'KeyS') && sb.sel < rows.length - 1) sb.sel++;
+    }
+    if (hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) {
+      const row = rows && rows[sb.sel];
+      if (!row) { leaveScores(); return; }
+      if (sb.fetching) return;
+      sb.fetching = true;
+      Online.replay(row.id).then((frames) => {
+        sb.fetching = false;
+        if (!frames || game.sb !== sb) { sb.error = !frames; return; }
+        watchReplay({ code: row.code, speeds: row.speeds, frames, name: row.name, score: row.score, level: row.level }, sb.tab);
+      }, () => { sb.fetching = false; sb.error = true; });
+    }
   }
 
   function toTitle(keepMusic) {
@@ -756,6 +832,12 @@
     for (const q of game.particles) { q.vy += 200 * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt; }
     game.particles = game.particles.filter((q) => q.life > 0);
 
+    // Watching a replay: Esc, P, Q or Start leaves it at any point.
+    if (game.replay && ['intro', 'play', 'dying', 'clear', 'over'].includes(game.state) && hit('Escape', 'KeyP', 'KeyQ', 'PadStart')) {
+      endReplay();
+      pressed = {}; anyPressed = false;
+      return;
+    }
     switch (game.state) {
       case 'boot':
         if (anyPressed) {
@@ -778,12 +860,7 @@
         updateEntry();
         break;
       case 'scores':
-        game.timer -= dt;
-        if (game.timer <= 0 || anyPressed) {
-          const fromTitle = game.scoresFromTitle;
-          toTitle(fromTitle);
-          if (fromTitle) game.titleTime = 3; // the robot is already up on the bar
-        }
+        updateScores(dt);
         break;
       case 'intro':
         game.timer -= dt;
@@ -1038,17 +1115,46 @@
   }
 
   function drawScores() {
-    centre('HIGH SCORES', 2, K.YELLOW, 2);
-    const newIndex = game.entry && !game.scoresFromTitle ? game.entry.newIndex : -1;
+    const sb = game.sb || { tab: 'local' };
+    centre('HIGH SCORES', 1, K.YELLOW, 2);
     const blink = Math.floor(game.time * 4) % 2 === 0;
-    for (let k = 0; k < TABLE_SIZE; k++) {
-      const e = game.scores[k];
-      const row = 6 + k * 2;
-      const line = pad(k + 1, 2).replace(/^0/, ' ') + '.  ' + (e ? e.name.padEnd(3) + '  ' + pad(e.score, 6) + '  LEVEL ' + pad(e.level, 2) : '...  ......  ........');
-      const colour = k === newIndex ? (blink ? K.YELLOW : K.WHITE) : [K.WHITE, K.CYAN, K.LGREEN, K.LBLUE, K.PURPLE, K.ORANGE, K.LRED, K.GREY][k];
-      centre(line, row, colour);
+    const boards = BOARDS();
+    if (boards.length > 1) {
+      const labels = boards.map((b) => (b === sb.tab ? '>' + BOARD_NAMES[b] + '<' : ' ' + BOARD_NAMES[b] + ' '));
+      const str = labels.join('  ');
+      const x0 = Math.floor((40 - str.length) / 2);
+      let col = x0;
+      boards.forEach((b, i) => { textAt(labels[i], col, 4, b === sb.tab ? K.YELLOW : K.GREY); col += labels[i].length + 2; });
     }
-    centre('PRESS FIRE', 23, Math.floor(game.time * 2) % 2 ? K.LGREEN : K.DGREY);
+    const COLOURS = [K.WHITE, K.CYAN, K.LGREEN, K.LBLUE, K.PURPLE, K.ORANGE, K.LRED, K.GREY, K.LGREY, K.GREY];
+    if (sb.tab === 'local') {
+      const newIndex = game.entry && !game.scoresFromTitle ? game.entry.newIndex : -1;
+      for (let k = 0; k < TABLE_SIZE; k++) {
+        const e = game.scores[k];
+        const line = pad(k + 1, 2).replace(/^0/, ' ') + '.  ' + (e ? e.name.padEnd(3) + '  ' + pad(e.score, 6) + '  LEVEL ' + pad(e.level, 2) : '...  ......  ........');
+        centre(line, 6 + k * 2, k === newIndex ? (blink ? K.YELLOW : K.WHITE) : COLOURS[k]);
+      }
+    } else {
+      if (sb.tab === 'daily') centre('DAILY RUN ' + Runs.dailyCode().slice(6), 6, K.LGREEN);
+      const top = sb.tab === 'daily' ? 8 : 7;
+      if (sb.loading) centre('LOADING...', 12, K.GREY);
+      else if (sb.error) centre("COULDN'T REACH THE WORLD TABLE", 12, K.LRED);
+      else if (sb.rows && !sb.rows.length) centre(sb.tab === 'daily' ? 'NOBODY HAS PLAYED TODAY YET' : 'NO RUNS YET', 12, K.GREY);
+      (sb.rows || []).forEach((e, k) => {
+        const line = pad(k + 1, 2).replace(/^0/, ' ') + '.  ' + e.name.padEnd(3) + '  ' + pad(e.score, 6) + '  LEVEL ' + pad(e.level, 2);
+        const sel = k === sb.sel;
+        centre(line, top + k, sel ? (blink ? K.YELLOW : K.WHITE) : COLOURS[k]);
+        if (sel) ctx.drawImage(sprite('arrow', C64_CYCLE[Math.floor(game.time * 30) % C64_CYCLE.length], SHARED.bolt), OX + 24, OY + (top + k) * 8 + 1);
+      });
+    }
+    const post = game.post && !game.scoresFromTitle ? game.post.status : null;
+    if (post === 'sending') centre('POSTING YOUR RUN...', 20, K.GREY);
+    if (post === 'sent') centre('YOUR RUN IS ON THE WORLD TABLE', 20, K.LGREEN);
+    if (post === 'failed') centre("COULDN'T POST YOUR RUN", 20, K.LRED);
+    if (sb.fetching) centre('FETCHING THE REPLAY...', 21, K.GREY);
+    if (game.scoresFromTitle) centre('PRESS FIRE', 23, Math.floor(game.time * 2) % 2 ? K.LGREEN : K.DGREY);
+    else if (sb.tab === 'local') centre((boards.length > 1 ? 'LEFT/RIGHT TABLE  ' : '') + 'FIRE DONE', 23, K.GREY);
+    else centre('LEFT/RIGHT TABLE  FIRE WATCH  ESC DONE', 23, K.GREY);
   }
 
   // The title, laid out like a C64 text screen: 40 columns by 25 rows.
