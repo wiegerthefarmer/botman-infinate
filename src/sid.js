@@ -162,6 +162,7 @@
       },
       warn: { ad: 0x00, sr: 0xf0, gate: 9, pw: 0x800, table: [{ w: SAW }, { w: SAW }, { w: SAW }, { w: 0 }, { w: 0 }, { w: SAW }, { w: SAW }, { w: SAW }, { w: 0 }] },
       spark: { ad: 0x04, sr: 0x00, table: [{ w: NOISE }], slide: -1.2, gate: 1 },
+      twinkle: { ad: 0x00, sr: 0x99, gate: 30, table: [{ w: TRI }], arp: [0, 7, 12, 19, 24, 19, 12, 7] },
       die: {
         ad: 0x00, sr: 0xfa, gate: 48,
         table: [{ w: NOISE, n: 24 }, { w: NOISE, n: 12 }, { w: NOISE, n: 6 }, { w: SAW }], slide: -0.45, vib: [4, 0.8, 3],
@@ -177,6 +178,7 @@
       warn: { inst: 'warn', note: note('a3'), len: 12, voice: 1 },
       spark: { inst: 'spark', note: note('c7'), len: 22, voice: 0 },
       die: { inst: 'die', note: note('c5'), len: 80, voice: 2 },
+      dazed: { inst: 'twinkle', note: note('c6'), len: 60, voice: 1 },
     };
 
     // ---------------------------------------------------------------- songs

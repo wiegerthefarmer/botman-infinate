@@ -24,36 +24,70 @@ main {
   touch-action: none;
 }
 
-/* Touch controls only show on touch screens. */
-.pad { display: none; }
+/* Touch controls appear after the first touch, so mouse and keyboard players never see them. */
+.controls { display: none; }
 
-@media (pointer: coarse) {
-  #game { width: min(100vw, 1152px); }
-  .pad {
-    display: flex;
-    width: min(100vw, 520px);
-    justify-content: space-between;
-    align-items: center;
-    padding: 0 16px 16px;
-    box-sizing: border-box;
-    user-select: none;
-    -webkit-user-select: none;
+body.touch main { gap: 8px; }
+body.touch #game { width: min(100vw, 1152px); }
+body.touch .controls {
+  display: flex;
+  width: 100%;
+  max-width: 640px;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 24px 24px;
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.stick {
+  position: relative;
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #333 0 55%, #222 56% 100%);
+  border: 3px solid #555;
+  touch-action: none;
+}
+.knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  border-radius: 50%;
+  background: #880000; /* a red ball-top, like an old joystick */
+  border: 3px solid #ff7777;
+  pointer-events: none;
+}
+
+.fire {
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  background: #880000;
+  border: 4px solid #ff7777;
+  color: #fff;
+  font: bold 20px monospace;
+  touch-action: none;
+}
+.fire.down { background: #ff7777; color: #000; }
+
+/* Landscape phones: the controls float over the black space beside the picture. */
+@media (orientation: landscape) and (max-height: 600px) {
+  body.touch #game { width: auto; height: 100vh; }
+  body.touch .controls {
+    position: fixed;
+    inset: auto 0 0 0;
+    max-width: none;
+    padding: 0 12px 12px;
+    pointer-events: none;
   }
-  .dpad {
-    display: grid;
-    grid-template-columns: repeat(3, 56px);
-    grid-template-rows: repeat(3, 56px);
-  }
-  .pad button {
-    background: #333;
-    color: #bbb;
-    border: 2px solid #777;
-    font: bold 18px monospace;
-    touch-action: none;
-  }
-  .up { grid-column: 2; grid-row: 1; }
-  .left { grid-column: 1; grid-row: 2; }
-  .right { grid-column: 3; grid-row: 2; }
-  .down { grid-column: 2; grid-row: 3; }
-  .jump { width: 96px; height: 96px; border-radius: 50%; }
+  body.touch .stick, body.touch .fire { pointer-events: auto; opacity: 0.85; }
+  body.touch .stick { width: 112px; height: 112px; }
+  body.touch .knob { width: 48px; height: 48px; margin: -24px 0 0 -24px; }
+  body.touch .fire { width: 96px; height: 96px; font-size: 16px; }
 }

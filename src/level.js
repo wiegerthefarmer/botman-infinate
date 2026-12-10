@@ -33,8 +33,10 @@
       bolts: 8 + Math.min(level, 12),
       crawlers: Math.min(5, Math.floor((level - 1) / 2)),
       crawlerSpeed: Math.min(18 + level * 2.5, 40), // pixels per second
-      sparkInterval: Math.max(1.3, 4.5 - level * 0.3),
-      sparkSpeed: Math.min(70 + level * 6, 160),
+      sparkInterval: Math.max(1.3, 4.5 - level * 0.3), // seconds between new sparks
+      // Sparks drift in, then turn and dive at the player when lined up, 1.5x faster.
+      sparkSpeed: Math.min(30 + level * 3, 70), // pixels per second, before turning
+      maxSparks: Math.min(1 + Math.floor((level - 1) / 3), 4),
     };
   }
 
@@ -126,6 +128,7 @@
       solid, ladders, bolts, crawlers, start,
       sparkInterval: d.sparkInterval,
       sparkSpeed: d.sparkSpeed,
+      maxSparks: d.maxSparks,
     };
   }
 

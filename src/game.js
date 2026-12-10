@@ -23,8 +23,11 @@
   const sound = new window.SidAudio();
 
   // ---------- input ----------
-  const keys = {};
-  let pressed = {};
+  // Three sources feed the same controls: keyboard, a touch joystick, and any
+  // USB/Bluetooth gamepad or joystick (Gamepad API).
+  const keys = {};          // physical keyboard
+  const vkeys = {};         // touch and gamepad, by the keyboard code they stand for
+  let pressed = {};         // codes that went down since the last update
   let anyPressed = false;
   const GAME_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'];
   addEventListener('keydown', (e) => {
@@ -39,25 +42,96 @@
   addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
   canvas.addEventListener('pointerdown', () => { sound.init(); anyPressed = true; pressed.Enter = true; });
 
-  for (const btn of document.querySelectorAll('[data-key]')) {
-    const code = btn.dataset.key;
-    const down = (e) => { e.preventDefault(); sound.init(); if (!keys[code]) { pressed[code] = true; anyPressed = true; } keys[code] = true; };
-    const up = (e) => { e.preventDefault(); keys[code] = false; };
-    btn.addEventListener('pointerdown', down);
-    btn.addEventListener('pointerup', up);
-    btn.addEventListener('pointerleave', up);
-    btn.addEventListener('pointercancel', up);
+  const sources = { touch: {}, pad: {} };
+  function setVirtual(source, code, down) {
+    const was = !!vkeys[code];
+    sources[source][code] = down;
+    vkeys[code] = Object.values(sources).some((src) => src[code]);
+    if (vkeys[code] && !was) { pressed[code] = true; anyPressed = true; }
+  }
+  const held = (...codes) => codes.some((c) => keys[c] || vkeys[c]);
+  const hit = (...codes) => codes.some((c) => pressed[c]);
+
+  // Touch: a joystick under the left thumb (drag from its centre, 8 directions)
+  // and a big jump button under the right thumb.
+  const stick = document.getElementById('stick');
+  const knob = document.getElementById('knob');
+  const fireBtn = document.getElementById('fire');
+  if (stick && fireBtn) {
+    let stickId = null;
+    const DIRS = { ArrowLeft: false, ArrowRight: false, ArrowUp: false, ArrowDown: false };
+    const moveStick = (e) => {
+      const r = stick.getBoundingClientRect();
+      const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+      const dist = Math.hypot(dx, dy), max = r.width / 2;
+      const k = dist > max ? max / dist : 1;
+      knob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
+      const on = dist > r.width * 0.12;
+      // Diagonals cover the 45 degree wedges between the axes, as on a real joystick.
+      DIRS.ArrowLeft = on && dx < -dist * 0.38;
+      DIRS.ArrowRight = on && dx > dist * 0.38;
+      DIRS.ArrowUp = on && dy < -dist * 0.38;
+      DIRS.ArrowDown = on && dy > dist * 0.38;
+      for (const [code, down] of Object.entries(DIRS)) setVirtual('touch', code, down);
+    };
+    const releaseStick = () => {
+      stickId = null;
+      knob.style.transform = '';
+      for (const code of Object.keys(DIRS)) { DIRS[code] = false; setVirtual('touch', code, false); }
+    };
+    stick.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); sound.init();
+      stickId = e.pointerId;
+      try { stick.setPointerCapture(e.pointerId); } catch (err) { /* keep tracking without capture */ }
+      moveStick(e);
+    });
+    stick.addEventListener('pointermove', (e) => { if (e.pointerId === stickId) moveStick(e); });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      stick.addEventListener(ev, (e) => { if (e.pointerId === stickId) releaseStick(); });
+    }
+    const fireDown = (e) => { e.preventDefault(); sound.init(); fireBtn.classList.add('down'); setVirtual('touch', 'Space', true); };
+    const fireUp = (e) => { e.preventDefault(); fireBtn.classList.remove('down'); setVirtual('touch', 'Space', false); };
+    fireBtn.addEventListener('pointerdown', fireDown);
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) fireBtn.addEventListener(ev, fireUp);
+    // Show the touch controls on touch screens (and on the first touch anywhere),
+    // so mouse and keyboard players never see them.
+    const showTouch = () => document.body.classList.add('touch');
+    if (matchMedia('(pointer: coarse)').matches) showTouch();
+    addEventListener('touchstart', showTouch, { once: true, passive: true });
+    addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') showTouch(); }, { passive: true });
+  }
+
+  // Gamepads and USB joysticks: stick or d-pad to move, any face button to jump,
+  // Start to start or pause.
+  function pollGamepads() {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    const st = { ArrowLeft: false, ArrowRight: false, ArrowUp: false, ArrowDown: false, Space: false, PadStart: false };
+    for (const gp of pads) {
+      if (!gp) continue;
+      const b = (i) => !!(gp.buttons[i] && gp.buttons[i].pressed);
+      const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0;
+      st.ArrowLeft = st.ArrowLeft || ax < -0.5 || b(14);
+      st.ArrowRight = st.ArrowRight || ax > 0.5 || b(15);
+      st.ArrowUp = st.ArrowUp || ay < -0.5 || b(12);
+      st.ArrowDown = st.ArrowDown || ay > 0.5 || b(13);
+      st.Space = st.Space || b(0) || b(1) || b(2) || b(3) || b(4) || b(5);
+      st.PadStart = st.PadStart || b(9);
+    }
+    for (const [code, down] of Object.entries(st)) setVirtual('pad', code, down);
   }
 
   const input = {
-    left: () => keys.ArrowLeft || keys.KeyA,
-    right: () => keys.ArrowRight || keys.KeyD,
-    up: () => keys.ArrowUp || keys.KeyW,
-    down: () => keys.ArrowDown || keys.KeyS,
-    fire: () => keys.Space || keys.KeyZ || keys.KeyX,
-    firePressed: () => pressed.Space || pressed.KeyZ || pressed.KeyX,
-    start: () => pressed.Enter || pressed.Space,
-    pause: () => pressed.KeyP || pressed.Escape,
+    left: () => held('ArrowLeft', 'KeyA'),
+    right: () => held('ArrowRight', 'KeyD'),
+    up: () => held('ArrowUp', 'KeyW'),
+    down: () => held('ArrowDown', 'KeyS'),
+    fire: () => held('Space', 'KeyZ', 'KeyX'),
+    firePressed: () => hit('Space', 'KeyZ', 'KeyX'),
+    // Taps since the last update, so a quick tap between steps still counts.
+    tapX: () => (hit('ArrowRight', 'KeyD') ? 1 : 0) - (hit('ArrowLeft', 'KeyA') ? 1 : 0),
+    tapY: () => (hit('ArrowDown', 'KeyS') ? 1 : 0) - (hit('ArrowUp', 'KeyW') ? 1 : 0),
+    start: () => hit('Enter', 'Space', 'PadStart'),
+    pause: () => hit('KeyP', 'Escape', 'PadStart'),
   };
 
   // ---------- state ----------
@@ -101,16 +175,16 @@
     game.scheme = SCHEMES[(n - 1) % SCHEMES.length];
     game.bolts = game.lv.bolts.map((b) => ({ ...b, got: false }));
     game.crawlers = game.lv.crawlers.map((c) => ({ ...c }));
-    spawnPlayer();
+    spawnPlayer(true);
     game.state = 'intro';
     game.timer = 2;
     sound.song('start');
   }
 
-  function spawnPlayer() {
+  function spawnPlayer(arriving) {
     const s = game.lv.start;
     for (const k of Object.keys(player)) delete player[k];
-    Object.assign(player, Player.create(s.x * TILE + TILE / 2, s.row * TILE, s.x < W / 2 ? 1 : -1), { stepCount: 0, climbNote: 0 });
+    Object.assign(player, Player.create(s.x * TILE + TILE / 2, s.row * TILE, s.x < W / 2 ? 1 : -1, arriving), { stepCount: 0, climbNote: 0 });
     game.sparks = [];
     game.warnings = [];
     game.sparkTimer = game.lv.sparkInterval;
@@ -135,7 +209,7 @@
   }
 
   const env = {
-    TILE, W, H,
+    TILE, W, H, bottom: FLOORS[0],
     solid: solidAt,
     get ladders() { return game.lv.ladders; },
     get speed() { return game.speed; },
@@ -146,12 +220,12 @@
 
   function die() {
     if (game.state !== 'play') return;
-    if (Player.kill(player)) startDying();
+    if (Player.kill(player, 'shot')) startDying();
   }
 
   function startDying() {
     game.state = 'dying';
-    game.timer = 8; // safety net; normally the death animation ends it
+    game.timer = 30; // safety net; normally the death animation ends it
     sound.sfx('die');
   }
 
@@ -166,19 +240,22 @@
   function updatePlayer(active) {
     const inp = active ? {
       left: input.left(), right: input.right(), up: input.up(), down: input.down(),
-      fire: input.fire(), firePressed: input.firePressed(),
+      fire: input.fire(), firePressed: input.firePressed(), tapX: input.tapX(), tapY: input.tapY(),
     } : {};
     for (const e of Player.update(player, inp, env)) {
       if (e === 'step') { if (++player.stepCount % 2 === 0) sound.sfx('step'); }
       else if (e === 'climb') { player.climbNote ^= 1; sound.sfx('climb', player.climbNote ? 67 : 72); }
       else if (e === 'jump') sound.sfx('jump');
       else if (e === 'land') sound.sfx('land');
+      else if (e === 'catch') sound.sfx('land');
       else if (e === 'died' && game.state === 'play') startDying();
+      else if (e === 'dazed') sound.sfx('dazed');
       else if (e === 'done') game.timer = 0;
     }
   }
 
   function overlapsPlayer(x, y, hw, hh) {
+    if (!Player.alive(player)) return false;
     return Math.abs(x - player.x) < hw + PW / 2 - 1 && Math.abs(y - (player.y - PH / 2)) < hh + PH / 2 - 1;
   }
 
@@ -210,31 +287,51 @@
       if (overlapsPlayer(c.x, c.row * TILE - 3, 5, 2)) die();
     }
 
-    // Sparks: a warning arrow flashes at the edge, then a spark crosses at that height.
+    // Sparks: a warning arrow flashes where one will enter. It drifts across, and
+    // the moment it lines up with the player it turns 90 degrees and dives at them.
     game.graceTimer -= dt;
     game.sparkTimer -= dt;
-    if (game.sparkTimer <= 0 && game.graceTimer <= 0) {
-      game.sparkTimer = (lv.sparkInterval * (0.7 + Math.random() * 0.6)) / pace();
+    if (game.sparkTimer <= 0 && game.graceTimer <= 0 && game.sparks.length + game.warnings.length < lv.maxSparks) {
+      game.sparkTimer = lv.sparkInterval / pace();
+      const fromTop = Math.random() < 0.25;
       const side = Math.random() < 0.5 ? -1 : 1;
-      game.warnings.push({ side, y: Math.round(player.y - PH / 2), t: 0.9 });
+      game.warnings.push(fromTop
+        ? { side: 0, x: 16 + Math.floor(Math.random() * (SCREEN_W - 32)), y: 20, t: 0.8 }
+        : { side, x: side < 0 ? 4 : SCREEN_W - 4, y: 24 + Math.floor(Math.random() * 160), t: 0.8 });
       sound.sfx('warn');
     }
     for (const w of game.warnings) {
       w.t -= dt;
-      if (w.t <= 0) {
-        game.sparks.push({ x: w.side < 0 ? -4 : SCREEN_W + 4, y: w.y, vx: -w.side * lv.sparkSpeed * pace() });
-        sound.sfx('spark');
-      }
+      if (w.t > 0) continue;
+      const v = lv.sparkSpeed * pace();
+      game.sparks.push(w.side
+        ? { x: w.side < 0 ? -4 : SCREEN_W + 4, y: w.y, vx: -w.side * v, vy: 0, turned: false }
+        : { x: w.x, y: 16, vx: 0, vy: v, turned: false });
+      sound.sfx('spark');
     }
     game.warnings = game.warnings.filter((w) => w.t > 0);
+    const px = player.x, py = player.y - PH / 2;
     for (const s of game.sparks) {
-      s.x += s.vx * dt;
+      const nx = s.x + s.vx * dt, ny = s.y + s.vy * dt;
+      if (!s.turned && Player.alive(player)) {
+        const v = lv.sparkSpeed * pace() * 1.5;
+        if (s.vx && Math.sign(px - s.x) !== Math.sign(px - nx)) {
+          s.x = px; s.y = ny; s.vx = 0; s.vy = Math.sign(py - s.y || 1) * v; s.turned = true; sound.sfx('warn');
+          continue;
+        }
+        if (s.vy && Math.sign(py - s.y) !== Math.sign(py - ny)) {
+          s.y = py; s.x = nx; s.vy = 0; s.vx = Math.sign(px - s.x || 1) * v; s.turned = true; sound.sfx('warn');
+          continue;
+        }
+      }
+      s.x = nx; s.y = ny;
       if (overlapsPlayer(s.x, s.y, 2, 2)) die();
     }
-    game.sparks = game.sparks.filter((s) => s.x > -20 && s.x < SCREEN_W + 20);
+    game.sparks = game.sparks.filter((s) => s.x > -20 && s.x < SCREEN_W + 20 && s.y > 0 && s.y < SCREEN_H + 20);
   }
 
   function update(dt) {
+    pollGamepads();
     game.time += dt;
     for (const q of game.particles) { q.vy += 200 * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt; }
     game.particles = game.particles.filter((q) => q.life > 0);
@@ -251,8 +348,8 @@
         if (game.timer <= 0) toTitle();
         break;
       case 'title':
-        if (pressed.ArrowLeft || pressed.KeyA) { game.speed = Math.max(1, game.speed - 1); saveSpeed(); sound.sfx('climb', 60 + game.speed); }
-        if (pressed.ArrowRight || pressed.KeyD) { game.speed = Math.min(8, game.speed + 1); saveSpeed(); sound.sfx('climb', 60 + game.speed); }
+        if (hit('ArrowLeft', 'KeyA')) { game.speed = Math.max(1, game.speed - 1); saveSpeed(); sound.sfx('climb', 60 + game.speed); }
+        if (hit('ArrowRight', 'KeyD')) { game.speed = Math.min(8, game.speed + 1); saveSpeed(); sound.sfx('climb', 60 + game.speed); }
         for (let n = 1; n <= 8; n++) if (pressed['Digit' + n]) { game.speed = n; saveSpeed(); }
         if (input.start()) newGame();
         break;
@@ -280,7 +377,7 @@
               try { localStorage.setItem('boltwalker.hi', String(game.hi)); } catch (e) { /* storage unavailable */ }
             }
           } else {
-            spawnPlayer();
+            spawnPlayer(true);
             game.state = 'play';
           }
         }
@@ -353,7 +450,6 @@
   function drawPlayer() {
     if (game.state === 'over') return;
     const p = player;
-    if (game.graceTimer > 1.4 && game.state === 'play' && Math.floor(game.time * 12) % 2) return;
     const ps = Player.pose(p);
     const img = sprite(ps.name, K.LGREEN, SHARED.player, ps.flip, ps.rot);
     // Feet on p.y; rotated tumble frames are centred on the body instead.
@@ -371,7 +467,8 @@
   function drawSparks() {
     for (const w of game.warnings) {
       if (Math.floor(w.t * 10) % 2) continue;
-      text(ctx, w.side < 0 ? '>' : '<', w.side < 0 ? OX : OX + SCREEN_W - 8, SY(w.y - 4), K.LRED);
+      if (w.side) text(ctx, w.side < 0 ? '>' : '<', w.side < 0 ? OX : OX + SCREEN_W - 8, SY(w.y - 4), K.LRED);
+      else text(ctx, 'V', S(w.x - 4), OY + 16, K.LRED);
     }
     ctx.save();
     ctx.beginPath();

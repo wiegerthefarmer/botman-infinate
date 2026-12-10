@@ -10,14 +10,9 @@
 <body>
   <main>
     <canvas id="game" width="384" height="272" aria-label="Boltwalker game screen"></canvas>
-    <div class="pad" aria-label="Touch controls">
-      <div class="dpad">
-        <button data-key="ArrowUp" class="up" aria-label="Climb up">&#9650;</button>
-        <button data-key="ArrowLeft" class="left" aria-label="Left">&#9664;</button>
-        <button data-key="ArrowRight" class="right" aria-label="Right">&#9654;</button>
-        <button data-key="ArrowDown" class="down" aria-label="Climb down">&#9660;</button>
-      </div>
-      <button data-key="Space" class="jump" aria-label="Jump">JUMP</button>
+    <div class="controls" aria-label="Touch controls">
+      <div class="stick" id="stick" aria-label="Joystick: drag to move and climb"><div class="knob" id="knob"></div></div>
+      <button class="fire" id="fire" aria-label="Jump">JUMP</button>
     </div>
   </main>
   <script src="src/level.js"></script>

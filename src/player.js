@@ -5,7 +5,10 @@
 //   climb  2px a step, four-pose limb cycle
 //   jump   fixed arc, 2px up for 6 steps, hang 3, 2px down for 6; no steering in the air
 //   fall   straight down, 2px every half step, no sideways drift
-//   death  8 fast tumble frames sliding forward with a small hop, then lying twitching
+//   jump   catches any ladder it passes
+//   death  tumbling hops, a plunge through every girder to the bottom of the screen,
+//          one last bounce, then lying flat with stars over the head; the next life
+//          arrives in a spread-arms pose
 // Works in the browser (window.Player) and in Node (module.exports) for tests.
 (function (root) {
   'use strict';
@@ -16,19 +19,22 @@
   const FALL_Y = 2;
   const JUMP_DY = [-2, -2, -2, -2, -2, -2, 0, 0, 0, 2, 2, 2, 2, 2, 2];
   const JUMP_DX = [4, 0, 4, 0, 4, 4, 4, 4, 4, 4, 4, 0, 4, 0, 4];
-  // Tumble after a fatal landing or a hit: [dx (in facing direction), dy, rotation quarter-turns].
-  const TUMBLE = [[4, -2, 3], [4, -2, 0], [4, 0, 1], [4, 0, 2], [4, 2, 3], [4, 2, 0], [0, 0, 1], [0, 0, 2]];
-  const LIE_STEPS = 18;      // steps spent lying on the ground before the next life
+  // Death script pieces, one entry per half step: [dx (times facing), dy, tumble?].
+  const HOP_IN_PLACE = [[0, -2], [0, -2], [0, 0], [0, 0], [0, 2], [0, 2], [0, 2], [0, 2], [0, 2], [0, 2]];
+  const HOP_SIDEWAYS = [[4, -2], [4, -2], [4, 0], [4, 0], [4, 2], [4, 2]];
+  const LIE_STEPS = 65;      // steps lying dazed (about 4 seconds at speed 4)
+  const ARRIVE_FRAMES = 43;  // frames in the arrival pose before control returns
   const LETHAL_FALL = 44;    // free fall in pixels: one floor (40px) is survivable, two are not
   const PW = 8, PH = 12;     // hitbox
 
-  function create(x, y, face) {
+  function create(x, y, face, arriving) {
     return {
-      x, y, face: face || 1, state: 'stand',
-      stepClock: 0, fallClock: 0, fireLatch: false,
+      x, y, face: face || 1, state: arriving ? 'arrive' : 'stand', arriveClock: 0,
+      deathScript: null, deathStep: 0, plunge: false,
+      stepClock: 0, fallClock: 0, fireLatch: false, tapX: 0, tapY: 0,
       walkPhase: 0, climbPhase: 0, ladder: null,
       jumpStep: 0, jumpDir: 0, fallDist: 0,
-      tumbleStep: 0, lieStep: 0, lieFrame: 0, rot: 0,
+      lieStep: 0, lieFrame: 0, rot: 0,
     };
   }
 
@@ -46,6 +52,14 @@
       const top = l.top * env.TILE, bot = l.bottom * env.TILE;
       if (dir < 0 && y > top && y <= bot) return l;
       if (dir > 0 && y >= top && y < bot) return l;
+    }
+    return null;
+  }
+
+  // A ladder whose centre is exactly here and whose span holds this height.
+  function ladderAt(env, x, y) {
+    for (const l of env.ladders) {
+      if (l.x * env.TILE + env.TILE / 2 === x && y >= l.top * env.TILE && y <= l.bottom * env.TILE) return l;
     }
     return null;
   }
@@ -71,9 +85,19 @@
     p.state = 'fall'; p.fallDist = 0; p.fallClock = 0; p.ladder = null;
   }
 
-  function kill(p) {
-    if (p.state === 'tumble' || p.state === 'dead') return false;
-    p.state = 'tumble'; p.tumbleStep = 0; p.fallClock = 0; p.ladder = null;
+  function alive(p) {
+    return p.state !== 'tumble' && p.state !== 'dead' && p.state !== 'arrive';
+  }
+
+  // cause 'shot': hop in place, hop sideways, plunge to the bottom, bounce back.
+  // cause 'fall': (already landed hard) plunge to the bottom if above it, bounce forward.
+  function kill(p, cause) {
+    if (!alive(p)) return false;
+    const f = p.face;
+    const first = cause === 'fall' ? [] : [...HOP_IN_PLACE.map(([dx, dy]) => [dx, dy]), ...HOP_SIDEWAYS.map(([dx, dy]) => [dx * f, dy])];
+    const bounceDir = cause === 'fall' ? f : -f;
+    p.deathScript = { first, bounce: HOP_SIDEWAYS.map(([dx, dy]) => [dx * bounceDir, dy]) };
+    p.state = 'tumble'; p.deathStep = 0; p.plunge = false; p.fallClock = 0; p.ladder = null; p.rot = 0;
     return true;
   }
 
@@ -90,19 +114,42 @@
     if (step) p.stepClock = 0;
     const fallTick = p.fallClock >= halfStep;
     if (fallTick) p.fallClock = 0;
-    const dirX = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
-    const dirY = (inp.down ? 1 : 0) - (inp.up ? 1 : 0);
+    // A tap shorter than a step still counts once: remember it until the next step.
+    if (inp.tapX) p.tapX = inp.tapX;
+    if (inp.tapY) p.tapY = inp.tapY;
+    let dirX = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
+    let dirY = (inp.down ? 1 : 0) - (inp.up ? 1 : 0);
+    if (step) {
+      if (!dirX) dirX = p.tapX || 0;
+      if (!dirY) dirY = p.tapY || 0;
+      p.tapX = p.tapY = 0;
+    }
 
     switch (p.state) {
       case 'tumble': {
         if (!fallTick) break;
-        const [dx, dy, rot] = TUMBLE[p.tumbleStep];
-        p.x = clampX(env, p.x + dx * p.face);
-        p.y += dy;
-        p.rot = rot;
-        if (++p.tumbleStep >= TUMBLE.length) { p.state = 'dead'; p.lieStep = 0; }
+        const bottom = (env.bottom !== undefined ? env.bottom : env.H - 1) * env.TILE;
+        const sc = p.deathScript;
+        if (p.deathStep < sc.first.length) {
+          const [dx, dy] = sc.first[p.deathStep++];
+          p.x = clampX(env, p.x + dx); p.y = Math.min(bottom, p.y + dy); p.rot = (p.rot + 1) % 4;
+        } else if (p.y < bottom) {
+          p.y = Math.min(bottom, p.y + FALL_Y); p.plunge = true; // straight down through everything
+        } else {
+          const k = p.deathStep - sc.first.length;
+          if (k < sc.bounce.length) {
+            const [dx, dy] = sc.bounce[k];
+            p.x = clampX(env, p.x + dx); p.y = Math.min(bottom, p.y + dy); p.rot = (p.rot + 1) % 4; p.plunge = false;
+            p.deathStep++;
+          } else {
+            p.y = bottom; p.state = 'dead'; p.lieStep = 0; ev.push('dazed');
+          }
+        }
         break;
       }
+      case 'arrive':
+        if (++p.arriveClock >= ARRIVE_FRAMES) p.state = 'stand';
+        break;
       case 'dead':
         if (!step) break;
         p.lieFrame ^= 1;
@@ -117,10 +164,10 @@
         const land = landing(env, p.x, y0, p.y);
         if (land >= 0) {
           p.y = land;
-          if (p.fallDist > LETHAL_FALL) { kill(p); ev.push('died'); }
+          if (p.fallDist > LETHAL_FALL) { kill(p, 'fall'); ev.push('died'); }
           else { p.state = 'stand'; ev.push('land'); }
         } else if (p.y > env.H * env.TILE + 24) {
-          kill(p); ev.push('died'); ev.push('offscreen');
+          kill(p, 'fall'); ev.push('died');
         }
         break;
       }
@@ -132,6 +179,11 @@
         const y0 = p.y;
         p.y += JUMP_DY[k];
         p.jumpStep++;
+        // Passing a ladder mid-jump catches it.
+        if (p.jumpDir && JUMP_DX[k]) {
+          const l = ladderAt(env, p.x, p.y);
+          if (l) { p.state = 'climb'; p.ladder = l; p.fireLatch = false; ev.push('catch'); break; }
+        }
         if (JUMP_DY[k] > 0) {
           const land = landing(env, p.x, y0, p.y);
           if (land >= 0) { p.y = land; p.state = 'stand'; p.fireLatch = false; ev.push('land'); break; }
@@ -150,7 +202,7 @@
         const atFloor = p.y === top || p.y === bot;
         const fire = inp.fire || p.fireLatch;
         p.fireLatch = false;
-        if (atFloor && fire && (dirX || inp.up)) { startJump(p, dirX); ev.push('jump'); break; }
+        if (atFloor && fire && (dirX || dirY < 0)) { startJump(p, dirX); ev.push('jump'); break; }
         if (atFloor && dirX && !dirY) { p.state = 'stand'; p.ladder = null; walkStep(p, dirX, env, ev); break; }
         if (dirY) {
           const ny = Math.max(top, Math.min(bot, p.y + dirY * CLIMB_Y));
@@ -195,13 +247,14 @@
       case 'climb': return { name: ['climbA', 'climbB', 'climbA', 'climbC'][p.climbPhase], flip: p.climbPhase === 2, rot: 0 };
       case 'jump': return { name: 'leap', flip: p.face < 0, rot: 0 };
       case 'fall': return { name: 'climbB', flip: false, rot: 0 };
-      case 'tumble': return { name: 'climbB', flip: false, rot: p.rot };
+      case 'tumble': return { name: 'climbB', flip: false, rot: p.plunge ? 1 : p.rot };
       case 'dead': return { name: p.lieFrame ? 'lie1' : 'lie2', flip: p.face < 0, rot: 0 };
+      case 'arrive': return { name: 'arrive', flip: false, rot: 0 };
       default: return { name: 'stand', flip: false, rot: 0 };
     }
   }
 
-  const api = { FPS, STEP_X, CLIMB_Y, FALL_Y, JUMP_DX, JUMP_DY, LETHAL_FALL, PW, PH, create, update, pose, kill, supported, ladderFor };
+  const api = { FPS, STEP_X, CLIMB_Y, FALL_Y, JUMP_DX, JUMP_DY, LETHAL_FALL, LIE_STEPS, ARRIVE_FRAMES, PW, PH, create, update, pose, kill, alive, supported, ladderFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Player = api;
 })(typeof window !== 'undefined' ? window : globalThis);

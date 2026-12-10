@@ -80,7 +80,7 @@ test('walking off an edge drops straight down; one floor is survivable', () => {
 test('a two-floor fall is fatal: tumble, then lie down, then done', () => {
   const env = world({ gaps: [[10, 14, 16], [15, 13, 17]] });
   const p = P.create(108, 80, 1);
-  const ev = run(p, env, () => (p.state === 'stand' || p.state === 'walk') && p.y === 80 ? { right: true } : NONE, 400);
+  const ev = run(p, env, () => (p.state === 'stand' || p.state === 'walk') && p.y === 80 ? { right: true } : NONE, 700);
   assert.ok(ev.includes('died'));
   assert.ok(ev.includes('done'));
   assert.strictEqual(p.state, 'dead');
@@ -99,4 +99,57 @@ test('climbing moves 2px a step through four poses and stops at the floors', () 
   run(p, env, { right: true }, 4);
   assert.strictEqual(p.state, 'walk');
   assert.strictEqual(p.x, 104);
+});
+
+test('a fatal landing on a middle floor still plunges to the bottom before lying dazed', () => {
+  const env = world({ gaps: [[10, 14, 16]] }); // two floors of drop is impossible here, so start higher
+  const p = P.create(116, 40, 1);
+  p.state = 'fall'; p.fallDist = 0;
+  const ev = run(p, env, NONE, 900);
+  assert.ok(ev.includes('died'));
+  assert.ok(ev.includes('dazed'));
+  assert.strictEqual(p.y, 192); // bottom of the screen, not the floor it hit
+});
+
+test('being shot: hop, hop sideways, plunge through every girder, bounce, lie dazed, done', () => {
+  const env = world();
+  const p = P.create(100, 80, 1);
+  assert.ok(P.kill(p, 'shot'));
+  assert.ok(!P.alive(p));
+  const ev = run(p, env, NONE, 1000);
+  assert.deepStrictEqual(ev.filter((e) => e === 'dazed' || e === 'done'), ['dazed', 'done']);
+  assert.strictEqual(p.y, 192);
+  assert.strictEqual(p.x, 100); // 24px sideways, then 24px back
+  assert.strictEqual(P.pose(p).name.startsWith('lie'), true);
+});
+
+test('a jump that passes a ladder catches it, without pressing up or down', () => {
+  const ladder = { x: 12, top: 10, bottom: 15 }; // centre x = 100, spans y 80..120
+  const env = world({ ladders: [ladder] });
+  const p = P.create(124, 120, -1);
+  const ev = run(p, env, (i) => (i < 4 ? { left: true, fire: true } : { left: true }), 80);
+  assert.ok(ev.includes('catch'));
+  assert.strictEqual(p.state, 'climb');
+  assert.strictEqual(p.x, 100);
+  assert.ok(p.y < 120);
+  run(p, env, { up: true }, 4);
+  assert.strictEqual(P.pose(p).name.startsWith('climb'), true);
+});
+
+test('a tap shorter than one step still moves one step', () => {
+  const env = world({ speed: 8 });
+  const p = P.create(100, 80, 1);
+  P.update(p, { right: true, tapX: 1 }, env); // pressed and released within one frame
+  run(p, env, NONE, 16);
+  assert.strictEqual(p.x, 104);
+});
+
+test('a new life waits in the arrival pose before it can move', () => {
+  const env = world();
+  const p = P.create(100, 80, 1, true);
+  run(p, env, { right: true }, P.ARRIVE_FRAMES - 1);
+  assert.strictEqual(p.x, 100);
+  assert.strictEqual(P.pose(p).name, 'arrive');
+  run(p, env, { right: true }, 12);
+  assert.ok(p.x > 100);
 });

@@ -28,8 +28,13 @@ measured from a 1983 C64 game of this genre:
 - **Climb:** 2 pixels a step through a four-pose limb cycle.
 - **Jump:** a fixed arc, 12 pixels high and 44 long, with no steering once airborne.
   Fire alone jumps straight up.
-- **Fall:** straight down. One floor is survivable; two make the robot tumble and
-  land in a heap.
+- **Ladders:** a jump that passes a ladder catches it.
+- **Fall:** straight down. One floor is survivable; two are fatal.
+- **Death:** the robot tumbles, plunges through every girder to the bottom of the
+  screen, bounces once, and lies dazed with stars over its head. The next life
+  arrives in a spread-arms pose.
+- **Sparks:** they drift in from an edge and, once lined up with the robot, turn
+  90° and dive straight at it.
 - **Speed (1–8):** chosen on the title screen. It is the number of video frames
   between steps (60 a second, as on a North American C64), so 1 is fastest.
   Sparks and crawlers keep pace.
@@ -51,7 +56,9 @@ npm start        # then visit http://localhost:8000
 | P / Esc | pause |
 | M | sound on/off |
 
-On phones and tablets, touch buttons appear under the screen.
+Gamepads and USB joysticks work too: stick or d-pad to move, any face button to
+jump, Start to start or pause. On phones and tablets a thumb joystick and a jump
+button appear: under the picture in portrait, beside it in landscape.
 
 Falling one floor is fine, but falling two will scrap your robot.
 
