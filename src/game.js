@@ -414,13 +414,9 @@
     game.cur = i;
     Object.assign(game, { score: P.score, lives: P.lives, level: P.level, speed: P.speed });
   }
-  // After this death, does the same player carry straight on? Then the march plays
-  // on over the robot being rebuilt; otherwise (game over, or the next player's
-  // turn) the robot lies still until the march has finished.
-  const MARCH_TAIL = 2.3; // seconds of the funeral march left when the daze ends
-  function respawnsNow() {
-    return game.lives - 1 >= 0 && !game.players.some((P, i) => i !== game.cur && P.lives >= 0);
-  }
+  // The robot lies still until the funeral march has finished; only then is it
+  // rebuilt (or the game ends, or the turn passes).
+  const MARCH_TAIL = 2.3; // seconds of the march left when the daze ends
   function nextPlayer() {
     const n = game.players.length;
     for (let k = 1; k <= n; k++) {
@@ -631,7 +627,7 @@
 
   const scoresTop = (sb) => (sb.tab === 'daily' ? 8 : 7);
   // A run code short enough for the table: daily runs show as DAILY and the date.
-  const shortCode = (code) => (!code ? '' : code.startsWith('DAILY-') ? 'DAILY' + code.slice(10).replace(/-/g, '') : code);
+  const shortCode = (code) => (!code ? '' : code.startsWith('DAILY-') ? 'DLY' + code.slice(8).replace(/-/g, '') : code);
 
   function loadBoard() {
     const sb = game.sb;
@@ -791,9 +787,9 @@
   // and a shot along a row flies this far above the feet: low enough that a jump
   // lifts the whole body clear of it.
   const SPARK_ROW = 7, SPARK_COL = 5, SPARK_LEGS = 4;
-  // How long a spark takes aim: a moment to notice, plus a few of the player's
-  // own steps (so the slower the game, the longer the aim).
-  const aimTime = () => 0.25 + 5 * (game.speed / Player.FPS);
+  // The least time a shot takes to reach the player: a moment to notice, plus a
+  // few of the player's own steps (so the slower the game, the more time).
+  const fairTime = () => 0.25 + 4 * (game.speed / Player.FPS);
 
   function die() {
     if (game.state !== 'play') return;
@@ -860,7 +856,7 @@
       else if (e === 'plunge') whistle();
       else if (e === 'clank') sound.sfx('clank');
       else if (e === 'power') sound.sfx('power');
-      else if (e === 'done') game.timer = respawnsNow() ? 0 : MARCH_TAIL;
+      else if (e === 'done') game.timer = MARCH_TAIL; // the march finishes before anything else happens
     }
   }
 
@@ -885,6 +881,7 @@
     if (game.bolts.every((b) => b.got)) {
       game.state = 'clear';
       game.timer = 2.6;
+      game.clearClock = 0;
       game.bonus = 500 + game.level * 100;
       game.score += game.bonus;
       sound.song('clear');
@@ -942,29 +939,21 @@
       if (s.mode === 'drift' && onScreen && Player.alive(player)) {
         const row = Math.abs(s.y - py) <= SPARK_ROW, col = Math.abs(s.x - px) <= SPARK_COL;
         if (row || col) {
-          // lined up: take aim along the row (at leg height) or down the column
-          s.mode = 'aim'; s.t = 0; s.T = aimTime(); s.from = { x: s.x, y: s.y };
+          // lined up: it fires at once, with a bang, along the row (at leg height,
+          // so a jump clears it) or down the column. Up close it can't fire faster
+          // than leaves time to react: a moment plus a few of the player's steps.
           s.axis = row ? 'row' : 'col';
-          s.to = row ? { x: s.x, y: player.y - SPARK_LEGS } : { x: px, y: s.y };
-          sound.sfx('warn');
+          if (row) s.y = player.y - SPARK_LEGS; else s.x = px;
+          const dist = row ? Math.abs(px - s.x) - SPARK_COL : Math.abs(py - s.y) - SPARK_ROW;
+          const v = Math.min(lv.sparkSpeed * pace() * 1.5, Math.max(0, dist) / fairTime());
+          const dir = row ? Math.sign(px - s.x) || 1 : Math.sign(py - s.y) || 1;
+          s.vx = row ? dir * v : 0; s.vy = row ? 0 : dir * v;
+          s.mode = 'shot'; s.flash = 0.15;
+          sound.sfx('shot');
         }
       }
-      if (s.mode === 'aim') {
-        s.t += dt;
-        const e = Math.min(1, s.t / (s.T * 0.4)); // slide onto the line of fire, then hold
-        s.x = s.from.x + (s.to.x - s.from.x) * e;
-        s.y = s.from.y + (s.to.y - s.from.y) * e;
-        if (s.t >= s.T) {
-          const v = lv.sparkSpeed * pace() * 1.5;
-          // fire towards wherever the player is now, along the line it aimed down
-          if (s.axis === 'row') { s.vx = (Math.sign(player.x - s.x) || 1) * v; s.vy = 0; }
-          else { s.vy = (Math.sign(player.y - PH / 2 - s.y) || 1) * v; s.vx = 0; }
-          s.mode = 'shot';
-          sound.sfx('spark');
-        }
-      } else {
-        s.x += s.vx * dt; s.y += s.vy * dt;
-      }
+      if (s.flash) s.flash = Math.max(0, s.flash - dt);
+      s.x += s.vx * dt; s.y += s.vy * dt;
       if (overlapsPlayer(s.x, s.y, 2, 2)) die();
     }
     game.sparks = game.sparks.filter((s) => s.x > -20 && s.x < SCREEN_W + 20 && s.y > 0 && s.y < SCREEN_H + 20);
@@ -1066,10 +1055,20 @@
           }
         }
         break;
-      case 'clear':
+      case 'clear': {
         game.timer -= dt;
+        // after a cheer, the robot comes apart, each part clanking off in turn
+        const before = disassemblyClock();
+        game.clearClock += dt;
+        const now = disassemblyClock();
+        const { stagger, flight } = Player.ASSEMBLY;
+        for (let k = 0; k < Player.ASSEMBLY.pieces; k++) {
+          const at = k * stagger + flight; // the frame this part sat down when it was built
+          if (before >= at && now < at) sound.sfx('clank');
+        }
         if (game.timer <= 0) startLevel(game.level + 1, null);
         break;
+      }
       case 'over':
         game.timer -= dt;
         if (game.replay) { if (game.timer <= -1.5 || hit('Escape', 'Space', 'Enter')) endReplay(); break; }
@@ -1149,10 +1148,17 @@
   // they fly in: feet first, antenna last.
   const PIECES = [[0, 10, 8, 2], [8, 10, 8, 2], [4, 9, 8, 1], [4, 6, 8, 3], [0, 6, 4, 3], [12, 6, 4, 3], [4, 2, 8, 4], [6, 0, 4, 2]];
 
+  // Level cleared: a cheer, then the build run backwards, so the parts fly off.
+  const CLEAR_CHEER = 0.6;
+  const disassemblyClock = () => Player.ASSEMBLED - (game.clearClock - CLEAR_CHEER) * Player.FPS;
+
   function drawPlayer() {
     if (game.state === 'over') return;
     const p = player;
-    const ps = Player.pose(p);
+    if (game.state === 'clear' && p.pieceStarts) {
+      if (game.clearClock >= CLEAR_CHEER) { drawAssembly(p, disassemblyClock(), true); return; }
+    }
+    const ps = game.state === 'clear' ? { name: 'cheer', flip: false, rot: 0 } : Player.pose(p);
     if (ps.name === 'assemble') { drawAssembly(p, ps.clock); return; }
     const look = myLook();
     const img = sprite(ps.name, look.body, look.trim, ps.flip, ps.rot);
@@ -1191,8 +1197,8 @@
     });
   }
 
-  function drawAssembly(p, clock) {
-    if (game.state !== 'play') return; // parts start flying once play begins
+  function drawAssembly(p, clock, apart) {
+    if (game.state !== 'play' && !apart) return; // parts start flying once play begins
     const look = myLook();
     const img = sprite('stand', look.body, look.trim);
     const fx = p.x - img.width / 2, fy = p.y - img.height;
@@ -1208,7 +1214,7 @@
       const oy = st.dy * (1 - e) + (st.dx / len) * bow;
       const dx = S(fx + sx + ox), dy = SY(fy + sy + oy);
       ctx.drawImage(img, sx, sy, w, h, dx, dy, w, h);
-      if (t >= 1 && t < 1 + 6 / flight) { // a spark where it clanks into place
+      if (t >= 1 && t < 1 + 6 / flight && !apart) { // a spark where it clanks into place
         ctx.fillStyle = C64[K.WHITE];
         ctx.fillRect(dx - 1, dy - 1, 1, 1);
         ctx.fillRect(dx + w, dy + h, 1, 1);
@@ -1235,8 +1241,8 @@
     ctx.clip();
     for (const s of game.sparks) {
       const f = Math.floor(game.time * 20) % 2 ? 'spark1' : 'spark2';
-      // taking aim: it flashes white and red
-      const colour = s.mode === 'aim' ? (Math.floor(game.time * 12) % 2 ? K.WHITE : K.LRED) : K.YELLOW;
+      // a muzzle flash as it fires, then red-hot while it's a shot
+      const colour = s.flash ? K.WHITE : s.mode === 'shot' ? K.LRED : K.YELLOW;
       ctx.drawImage(sprite(f, colour, SHARED.spark), S(s.x - 3), SY(s.y - 1));
     }
     ctx.restore();
@@ -1520,7 +1526,7 @@
     rv.list.forEach((r, i) => {
       const sel = i === rv.sel;
       const when = r.when ? new Date(r.when).toISOString().slice(5, 10) : '-----';
-      const run = r.code.startsWith('DAILY-') ? 'DAILY' + r.code.slice(10).replace(/-/g, '') : r.code;
+      const run = shortCode(r.code);
       const line = run.padEnd(10) + ' ' + (r.name || '???').padEnd(3) + '  ' + pad(r.score, 6) + '  ' + pad(r.level, 2) + '  ' + when + (r.quit ? ' Q' : '');
       textAt(line, 3, 6 + i, sel ? K.YELLOW : K.LBLUE);
       if (sel) ctx.drawImage(sprite('arrow', C64_CYCLE[Math.floor(game.time * 30) % C64_CYCLE.length], SHARED.bolt), OX + 4, OY + (6 + i) * 8 + 1);

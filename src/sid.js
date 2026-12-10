@@ -179,6 +179,8 @@
       warn: { ad: 0x00, sr: 0xf0, gate: 9, pw: 0x800, table: [{ w: SAW }, { w: SAW }, { w: SAW }, { w: 0 }, { w: 0 }, { w: SAW }, { w: SAW }, { w: SAW }, { w: 0 }] },
       spark: { ad: 0x04, sr: 0x00, table: [{ w: NOISE }], slide: -1.2, gate: 1 },
       clank: { ad: 0x03, sr: 0x00, gate: 2, pw: 0x300, table: [{ w: NOISE, f: 0x5000 }, { w: PULSE }, { w: PULSE, n: -5 }] },
+      // a bullet firing: a sharp crack of noise falling away, over a low thump
+      shot: { ad: 0x08, sr: 0x00, gate: 2, pw: 0x800, table: [{ w: NOISE, f: 0xc000 }, { w: NOISE, f: 0x7000 }, { w: NOISE, f: 0x3800 }, { w: PULSE, f: 0x0500 }, { w: NOISE, f: 0x1c00 }, { w: NOISE, f: 0x1400 }, { w: NOISE, f: 0x0e00 }] },
       power: { ad: 0x05, sr: 0x99, gate: 22, pw: 0x400, pwSweep: 0x60, table: [{ w: PULSE }], arp: [0, 4, 7, 12], slide: 0.25 },
       // Death tumble, as measured: a converging two-octave "boing" per bounce, a
       // crash and a two-tone clang on each girder, a whistle that falls with height.
@@ -218,6 +220,7 @@
       whistle: { inst: 'whistle', note: 0, len: 600, voice: 2 },
       clank: { inst: 'clank', note: note('g3'), len: 6, voice: 0 },
       power: { inst: 'power', note: note('c4'), len: 40, voice: 2 },
+      shot: { inst: 'shot', note: 0, len: 18, voice: 2 },
     };
 
     // ---------------------------------------------------------------- songs

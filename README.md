@@ -26,11 +26,10 @@ designs are original.
   - The title moves on to the next tune each time you come back to it, and T skips
     to the next tune.
   - There are also jingles for level start, level clear and game over.
-  - While the robot lies dazed, and on while it is put back together, the
-    opening of Chopin's funeral march (public domain) plays, slow and plain: the
-    tune on its own, a low toll, and the march's dark rocking between two notes.
-    On game over, or when the turn passes to another player, the robot lies still
-    until the march is done.
+  - While the robot lies dazed, the opening of Chopin's funeral march (public
+    domain) plays, slow and plain: the tune on its own, a low toll, and the
+    march's dark rocking between two notes. The robot lies still until the march
+    is done; only then is it rebuilt, or the game ends, or the turn passes.
 - **Demo scene:** before the title there's a crack-intro-style demo with its own
   fast SID tune: raster bars, a starfield, a bouncing logo, dancing robots and a
   sine scroller.
@@ -73,16 +72,20 @@ measured from a 1983 C64 game of this genre:
   in place or sideways. Between girders it plummets, falling through everything to
   the bottom of the screen, where it bounces once more and lies dazed while stars
   and little birds circle its head.
+- **Jumping straight up:** a jumping jack, arms and legs spread.
 - **New life:** the robot assembles itself. Its parts fly in from all around,
   feet first, clank into place, its eyes power up, and it raises its arms.
 - **Death sounds:** each bounce makes a "boing", each girder hit adds a crash and a
   clang, and a whistle falls in pitch as the robot falls.
 - **Sparks:** a warning arrow shows where one will come in; it drifts across. The
   moment it and the robot line up, whether it crosses the robot's row or column
-  or the robot steps into its line, it stops, flashes while it takes aim, then
-  fires along that line at the robot. The aim always leaves time to react (a
-  moment plus a few of your own steps), shots along a row fly at leg height so a
-  jump always clears them, and shots down a column miss if you step aside.
+  or the robot steps into its line, it fires along that line at the robot at
+  once, with a bang and a flash, and glows red. A shot never arrives sooner than
+  leaves time to react (a moment plus a few of your own steps), shots along a
+  row fly at leg height so a jump always clears them, and shots down a column
+  miss if you step aside.
+- **Level cleared:** the robot cheers, then comes apart, its parts clanking off
+  one by one, and is built afresh on the next level.
 - **Speed (1–8):** chosen per player on the title screen. It is the number of
   video frames between steps (60 a second, as on a North American C64), so 1 is
   fastest. Sparks and crawlers keep pace.
