@@ -1,4 +1,4 @@
-# Botman Jr
+# Botman Infinite
 
 An endless girder-climbing platformer in the style of the Commodore 64 platform
 games of the early 1980s.
@@ -72,9 +72,26 @@ Every level is checked so that all bolts can be reached even after every trap ha
 gone off, and so that from anywhere you can reach you can always get back. One-way
 chains and poles never leave you stranded.
 
+## Runs, the daily run and replays
+
+Every run has a code, like `K7QF-2M9X`, that decides all of its levels and sparks.
+The title screen offers four choices:
+1. **New run:** a fresh random code.
+2. **Daily run:** today's code (by UTC date). Everyone gets the same levels.
+3. **Enter a run code:** play a friend's run.
+4. **Replays:** every run you play is recorded as your joystick input, frame by
+   frame, and saved when it ends (the last 12 are kept).
+
+On the replays screen you can:
+- **watch** a run (hold fire to speed it up);
+- **share** it as a line of text to copy and send;
+- **import** a code someone sent you;
+- **delete** it.
+
 ## Title screen and players
 
-The title screen asks two questions, in the manner of early-80s C64 games:
+After choosing a run, the title screen asks two questions, in the manner of
+early-80s C64 games:
 - **NUMBER OF PLAYERS (1–4):** players take turns. When one loses a life, the next
   player plays their own level with their own score.
 - **PLAYER #n SPEED (1–8):** one for each player.
@@ -86,7 +103,8 @@ joystick or a touch screen.
 
 The top 8 scores are kept in your browser. If you make the table, you enter three
 initials: up/down changes a letter, left/right moves between letters, and fire
-finishes; typing works too. Left alone, the title screen shows the table now and
+finishes; typing works too. Your initials are remembered after the first time
+and also sign your saved runs. Left alone, the title screen shows the table now and
 then.
 
 ## Play
@@ -117,6 +135,7 @@ Falling one floor is fine, but falling two will scrap your robot.
 | File | What it does |
 | --- | --- |
 | `src/level.js` | Seeded level generator, plus a reachability check that every level must pass |
+| `src/runs.js` | Run codes, the daily code, per-level seeds, and replay packing and sharing |
 | `src/player.js` | Step-based movement: walking, climbing, jumping, falling, dying, assembling |
 | `src/sid.js` | SID chip emulation, music/sfx driver, instruments and songs |
 | `src/gfx.js` | C64 palette, 8×8 font, sprite and tile artwork |

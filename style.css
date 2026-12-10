@@ -110,3 +110,45 @@ body.touch .pausebtn {
   body.touch .knob { width: 48px; height: 48px; margin: -24px 0 0 -24px; }
   body.touch .fire { width: 96px; height: 96px; font-size: 16px; }
 }
+
+/* Replays screen buttons (mouse and touch) and the share/import box. */
+.replaybar { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.replaybar[hidden], .modal[hidden] { display: none; }
+.replaybar button, .modal button {
+  background: #0000aa;
+  color: #fff;
+  border: 2px solid #0088ff;
+  font: bold 16px monospace;
+  min-height: 44px;
+  padding: 0 14px;
+}
+.replaybar button:focus-visible, .modal button:focus-visible, .modal textarea:focus-visible { outline: 3px solid #eeee77; }
+.modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 3;
+}
+.modal-box {
+  width: min(92vw, 560px);
+  background: #0000aa;
+  border: 8px solid #0088ff;
+  padding: 16px;
+  color: #fff;
+  font: 16px monospace;
+}
+.modal-box p { margin: 0 0 10px; }
+#modal-title { font-weight: bold; color: #eeee77; }
+.modal textarea {
+  width: 100%;
+  box-sizing: border-box;
+  background: #000;
+  color: #aaffee;
+  border: 2px solid #0088ff;
+  font: 14px monospace;
+  word-break: break-all;
+}
+.modal-row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }

@@ -1,4 +1,4 @@
-// Procedural level generation for Botman Jr.
+// Procedural level generation for Botman Infinite.
 // Works in the browser (window.Level) and in Node (module.exports) so it can be tested.
 (function (root) {
   'use strict';

@@ -1,4 +1,4 @@
-// Botman Jr: an endless girder-climbing platformer in the style of 1980s C64 games.
+// Botman Infinite: an endless girder-climbing platformer in the style of 1980s C64 games.
 (function () {
   'use strict';
 
@@ -32,6 +32,7 @@
   let anyPressed = false;
   const GAME_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'];
   addEventListener('keydown', (e) => {
+    if (typeof modal !== 'undefined' && modal.open) { if (e.code === 'Escape') modal.hide(); return; }
     if (!keys[e.code]) { pressed[e.code] = true; anyPressed = true; }
     keys[e.code] = true;
     sound.init();
@@ -163,6 +164,22 @@
   function saveScores() {
     try { localStorage.setItem('boltwalker.scores', JSON.stringify(game.scores)); } catch (e) { /* storage unavailable */ }
   }
+  // Your initials, remembered from the first time you make the table.
+  function loadName() { try { return (localStorage.getItem('botman.name') || '').slice(0, 3); } catch (e) { return ''; } }
+  function saveName(n) { try { localStorage.setItem('botman.name', n); } catch (e) { /* storage unavailable */ } }
+  // Saved runs, newest first. Each is a run code, speeds, and the packed inputs.
+  const MAX_REPLAYS = 12;
+  function loadReplays() {
+    try {
+      const t = JSON.parse(localStorage.getItem('botman.replays') || '[]');
+      return Array.isArray(t) ? t.filter((r) => r && Runs.normaliseCode(r.code) && typeof r.frames === 'string') : [];
+    } catch (e) { return []; }
+  }
+  function saveReplays(list) {
+    for (let n = list.length; n > 0; n--) {
+      try { localStorage.setItem('botman.replays', JSON.stringify(list.slice(0, n))); return; } catch (e) { /* too big: drop the oldest */ }
+    }
+  }
   const qualifies = (score) => score > 0 && (game.scores.length < TABLE_SIZE || score > game.scores[TABLE_SIZE - 1].score);
   const ENTRY_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.! ';
   // Speed 1-8 as on the old menus: frames between steps, so 1 is fastest.
@@ -227,7 +244,7 @@
 
   function startLevel(n, got) {
     game.level = n;
-    game.lv = generateLevel(n);
+    game.lv = generateLevel(n, Runs.levelSeed(game.run.seed, n));
     game.rng = seededRandom(game.lv.seed ^ 0x5eed);
     game.scheme = SCHEMES[(n - 1) % SCHEMES.length];
     game.bolts = game.lv.bolts.map((b, i) => ({ ...b, got: !!(got && got[i]) }));
@@ -261,10 +278,45 @@
 
   function newGame() {
     const m = game.menu;
-    game.players = m.speeds.slice(0, m.players).map((speed) => ({ score: 0, lives: 3, level: 1, speed, got: null }));
+    beginRun(m.run, m.speeds.slice(0, m.players), null);
+  }
+
+  // A run is its code plus each player's speed. Live runs are recorded (one input
+  // mask per frame of play); a replay feeds a recording back in instead.
+  function beginRun(code, speeds, replay) {
+    game.run = { code, seed: Runs.runSeed(code), daily: code.startsWith('DAILY-') };
+    game.players = speeds.map((speed) => ({ score: 0, lives: 3, level: 1, speed, got: null }));
+    game.replay = replay ? { frames: Runs.unpackFrames(replay.frames), i: 0, rep: replay } : null;
+    game.record = replay ? null : { code, speeds: speeds.slice(), frames: [], when: Date.now() };
+    game.paused = false;
     sound.stop();
     loadTurn(0);
-    startLevel(game.level, null);
+    startLevel(1, null);
+  }
+
+  // Store the finished (or quit) run with the others. Returns the saved replay.
+  function saveRun(quit) {
+    const rec = game.record;
+    game.record = null;
+    if (!rec || !rec.frames.length) return null;
+    const best = game.players.reduce((a, P) => (P.score > a.score ? P : a), game.players[0]);
+    const rep = {
+      id: Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36),
+      code: rec.code, speeds: rec.speeds, name: loadName() || '???',
+      score: best.score, level: best.level, when: rec.when, quit: !!quit,
+      frames: Runs.packFrames(rec.frames),
+    };
+    saveReplays([rep, ...loadReplays()].slice(0, MAX_REPLAYS));
+    return rep;
+  }
+
+  function watchReplay(rep) {
+    beginRun(rep.code, rep.speeds, rep);
+  }
+
+  function endReplay() {
+    game.replay = null;
+    openReplays(true);
   }
 
   // Hot-seat turns: the current player's numbers live on game.* while they play.
@@ -297,15 +349,18 @@
   function quitToTitle() {
     game.paused = false;
     saveTurn();
-    endGame();
+    endGame(true);
   }
 
-  // The game is over: players who made the table enter their initials, best first.
-  function endGame() {
+  // The game is over: the run is saved, then players who made the table enter
+  // their initials, best first (pre-filled with the remembered ones).
+  function endGame(quit) {
+    game.lastReplay = saveRun(quit);
     const queue = game.players.map((P, i) => i).filter((i) => qualifies(game.players[i].score))
       .sort((a, b) => game.players[b].score - game.players[a].score);
     if (!queue.length) { toTitle(); return; }
-    game.entry = { queue, letters: ['A', 'A', 'A'], pos: 0, newIndex: -1 };
+    const name = loadName();
+    game.entry = { queue, letters: name ? name.padEnd(3).split('') : ['A', 'A', 'A'], pos: 0, newIndex: -1, first: true };
     game.state = 'entry';
     sound.song('clear');
   }
@@ -332,7 +387,17 @@
     if (hit('Space', 'Enter', 'PadStart')) {
       if (en.pos < 2) { en.pos++; return; }
       const P = game.players[en.queue.shift()];
-      const row = { name: en.letters.join(''), score: P.score, level: P.level };
+      const row = { name: en.letters.join(''), score: P.score, level: P.level, code: game.run.code };
+      if (en.first) {
+        // the best player's initials are remembered, and sign the saved run
+        saveName(row.name);
+        if (game.lastReplay) {
+          const list = loadReplays();
+          const r = list.find((x) => x.id === game.lastReplay.id);
+          if (r) { r.name = row.name; saveReplays(list); }
+        }
+        en.first = false;
+      }
       game.scores.push(row);
       game.scores.sort((a, b) => b.score - a.score);
       game.scores = game.scores.slice(0, TABLE_SIZE);
@@ -343,6 +408,92 @@
       if (en.queue.length) { en.letters = ['A', 'A', 'A']; en.pos = 0; return; }
       showScores(8, false);
     }
+  }
+
+  function openReplays(restartMusic) {
+    game.state = 'replays';
+    game.lv = null;
+    game.rv = { list: loadReplays(), sel: 0 };
+    if (restartMusic) sound.song('title');
+  }
+
+  function updateReplays() {
+    const rv = game.rv;
+    if (modal.open) return;
+    if (hit('ArrowUp', 'KeyW') && rv.sel > 0) { rv.sel--; sound.sfx('climb', 64); }
+    if (hit('ArrowDown', 'KeyS') && rv.sel < rv.list.length - 1) { rv.sel++; sound.sfx('climb', 60); }
+    if (hit('Escape', 'KeyB')) { toTitle(true); return; }
+    if (hit('KeyI')) { replayAction('import'); return; }
+    if (!rv.list.length) { if (hit('Space', 'Enter', 'PadStart')) toTitle(true); return; }
+    if (hit('KeyS')) replayAction('share');
+    else if (hit('Delete')) replayAction('delete');
+    else if (hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) replayAction('watch');
+  }
+
+  function replayAction(act) {
+    if (game.state !== 'replays') return;
+    const rv = game.rv;
+    const rep = rv.list[rv.sel];
+    if (act === 'back') toTitle(true);
+    else if (act === 'watch' && rep) watchReplay(rep);
+    else if (act === 'share' && rep) modal.show('share', Runs.toShare(rep));
+    else if (act === 'import') modal.show('import', '');
+    else if (act === 'delete' && rep) {
+      rv.list.splice(rv.sel, 1);
+      saveReplays(rv.list);
+      rv.sel = Math.max(0, Math.min(rv.sel, rv.list.length - 1));
+    }
+  }
+
+  // The share/import box is plain HTML over the game, so the text can be selected,
+  // copied and pasted.
+  const modal = {
+    open: false,
+    el: document.getElementById('modal'),
+    show(kind, textValue) {
+      if (!this.el) return;
+      this.open = true;
+      this.kind = kind;
+      const ta = document.getElementById('modal-text');
+      document.getElementById('modal-title').textContent = kind === 'share' ? 'SHARE THIS REPLAY' : 'IMPORT A REPLAY';
+      document.getElementById('modal-msg').textContent = kind === 'share' ? 'Copy this code and send it to someone. They import it under Replays.' : 'Paste a replay code below.';
+      document.getElementById('modal-ok').textContent = kind === 'share' ? 'COPY' : 'LOAD';
+      ta.value = textValue;
+      ta.readOnly = kind === 'share';
+      this.el.hidden = false;
+      ta.focus();
+      if (kind === 'share') ta.select();
+    },
+    hide() {
+      if (!this.el) return;
+      this.open = false;
+      this.el.hidden = true;
+      for (const k in keys) keys[k] = false;
+    },
+    ok() {
+      const ta = document.getElementById('modal-text');
+      const msg = document.getElementById('modal-msg');
+      if (this.kind === 'share') {
+        const done = () => { msg.textContent = 'Copied.'; };
+        const fallback = () => { ta.focus(); ta.select(); msg.textContent = 'Select the text and copy it.'; };
+        try { navigator.clipboard.writeText(ta.value).then(done, fallback); } catch (e) { fallback(); }
+        return;
+      }
+      const rep = Runs.fromShare(ta.value);
+      if (!rep) { msg.textContent = "That doesn't look like a replay code."; return; }
+      rep.id = Date.now().toString(36) + 'i';
+      const list = [rep, ...loadReplays()].slice(0, MAX_REPLAYS);
+      saveReplays(list);
+      game.rv = { list, sel: 0 };
+      this.hide();
+    },
+  };
+  if (modal.el) {
+    document.getElementById('modal-ok').addEventListener('click', () => modal.ok());
+    document.getElementById('modal-close').addEventListener('click', () => modal.hide());
+  }
+  for (const btn of document.querySelectorAll('[data-act]')) {
+    btn.addEventListener('click', (e) => { e.stopPropagation(); sound.init(); replayAction(btn.dataset.act); });
   }
 
   function showScores(seconds, fromTitle) {
@@ -357,13 +508,59 @@
     game.titleTime = 0;
     game.titleIdle = 0;
     const saved = loadMenu();
-    game.menu = { step: 'players', value: saved.players, players: saved.players, cur: 0, speeds: saved.speeds.slice() };
+    game.menu = { step: 'mode', value: 1, players: saved.players, cur: 0, speeds: saved.speeds.slice(), run: null };
     if (!keepMusic) sound.song('title');
+  }
+
+  const MODES = ['NEW RUN', 'DAILY RUN', 'ENTER A RUN CODE', 'REPLAYS'];
+
+  // Typing a run code: letters and digits, or up/down to pick and left/right to move.
+  function updateCodeEntry(m) {
+    const ce = m.code;
+    const CH = Runs.ALPHABET;
+    if (hit('ArrowUp') || hit('ArrowDown')) {
+      const i = CH.indexOf(ce.letters[ce.pos]);
+      ce.letters[ce.pos] = CH[(i + (hit('ArrowUp') ? 1 : -1) + CH.length) % CH.length];
+      sound.sfx('climb', 64);
+    }
+    if (hit('ArrowRight') && ce.pos < 7) ce.pos++;
+    if (hit('ArrowLeft', 'Backspace') && ce.pos > 0) { ce.pos--; if (hit('Backspace')) ce.letters[ce.pos] = ' '; }
+    for (const code in pressed) {
+      const k = /^Key([A-Z])$|^Digit([0-9])$/.exec(code);
+      const ch = k && (k[1] || k[2]);
+      if (!ch || !CH.includes(ch)) continue;
+      ce.letters[ce.pos] = ch;
+      sound.sfx('climb', 67);
+      if (ce.pos < 7) ce.pos++;
+    }
+    if (hit('Space', 'Enter', 'PadStart')) {
+      const run = Runs.normaliseCode(ce.letters.join(''));
+      if (run) { m.run = run; m.step = 'players'; m.value = m.players; sound.sfx('bolt'); }
+      else if (ce.pos < 7) ce.pos++;
+      else sound.sfx('warn');
+    }
   }
 
   // Title-screen questions, answered with a number key, or with left/right and fire.
   function updateMenu() {
     const m = game.menu;
+    if (m.step !== 'mode' && hit('Escape')) { m.step = 'mode'; m.value = 1; return; }
+    if (m.step === 'code') { updateCodeEntry(m); return; }
+    if (m.step === 'mode') {
+      let pick = 0;
+      for (let n = 1; n <= 4; n++) if (hit('Digit' + n, 'Numpad' + n)) pick = n;
+      if (hit('ArrowUp', 'KeyW', 'ArrowLeft', 'KeyA')) { m.value = Math.max(1, m.value - 1); sound.sfx('climb', 60 + m.value); }
+      if (hit('ArrowDown', 'KeyS', 'ArrowRight', 'KeyD')) { m.value = Math.min(4, m.value + 1); sound.sfx('climb', 60 + m.value); }
+      if (!pick && hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) pick = m.value;
+      if (!pick) return;
+      sound.sfx('bolt');
+      if (pick === 1) m.run = Runs.newCode();
+      if (pick === 2) m.run = Runs.dailyCode();
+      if (pick === 3) { m.step = 'code'; m.code = { letters: Array(8).fill(' '), pos: 0 }; return; }
+      if (pick === 4) { openReplays(false); return; }
+      m.step = 'players'; m.value = m.players;
+      return;
+    }
     const max = m.step === 'players' ? 4 : 8;
     let pick = 0;
     for (let n = 1; n <= max; n++) if (hit('Digit' + n, 'Numpad' + n)) pick = n;
@@ -435,11 +632,14 @@
   }
 
   // ---------- update ----------
-  function updatePlayer(active) {
-    const inp = active ? {
+  function liveInput() {
+    return {
       left: input.left(), right: input.right(), up: input.up(), down: input.down(),
       fire: input.fire(), firePressed: input.firePressed(), tapX: input.tapX(), tapY: input.tapY(),
-    } : {};
+    };
+  }
+
+  function updatePlayer(inp) {
     for (const e of Player.update(player, inp, env)) {
       if (e === 'step') { if (++player.stepCount % 2 === 0) sound.sfx('step'); }
       else if (e === 'climb') { player.climbNote ^= 1; sound.sfx('climb', player.climbNote ? 67 : 72); }
@@ -572,7 +772,7 @@
         game.titleIdle = anyPressed ? 0 : game.titleIdle + dt;
         updateMenu();
         // Left alone, the title shows the high scores for a while, arcade style.
-        if (game.state === 'title' && game.titleIdle > 15 && game.menu.step === 'players' && game.scores.length) showScores(8, true);
+        if (game.state === 'title' && game.titleIdle > 15 && game.menu.step === 'mode' && game.scores.length) showScores(8, true);
         break;
       case 'entry':
         updateEntry();
@@ -589,14 +789,34 @@
         game.timer -= dt;
         if (game.timer <= 0) game.state = 'play';
         break;
-      case 'play':
-        if (input.pause()) { game.paused = !game.paused; game.pauseSel = 0; sound.sfx('climb', 64); }
-        if (game.paused) { updatePauseMenu(); break; }
-        updatePlayer(true);
+      case 'play': {
+        let inp;
+        if (game.replay) {
+          // watching: Esc or P leaves; the recorded inputs drive the robot
+          if (hit('Escape', 'KeyP', 'KeyQ', 'PadStart')) { endReplay(); break; }
+          const r = game.replay;
+          if (r.i >= r.frames.length) { game.state = 'replayEnd'; game.timer = 2; break; }
+          inp = Runs.decodeInput(r.frames[r.i++]);
+        } else {
+          if (input.pause()) { game.paused = !game.paused; game.pauseSel = 0; sound.sfx('climb', 64); }
+          if (game.paused) { updatePauseMenu(); break; }
+          inp = liveInput();
+          game.record.frames.push(Runs.encodeInput(inp));
+        }
+        updatePlayer(inp);
         if (game.state === 'play') updateWorld(dt);
         break;
+      }
+      case 'replayEnd':
+        game.timer -= dt;
+        if (game.timer <= 0 || hit('Escape', 'Space', 'Enter')) endReplay();
+        break;
+      case 'replays':
+        updateReplays();
+        break;
       case 'dying':
-        updatePlayer(false);
+        if (game.replay && hit('Escape', 'KeyP', 'KeyQ', 'PadStart')) { endReplay(); break; }
+        updatePlayer({});
         game.timer -= dt;
         if (game.timer <= 0) {
           game.lives -= 1;
@@ -621,7 +841,8 @@
         break;
       case 'over':
         game.timer -= dt;
-        if (game.timer <= 0 && input.start()) endGame();
+        if (game.replay) { if (game.timer <= -1.5 || hit('Escape', 'Space', 'Enter')) endReplay(); break; }
+        if (game.timer <= 0 && input.start()) endGame(false);
         break;
     }
     if (pressed.KeyM) sound.toggleMute();
@@ -783,6 +1004,7 @@
     const left = game.bolts.filter((b) => !b.got).length;
     text(ctx, 'BOLTS ' + pad(left, 2), OX, OY + 8, K.CYAN);
     if (game.players.length > 1) text(ctx, 'PLAYER ' + (game.cur + 1), OX + 16 * 8, OY + 8, K.LGREEN);
+    if (game.replay && Math.floor(game.time * 2) % 2 === 0) text(ctx, 'REPLAY', OX + 26 * 8, OY + 8, K.YELLOW);
     for (let i = 0; i < Math.max(0, game.lives); i++) {
       ctx.drawImage(sprite('life', K.LGREEN, SHARED.player), OX + SCREEN_W - 14 - i * 14, OY + 10);
     }
@@ -834,6 +1056,8 @@
     const t = game.titleTime;
     const blink = Math.floor(game.time * 3) % 2 === 0;
 
+    centre('WIEGERTHEFARMER', 1, K.WHITE);
+    centre('PRESENTS', 3, K.WHITE);
     drawTitleRobot(t); // behind the bar, so it seems to climb out of it
 
     // Rainbow bar in inverse letters; its stripes drift slowly.
@@ -842,18 +1066,48 @@
       const col = BANNER[(c + shift) % BANNER.length];
       for (let r = 6; r <= 8; r++) cell(c, r, col);
     }
-    const name = 'BOTMAN JR';
+    const name = 'BOTMAN INFINITE';
     const nc = Math.floor((40 - name.length) / 2);
     for (let i = 0; i < name.length; i++) textAt(name[i], nc + i, 7, K.BLACK);
 
+    const m = game.menu;
     centre('(C) 2026', 11, K.CYAN);
-    centre('AN ENDLESS GIRDER CLIMB', 12, K.CYAN);
+    centre(m.run ? runLabel(m.run) : 'AN ENDLESS GIRDER CLIMB', 12, m.run ? K.YELLOW : K.CYAN);
     const best = game.scores[0];
     centre(best ? 'HI SCORE ' + pad(best.score, 6) + ' ' + best.name : 'HI SCORE ' + pad(0, 6), 14, K.ORANGE);
     for (let c = 4; c <= 35; c++) cell(c, 16, K.GREEN);
 
     // The questions. Answered ones show their number; the current one blinks.
-    const m = game.menu;
+    const arrow = (row) => ctx.drawImage(sprite('arrow', C64_CYCLE[Math.floor(game.time * 30) % C64_CYCLE.length], SHARED.bolt), OX + 8, OY + row * 8 + 1);
+    const hint = (str) => {
+      if (sound.muted) centre('SOUND OFF - PRESS M', 24, K.LRED);
+      else if (!sound.running && blink) centre('TAP OR CLICK HERE FOR SOUND', 24, K.LRED);
+      else centre(str, 24, K.DGREY);
+    };
+    if (m.step === 'mode') {
+      MODES.forEach((label, i) => {
+        const sel = m.value === i + 1;
+        const extra = i === 1 ? '  ' + Runs.dailyCode().slice(6) : '';
+        textAt((i + 1) + '  ' + label + extra, 8, 18 + i, sel ? K.YELLOW : K.LBLUE);
+        if (sel) arrow(18 + i);
+      });
+      hint('UP/DOWN TO CHOOSE  FIRE TO PICK');
+      return;
+    }
+    if (m.step === 'code') {
+      textAt('ENTER A RUN CODE ?', 8, 18, K.LBLUE);
+      const ce = m.code;
+      for (let i = 0; i < 8; i++) {
+        const col = 13 + i + (i >= 4 ? 1 : 0);
+        const ch = ce.letters[i] === ' ' ? '.' : ce.letters[i];
+        if (i === ce.pos && blink) { cell(col, 20, K.YELLOW); textAt(ch, col, 20, K.BLACK); } else textAt(ch, col, 20, K.WHITE);
+      }
+      textAt('-', 17, 20, K.GREY);
+      arrow(20);
+      centre('TYPE IT, OR UP/DOWN AND LEFT/RIGHT', 22, K.GREY);
+      hint('FIRE WHEN DONE  ESC TO GO BACK');
+      return;
+    }
     const answer = (val, active, col, row, colour) => {
       if (active) {
         if (blink) { cell(col, row, colour); textAt(String(val), col, row, K.BLACK); } else textAt(String(val), col, row, colour);
@@ -870,12 +1124,39 @@
       if (used && (done || active)) answer(active ? m.value : m.speeds[i], active, 33, 20 + i, colour);
     }
     // Colour-cycling arrow pointing at the current question.
-    const arrowRow = m.step === 'players' ? 18 : 20 + m.cur;
-    ctx.drawImage(sprite('arrow', C64_CYCLE[Math.floor(game.time * 30) % C64_CYCLE.length], SHARED.bolt), OX + 8, OY + arrowRow * 8 + 1);
+    arrow(m.step === 'players' ? 18 : 20 + m.cur);
+    hint('LEFT/RIGHT TO CHANGE  FIRE TO PICK');
+  }
 
-    if (sound.muted) centre('SOUND OFF - PRESS M', 24, K.LRED);
-    else if (!sound.running && blink) centre('TAP OR CLICK HERE FOR SOUND', 24, K.LRED);
-    else centre('LEFT/RIGHT TO CHANGE  FIRE TO PICK', 24, K.DGREY);
+  function runLabel(code) {
+    if (code.startsWith('DAILY-')) {
+      const best = loadReplays().filter((r) => r.code === code).reduce((a, r) => (!a || r.score > a.score ? r : a), null);
+      return 'DAILY RUN ' + code.slice(6) + (best ? '  BEST ' + pad(best.score, 6) : '');
+    }
+    return 'RUN CODE ' + code;
+  }
+
+  function drawReplays() {
+    const rv = game.rv;
+    centre('REPLAYS', 1, K.YELLOW, 2);
+    if (!rv.list.length) {
+      centre('NO SAVED RUNS YET', 8, K.WHITE);
+      centre('EVERY RUN YOU PLAY IS SAVED HERE.', 10, K.GREY);
+      centre('I: IMPORT A CODE  ESC: BACK', 22, K.GREY);
+      return;
+    }
+    textAt('RUN        WHO  SCORE   LV  DATE', 3, 4, K.GREY);
+    rv.list.forEach((r, i) => {
+      const sel = i === rv.sel;
+      const when = r.when ? new Date(r.when).toISOString().slice(5, 10) : '-----';
+      const run = r.code.startsWith('DAILY-') ? 'DAILY' + r.code.slice(10).replace(/-/g, '') : r.code;
+      const line = run.padEnd(10) + ' ' + (r.name || '???').padEnd(3) + '  ' + pad(r.score, 6) + '  ' + pad(r.level, 2) + '  ' + when + (r.quit ? ' Q' : '');
+      textAt(line, 3, 6 + i, sel ? K.YELLOW : K.LBLUE);
+      if (sel) ctx.drawImage(sprite('arrow', C64_CYCLE[Math.floor(game.time * 30) % C64_CYCLE.length], SHARED.bolt), OX + 4, OY + (6 + i) * 8 + 1);
+    });
+    centre('FIRE: WATCH (HOLD FIRE TO SPEED UP)', 20, K.GREY);
+    centre('S: SHARE  I: IMPORT  DEL: DELETE', 21, K.GREY);
+    centre('ESC: BACK', 22, K.GREY);
   }
   const C64_CYCLE = [K.WHITE, K.RED, K.CYAN, K.PURPLE, K.GREEN, K.BLUE, K.YELLOW, K.ORANGE, K.BROWN, K.LRED, K.DGREY, K.GREY, K.LGREEN, K.LBLUE, K.LGREY];
 
@@ -902,11 +1183,11 @@
 
   function draw() {
     if (game.state === 'loading') drawLoadingBorder();
-    else drawBorder(game.state === 'boot' ? K.LBLUE : ['title', 'entry', 'scores'].includes(game.state) ? K.GREEN : game.scheme.border);
+    else drawBorder(game.state === 'boot' ? K.LBLUE : ['title', 'entry', 'scores', 'replays'].includes(game.state) ? K.GREEN : game.scheme.border);
 
     switch (game.state) {
       case 'boot':
-        centre('BOTMAN JR', 9, K.LBLUE);
+        centre('BOTMAN INFINITE', 9, K.LBLUE);
         if (Math.floor(game.time * 2) % 2 === 0) centre('PRESS ANY KEY', 12, K.WHITE);
         return;
       case 'loading':
@@ -920,6 +1201,9 @@
         return;
       case 'scores':
         drawScores();
+        return;
+      case 'replays':
+        drawReplays();
         return;
     }
 
@@ -937,15 +1221,20 @@
     };
     switch (game.state) {
       case 'intro':
-        box([10, 13]);
+        box([10, 15]);
         if (game.players.length > 1) centre('PLAYER #' + (game.cur + 1), 10, K.LGREEN);
         centre('LEVEL ' + game.level, 11, K.YELLOW);
+        centre(game.run.daily ? 'DAILY RUN ' + game.run.code.slice(6) : 'RUN ' + game.run.code, 15, K.GREY);
         centre('GET READY', 13, Math.floor(game.time * 4) % 2 ? K.WHITE : K.LGREY);
         break;
       case 'clear':
         box([11, 13]);
         centre('LEVEL CLEAR!', 11, K.YELLOW);
         centre('BONUS ' + game.bonus, 13, K.WHITE);
+        break;
+      case 'replayEnd':
+        box([11, 12]);
+        centre('END OF REPLAY', 11, K.YELLOW);
         break;
       case 'over': {
         const n = game.players.length;
@@ -957,7 +1246,7 @@
       }
     }
     if (game.paused && game.state === 'play') {
-      box([10, 15]);
+      box([10, 17]);
       centre('PAUSED', 10, K.WHITE);
       const items = ['RESUME', 'QUIT TO TITLE'];
       items.forEach((label, i) => {
@@ -967,15 +1256,20 @@
         centre(str, row, sel ? K.YELLOW : K.GREY);
       });
       centre('UP/DOWN  FIRE TO PICK', 15, K.DGREY);
+      centre(game.run.daily ? 'DAILY RUN ' + game.run.code.slice(6) : 'RUN ' + game.run.code, 17, K.GREY);
     }
   }
 
   // ---------- loop ----------
   let last = performance.now(), acc = 0;
+  const replayBar = document.getElementById('replaybar');
   function frame(now) {
     acc += Math.min(0.1, (now - last) / 1000);
     last = now;
-    while (acc >= STEP) { update(STEP); acc -= STEP; }
+    // watching a replay: holding fire runs it at four times the speed
+    const fast = game.replay && input.fire() ? 4 : 1;
+    while (acc >= STEP) { for (let k = 0; k < fast; k++) update(STEP); acc -= STEP; }
+    if (replayBar) replayBar.hidden = game.state !== 'replays';
     draw();
     requestAnimationFrame(frame);
   }

@@ -3,20 +3,36 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
-  <title>Botman Jr</title>
+  <title>Botman Infinite</title>
   <meta name="claude:search" content="A retro platform game in the style of 1980s Commodore 64 games. Guide a small robot up ladders and across girders to collect every bolt while dodging sparks and crawlers, with endless generated levels. Chunky 16-colour pixel art, a C64-style border and chiptune music from an emulated SID sound chip.">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main>
-    <canvas id="game" width="384" height="272" aria-label="Botman Jr game screen"></canvas>
+    <canvas id="game" width="384" height="272" aria-label="Botman Infinite game screen"></canvas>
     <button class="pausebtn" id="pausebtn" aria-label="Pause">II</button>
+    <div class="replaybar" id="replaybar" hidden>
+      <button data-act="watch">WATCH</button>
+      <button data-act="share">SHARE</button>
+      <button data-act="import">IMPORT</button>
+      <button data-act="delete">DELETE</button>
+      <button data-act="back">BACK</button>
+    </div>
+    <div class="modal" id="modal" hidden>
+      <div class="modal-box" role="dialog" aria-labelledby="modal-title">
+        <p id="modal-title">SHARE THIS REPLAY</p>
+        <p id="modal-msg"></p>
+        <textarea id="modal-text" rows="6" spellcheck="false" autocomplete="off"></textarea>
+        <div class="modal-row"><button id="modal-ok">COPY</button><button id="modal-close">CLOSE</button></div>
+      </div>
+    </div>
     <div class="controls" aria-label="Touch controls">
       <div class="stick" id="stick" aria-label="Joystick: drag to move and climb"><div class="knob" id="knob"></div></div>
       <button class="fire" id="fire" aria-label="Jump">JUMP</button>
     </div>
   </main>
   <script src="src/level.js"></script>
+  <script src="src/runs.js"></script>
   <script src="src/player.js"></script>
   <script src="src/sid.js"></script>
   <script src="src/gfx.js"></script>
