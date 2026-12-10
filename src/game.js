@@ -152,6 +152,15 @@
     const fireUp = (e) => { e.preventDefault(); fireBtn.classList.remove('down'); setVirtual('touch', 'Space', false); };
     fireBtn.addEventListener('pointerdown', fireDown);
     for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) fireBtn.addEventListener(ev, fireUp);
+    // BACK, on touch screens away from play: the same as Esc
+    const backBtn = document.getElementById('backbtn');
+    if (backBtn) {
+      backBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault(); e.stopPropagation(); sound.init();
+        if (modal.open) { modal.hide(); return; }
+        pressed.Escape = true; anyPressed = true;
+      });
+    }
     const pauseBtn = document.getElementById('pausebtn');
     if (pauseBtn) {
       pauseBtn.addEventListener('pointerdown', (e) => {

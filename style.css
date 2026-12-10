@@ -92,7 +92,11 @@ body.playing .playbtns, body.touch .playbtns {
   right: max(8px, env(safe-area-inset-right));
   z-index: 2;
 }
-body.touch:not(.playing) .playbtns { display: none; }
+/* On touch screens away from play, the corner holds a BACK button (Esc) instead,
+   to back out of a menu choice; during play it's pause and boss. */
+body.touch:not(.playing) .pausebtn, body.touch:not(.playing) .bossbtn { display: none; }
+.backbtn { display: none; }
+body.touch:not(.playing) .backbtn { display: block; }
 .playbtns button {
   min-width: 48px;
   height: 44px;
