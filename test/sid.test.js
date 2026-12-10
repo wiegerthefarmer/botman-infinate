@@ -44,10 +44,10 @@ test('every song has tracks of equal length', () => {
   }
 });
 
-test('the title opens with the organ chords, then moves on to the full theme', () => {
+test('the title opens with the slow build-up, then moves on to the full theme', () => {
   const e = new M.Engine(44100);
   e.command({ cmd: 'song', name: 'title' });
-  e.render(new Float32Array(44100 * 5));
+  e.render(new Float32Array(44100 * 3));
   assert.strictEqual(e.song.def, M.SONGS.title);
   e.render(new Float32Array(44100 * 25));
   assert.strictEqual(e.song.def, M.SONGS.titleMain);
@@ -73,11 +73,24 @@ test('generated themes are well formed and play within range', () => {
   }
 });
 
-test("each opening walks once through its theme's own chords, then the theme starts", () => {
-  for (const i of [0, 1, 2, 9]) {
+test("each opening builds its theme's home chord one slow note at a time, then the theme starts", () => {
+  for (const i of [0, 1, 2, 9, 23]) {
     const t = M.makeTheme(i);
-    const bass = t.intro.tracks[0].filter((tok) => tok && !tok.off).map((tok) => tok.n % 12);
-    assert.deepStrictEqual(bass, t.spec.chords.map(([root]) => root), 'tune ' + i);
+    const [root, q] = t.spec.chords[0];
+    // each voice plays one long note, entering in turn, low to high
+    const entries = t.intro.tracks.map((tr) => {
+      const row = tr.findIndex((tok) => tok && !tok.off);
+      assert.strictEqual(tr.filter((tok) => tok && !tok.off).length, 1, 'tune ' + i + ': one note per voice');
+      return { row, n: tr[row].n };
+    });
+    const rows = entries.map((x) => x.row), ns = entries.map((x) => x.n);
+    assert.ok(rows[0] > 0 && rows[1] > rows[0] && rows[2] > rows[1], 'tune ' + i + ': voices enter one at a time');
+    assert.ok(ns[1] > ns[0] && ns[2] > ns[1], 'tune ' + i + ': the notes climb');
+    assert.deepStrictEqual(ns.map((n) => n - ns[0]), [0, q === 'm' ? 3 : 4, 7], 'tune ' + i + ': root, third, fifth');
+    assert.strictEqual(ns[0] % 12, root, 'tune ' + i + ': on the home chord');
+    // about a second between entries, like the cartridge
+    const gap = ((rows[1] - rows[0]) * t.intro.speed) / 50;
+    assert.ok(gap > 0.9 && gap < 1.3, 'tune ' + i + ': ' + gap + ' s between notes');
     const e = new M.Engine(44100);
     e.command({ cmd: 'theme', index: i });
     const seconds = (t.intro.tracks[0].length * t.intro.speed) / 50;

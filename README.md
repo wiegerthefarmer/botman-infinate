@@ -20,8 +20,8 @@ designs are original.
   - Tune 0 is a hand-written fanfare in C major. Every later tune number is generated
     from its seed, mostly in major keys with fanfare rhythms and melodies that climb:
     a key, a chord progression, a bassline, drums, arpeggios and a two-part melody.
-  - Each tune opens with one pass through its own chord progression on plain
-    organ, the voices entering one at a time, then goes into the full theme.
+  - Each tune opens the old cartridge way: its home chord built one slow,
+    held note at a time (do... mi... so...), then straight into the full theme.
   - The title moves on to the next tune each time you come back to it, and T skips
     to the next tune.
   - There are also jingles for level start, level clear and game over.

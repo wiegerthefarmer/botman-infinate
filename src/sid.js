@@ -158,9 +158,9 @@
       lead2: { ad: 0x08, sr: 0xa8, table: [{ w: SAW, n: 12 }, { w: SAW }], vib: [8, 0.18, 5] },
       jingle: { ad: 0x05, sr: 0x99, table: [{ w: PULSE, n: 12 }, { w: PULSE }], arp: [0, 12], pw: 0x600, pwSweep: 0x40 },
       tri: { ad: 0x08, sr: 0xa8, table: [{ w: TRI }] },
-      // Plain square-wave organ for the opening: no filter, no sweep, no vibrato.
-      organ: { ad: 0x09, sr: 0x7a, pw: 0x800, table: [{ w: PULSE }] },
-      organHit: { ad: 0x04, sr: 0x65, pw: 0x800, table: [{ w: PULSE }] },
+      // Plain, nearly square pulse for the opening's long held notes: instant
+      // attack, steady sustain, quick release; no filter, sweep or vibrato.
+      hold: { ad: 0x00, sr: 0x91, pw: 0x888, table: [{ w: PULSE }] },
 
       // sound effects
       jump: { ad: 0x09, sr: 0x00, table: [{ w: PULSE }], pw: 0x300, slide: 0.9, gate: 6 },
@@ -232,8 +232,8 @@
 
     // ---------------------------------------------------------------- title themes
     // A theme is a spec: eight chords, a bass style, an arpeggio rhythm and two
-    // eight-bar melodies. From it come the main arrangement and its opening (one
-    // pass of the same chords on plain organ, voices entering one at a time).
+    // eight-bar melodies. From it come the main arrangement and its opening (the
+    // theme's home chord built one slow note at a time: do... mi... so...).
     // Tune 0 is written by hand; every other tune number is generated from its seed.
     const PCS = ['c', 'c#', 'd', 'd#', 'e', 'f', 'f#', 'g', 'g#', 'a', 'a#', 'b'];
     const nn = (n) => PCS[((n % 12) + 12) % 12] + Math.floor(n / 12);
@@ -389,28 +389,21 @@
       };
     }
 
-    // The opening: one pass through the theme's chords as held organ chords. On
-    // the first chord the voices enter one at a time; then it's straight into the theme.
+    // The opening, in the old cartridge style: a beat of quiet, then the theme's
+    // home chord built one long note at a time, about a second apart (root, third,
+    // fifth: do... mi... so...), each held under the next. The full chord rings
+    // for a moment, then the upbeat theme starts.
+    const INTRO = { rest: 4, gap: 9, ring: 13 }; // rows of 0.12 s
     function buildIntro(spec) {
-      const held = (n, wait, len, last) => [
-        '- '.repeat(wait).trim(), n + ':organ', '. '.repeat(Math.max(0, len - 1 - (last ? 1 : 0))).trim(), last ? '-' : '',
-      ].filter(Boolean).join(' ');
-      const voices = [[], [], []];
-      spec.chords.forEach(([root, q], i) => {
-        const third = root + (q === 'm' ? 3 : 4);
-        const bass = 24 + root;
-        const mid = 48 + (third % 12);
-        let top = 48 + ((root + 7) % 12); if (top < mid) top += 12;
-        const len = i === 0 ? 16 : 8, last = i === spec.chords.length - 1;
-        voices[0].push(held(nn(bass), 0, len, last));
-        voices[1].push(held(nn(mid), i === 0 ? 4 : 0, i === 0 ? 12 : len, last));
-        voices[2].push(held(nn(top), i === 0 ? 8 : 0, i === 0 ? 8 : len, last));
+      const [root, q] = spec.chords[0];
+      const base = (root >= 8 ? 36 : 48) + root;
+      const notes = [base, base + (q === 'm' ? 3 : 4), base + 7];
+      const end = INTRO.rest + 2 * INTRO.gap + INTRO.ring; // the row where all three let go
+      const tracks = notes.map((n, k) => {
+        const start = INTRO.rest + k * INTRO.gap;
+        return parse(['- '.repeat(start).trim(), nn(n) + ':hold', '. '.repeat(end - start - 1).trim(), '-'].join(' '));
       });
-      return {
-        speed: 6, next: 'main',
-        tracks: voices.map((v) => parse(v.join(' '))),
-        filter: { mask: 0, cutoff: 0x400, res: 0, mode: LP },
-      };
+      return { speed: 6, next: 'main', tracks, filter: { mask: 0, cutoff: 0x400, res: 0, mode: LP } };
     }
 
     function makeTheme(index) {
