@@ -4,6 +4,6 @@
 // secret: it only names the project, and the security rules decide what anyone
 // may read or write.
 window.BOTMAN_ONLINE = {
-  projectId: '',
-  apiKey: '',
+  projectId: 'botman-infinite',
+  apiKey: 'AIzaSyB53lvV1fJOdeBJ_ZV_S2B2i9y_mULeqTk',
 };
