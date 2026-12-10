@@ -6,11 +6,13 @@
 //   jump   fixed arc, 2px up for 6 steps, hang 3, 2px down for 6; no steering in the air
 //   fall   straight down, 2px every half step, no sideways drift
 //   jump   catches any ladder it passes
-//   ladder jump off at any height: direction + fire leaps, up + fire hops straight up
+//   ladder jump off at any height: direction + fire leaps, up + fire hops straight up;
+//          within 12px under a floor, left/right steps off and climbs up through it
+//   ledge  a sideways jump that brings the feet within 12px under a floor climbs onto it
 //   death  each girder it falls onto knocks it into a spinning bounce (in place or
 //          sideways); between girders it plummets in one pose, through everything,
 //          to the bottom of the screen; one last bounce, then it lies dazed with
-//          stars over its head; the next life assembles itself
+//          stars over its head; the next life assembles itself and cheers
 // Works in the browser (window.Player) and in Node (module.exports) for tests.
 (function (root) {
   'use strict';
@@ -27,13 +29,14 @@
   const SPIN_FALL = 4;
   const BOUNCE_DIRS = [1, 0, 1, -1]; // measured order of sideways kicks, times facing
   const JUMP_SINK = 6;       // steps of extra sinking after the arc, before free fall
-  const LIE_STEPS = 65;      // steps lying dazed (about 4 seconds at speed 4)
+  const LEDGE_BAND = 12;     // within this many pixels under a floor, you can climb up onto it
+  const LIE_FRAMES = 120;    // two seconds lying dazed
   // A new life assembles itself: parts fly in one after another, feet first, and
   // clank into place; then the eyes power up and it strikes the arrival pose.
   const ASSEMBLY = { pieces: 8, stagger: 6, flight: 24 };
   const ASSEMBLED = (ASSEMBLY.pieces - 1) * ASSEMBLY.stagger + ASSEMBLY.flight; // last part lands
   const POWER_UP = ASSEMBLED + 16;   // eyes flash until here
-  const ARRIVE_FRAMES = POWER_UP + 26; // then the spread-arms pose, then control returns
+  const ARRIVE_FRAMES = POWER_UP + 26; // then arms raised in a cheer, then control returns
   const LETHAL_FALL = 44;    // free fall in pixels: one floor (40px) is survivable, two are not
   const PW = 8, PH = 12;     // hitbox
 
@@ -55,12 +58,14 @@
   }
 
   // A ladder the player can get onto from here going up (dir -1) or down (dir 1).
+  // A chain ends in mid-air, so it can be reached from up to 16px below its end.
   function ladderFor(env, x, y, dir) {
     for (const l of env.ladders) {
       const cx = l.x * env.TILE + env.TILE / 2;
       if (Math.abs(x - cx) > STEP_X) continue;
       const top = l.top * env.TILE, bot = l.bottom * env.TILE;
-      if (dir < 0 && y > top && y <= bot) return l;
+      const reach = l.rope ? 16 : 0;
+      if (dir < 0 && y > top && y <= bot + reach) return l;
       if (dir > 0 && y >= top && y < bot) return l;
     }
     return null;
@@ -157,7 +162,7 @@
         }
         // Falling: spinning for a few half steps after a bounce, then a plummet.
         p.y = Math.min(bottom, p.y + FALL_Y);
-        if (p.phase === 'spin') { p.rot = (p.rot + 1) % 4; if (++p.phaseStep >= SPIN_FALL) p.phase = 'plunge'; }
+        if (p.phase === 'spin') { p.rot = (p.rot + 1) % 4; if (++p.phaseStep >= SPIN_FALL) { p.phase = 'plunge'; ev.push('plunge'); } }
         if (p.y >= bottom) { startBounce(p, true); ev.push('bounce'); break; }
         // Any girder it falls onto knocks it into another bounce; it then falls on through.
         const r = p.y / env.TILE;
@@ -177,9 +182,8 @@
         break;
       }
       case 'dead':
-        if (!step) break;
-        p.lieFrame ^= 1;
-        if (++p.lieStep === LIE_STEPS) ev.push('done');
+        if (step) p.lieFrame ^= 1; // the stars twinkle once a step
+        if (++p.lieStep === LIE_FRAMES) ev.push('done');
         break;
 
       case 'fall': {
@@ -208,6 +212,11 @@
         const y0 = p.y;
         p.y += dy;
         p.jumpStep++;
+        // Feet just under a floor: climb up onto it.
+        if (p.jumpDir) {
+          const ledge = ledgeAbove(env, p.x, p.y);
+          if (ledge >= 0) { startLedge(p, ledge, 0); p.fireLatch = false; ev.push('catch'); break; }
+        }
         // Passing a ladder mid-jump catches it.
         if (p.jumpDir && dx) {
           const l = ladderAt(env, p.x, p.y);
@@ -222,15 +231,32 @@
         break;
       }
 
+      case 'ledge':
+        if (step) ledgeStep(p, p.ledgeDx ? (dirX || p.ledgeDx) : 0, env, ev);
+        break;
+
       case 'climb': {
         if (!step) break;
         const l = p.ladder;
         const top = l.top * env.TILE, bot = l.bottom * env.TILE;
-        const atFloor = p.y === top || p.y === bot;
+        const atFloor = !l.lift && (p.y === top || p.y === bot); // a lift's ends are in mid-air
         const fire = inp.fire || p.fireLatch;
         p.fireLatch = false;
         if (fire && (dirX || dirY < 0)) { startJump(p, dirX); ev.push('jump'); break; }
-        if (atFloor && dirX && !dirY) { p.state = 'stand'; p.ladder = null; walkStep(p, dirX, env, ev); break; }
+        // Left/right at a floor (or up to 12px under one) steps off the ladder;
+        // from under it, the robot climbs up through the floor as it goes.
+        if (dirX && !dirY) {
+          const exitTop = floorBeside(env, p.x + STEP_X * dirX * 2, p.y);
+          if (exitTop === p.y || (atFloor && exitTop < 0)) { p.state = 'stand'; p.ladder = null; walkStep(p, dirX, env, ev); break; }
+          if (exitTop >= 0) {
+            p.ladder = null; p.face = dirX;
+            startLedge(p, exitTop, dirX);
+            ledgeStep(p, dirX, env, ev);
+            break;
+          }
+        }
+        // At the bottom of a chain, down lets go.
+        if (l.rope && dirY > 0 && p.y >= bot) { startFall(p); break; }
         if (dirY) {
           const ny = Math.max(top, Math.min(bot, p.y + dirY * CLIMB_Y));
           if (ny !== p.y) { p.y = ny; p.climbPhase = (p.climbPhase + 1) % 4; ev.push('climb'); }
@@ -247,15 +273,50 @@
           const l = ladderFor(env, p.x, p.y, dirY);
           if (l) {
             p.state = 'climb'; p.ladder = l; p.x = l.x * env.TILE + env.TILE / 2;
-            p.y += dirY * CLIMB_Y; p.climbPhase = (p.climbPhase + 1) % 4; ev.push('climb');
+            p.y = Math.min(p.y, l.bottom * env.TILE) + dirY * CLIMB_Y; // reaching up to a chain snaps onto its end
+            p.climbPhase = (p.climbPhase + 1) % 4; ev.push('climb');
             break;
           }
         }
         if (dirX) walkStep(p, dirX, env, ev);
-        else p.state = 'stand';
+        else {
+          p.state = 'stand';
+          if (!supported(env, p.x, p.y)) startFall(p); // the girder went out from under it
+        }
       }
     }
     return ev;
+  }
+
+  // A floor at x whose top is level with the feet or up to LEDGE_BAND above them, or -1.
+  function floorBeside(env, x, y) {
+    const T = env.TILE;
+    for (let top = Math.floor(y / T) * T; top >= y - LEDGE_BAND; top -= T) {
+      if (supported(env, x, top)) return top;
+    }
+    return -1;
+  }
+
+  // The top of a floor between 1 and LEDGE_BAND pixels above the feet, or -1.
+  function ledgeAbove(env, x, y) {
+    const T = env.TILE;
+    for (let top = Math.floor((y - 1) / T) * T; top >= y - LEDGE_BAND; top -= T) {
+      if (top < y && supported(env, x, top)) return top;
+    }
+    return -1;
+  }
+
+  function startLedge(p, top, dx) {
+    p.state = 'ledge'; p.ledgeTop = top; p.ledgeDx = dx; p.jumpDir = 0;
+  }
+
+  // Climbing up onto a floor: 2px up a step (and 4px sideways when stepping off a ladder).
+  function ledgeStep(p, dx, env, ev) {
+    if (dx) { p.face = dx; p.x = clampX(env, p.x + STEP_X * dx); }
+    p.y = Math.max(p.ledgeTop, p.y - CLIMB_Y);
+    p.walkPhase ^= 1;
+    ev.push('step');
+    if (p.y === p.ledgeTop) p.state = 'stand';
   }
 
   function walkStep(p, dir, env, ev) {
@@ -271,6 +332,7 @@
   function pose(p) {
     switch (p.state) {
       case 'walk': return { name: p.walkPhase ? 'walk1' : 'walk2', flip: p.face < 0, rot: 0 };
+      case 'ledge': return { name: p.walkPhase ? 'walk1' : 'climbB', flip: p.face < 0, rot: 0 };
       case 'climb': return { name: ['climbA', 'climbB', 'climbA', 'climbC'][p.climbPhase], flip: p.climbPhase === 2, rot: 0 };
       case 'jump': return { name: 'leap', flip: p.face < 0, rot: 0 };
       case 'fall': return { name: 'climbB', flip: false, rot: 0 };
@@ -279,12 +341,12 @@
       case 'arrive':
         if (p.arriveClock < ASSEMBLED) return { name: 'assemble', flip: false, rot: 0, clock: p.arriveClock };
         if (p.arriveClock < POWER_UP) return { name: 'stand', flip: false, rot: 0, eyes: (p.arriveClock >> 2) & 1 };
-        return { name: 'arrive', flip: false, rot: 0 };
+        return { name: 'cheer', flip: false, rot: 0 };
       default: return { name: 'stand', flip: false, rot: 0 };
     }
   }
 
-  const api = { FPS, STEP_X, CLIMB_Y, FALL_Y, JUMP_DX, JUMP_DY, LETHAL_FALL, LIE_STEPS, ARRIVE_FRAMES, ASSEMBLY, ASSEMBLED, PW, PH, create, update, pose, kill, alive, supported, ladderFor };
+  const api = { FPS, STEP_X, CLIMB_Y, FALL_Y, JUMP_DX, JUMP_DY, LETHAL_FALL, LEDGE_BAND, LIE_FRAMES, ARRIVE_FRAMES, ASSEMBLY, ASSEMBLED, PW, PH, create, update, pose, kill, alive, supported, ladderFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Player = api;
 })(typeof window !== 'undefined' ? window : globalThis);

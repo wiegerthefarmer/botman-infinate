@@ -20,8 +20,10 @@ test('no gap is wider than the player can jump, and the bottom floor is whole', 
     assert.ok(lv.solid[L.FLOORS[0]].every(Boolean));
     for (const r of L.FLOORS) {
       let run = 0;
+      const lifts = lv.lifts || [];
+      const inShaft = (x) => lifts.length > 1 && x >= Math.min(...lifts.map((l) => l.x)) && x <= Math.max(...lifts.map((l) => l.x));
       for (let x = 0; x < L.W; x++) {
-        run = lv.solid[r][x] ? 0 : run + 1;
+        run = lv.solid[r][x] || inShaft(x) ? 0 : run + 1;
         assert.ok(run <= L.MAX_GAP, `gap of ${run} on row ${r}, level ${n}`);
       }
     }
@@ -32,4 +34,29 @@ test('difficulty rises with the level', () => {
   const a = L.difficulty(1), b = L.difficulty(12);
   assert.ok(b.sparkInterval < a.sparkInterval);
   assert.ok(b.crawlers > a.crawlers);
+});
+
+test('styles rotate and every feature shows up', () => {
+  const seen = { ledges: 0, chains: 0, lifts: 0, vanish: 0, bridge: 0, longLadders: 0 };
+  for (let n = 1; n <= 50; n++) {
+    const lv = L.generateLevel(n);
+    assert.strictEqual(lv.style, L.STYLES[(n - 1) % L.STYLES.length]);
+    seen.ledges += lv.ledges.length;
+    seen.chains += lv.ladders.filter((l) => l.rope).length;
+    seen.lifts += lv.lifts.length;
+    seen.vanish += lv.effects.filter((e) => e.type === 'vanish').length;
+    seen.bridge += lv.effects.filter((e) => e.type === 'bridge').length;
+    seen.longLadders += lv.ladders.filter((l) => !l.rope && l.bottom - l.top > 5).length;
+  }
+  for (const [k, v] of Object.entries(seen)) assert.ok(v > 0, k);
+});
+
+test('booby traps never cut off a bolt, even if they all go off', () => {
+  for (let n = 1; n <= 200; n++) {
+    const lv = L.generateLevel(n);
+    const worst = lv.solid.map((row) => row.slice());
+    for (const e of lv.effects) if (e.type === 'vanish') L.applyEffect(worst, e);
+    const seen = L.reachable(lv, worst);
+    for (const b of lv.bolts) assert.ok(seen.has(b.floor + ',' + b.x), 'level ' + n);
+  }
 });

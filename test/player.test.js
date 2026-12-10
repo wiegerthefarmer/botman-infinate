@@ -138,13 +138,13 @@ test('jumping off a ladder part-way up', () => {
   const ladder = { x: 12, top: 10, bottom: 15 };
   const env = world({ ladders: [ladder] });
   const p = P.create(100, 120, 1);
-  run(p, env, { up: true }, 4 * 8);               // 16px up the ladder
+  run(p, env, { up: true }, 4 * 4);               // 8px up the ladder
   assert.strictEqual(p.state, 'climb');
-  assert.strictEqual(p.y, 104);
+  assert.strictEqual(p.y, 112);
   const ev = run(p, env, (i) => (i < 4 ? { right: true, fire: true } : NONE), 4 * 40);
   assert.ok(ev.includes('jump'));
   assert.ok(ev.includes('land'));
-  assert.strictEqual(p.y, 120);                    // sank after the arc and landed on the floor below
+  assert.strictEqual(p.y, 120);                    // peaked 20px under the floor above, sank and landed below
   assert.ok(p.x > 100);
   // fire alone does nothing on a ladder; up + fire hops straight up
   const q = P.create(100, 120, 1);
@@ -156,17 +156,34 @@ test('jumping off a ladder part-way up', () => {
   assert.strictEqual(q.x, 100);
 });
 
-test('a jump that passes a ladder catches it, without pressing up or down', () => {
-  const ladder = { x: 12, top: 10, bottom: 15 }; // centre x = 100, spans y 80..120
+test('a sideways jump that gets the feet within 12px under a floor climbs up onto it', () => {
+  const ladder = { x: 12, top: 10, bottom: 15 };
   const env = world({ ladders: [ladder] });
-  const p = P.create(124, 120, -1);
-  const ev = run(p, env, (i) => (i < 4 ? { left: true, fire: true } : { left: true }), 80);
+  const p = P.create(100, 120, 1);
+  run(p, env, { up: true }, 4 * 8);               // 16px up: the jump peaks 12px under the floor at y=80
+  const ev = run(p, env, (i) => (i < 4 ? { right: true, fire: true } : NONE), 4 * 40);
   assert.ok(ev.includes('catch'));
-  assert.strictEqual(p.state, 'climb');
-  assert.strictEqual(p.x, 100);
-  assert.ok(p.y < 120);
-  run(p, env, { up: true }, 4);
-  assert.strictEqual(P.pose(p).name.startsWith('climb'), true);
+  assert.strictEqual(p.y, 80);
+  assert.strictEqual(p.state, 'stand');
+});
+
+test('on a ladder just under a floor, left or right steps off and climbs up through it', () => {
+  const ladder = { x: 12, top: 10, bottom: 15 };
+  const env = world({ ladders: [ladder] });
+  for (const below of [2, 6, 12]) {
+    const p = P.create(100, 120, 1);
+    run(p, env, { up: true }, 4 * ((40 - below) / 2)); // stop `below` px under the floor at y=80
+    assert.strictEqual(p.y, 80 + below);
+    run(p, env, { right: true }, 4 * (below / 2 + 2));
+    assert.strictEqual(p.y, 80, 'from ' + below + 'px below');
+    assert.ok(p.x > 100);
+  }
+  // further down, left/right does nothing on a ladder
+  const q = P.create(100, 120, 1);
+  run(q, env, { up: true }, 4 * 10);              // 20px under the floor
+  run(q, env, { right: true }, 16);
+  assert.strictEqual(q.state, 'climb');
+  assert.strictEqual(q.x, 100);
 });
 
 test('a tap shorter than one step still moves one step', () => {
@@ -177,12 +194,12 @@ test('a tap shorter than one step still moves one step', () => {
   assert.strictEqual(p.x, 104);
 });
 
-test('a new life waits in the arrival pose before it can move', () => {
+test('a new life assembles and cheers before it can move', () => {
   const env = world();
   const p = P.create(100, 80, 1, true);
   run(p, env, { right: true }, P.ARRIVE_FRAMES - 1);
   assert.strictEqual(p.x, 100);
-  assert.strictEqual(P.pose(p).name, 'arrive');
+  assert.strictEqual(P.pose(p).name, 'cheer');
   run(p, env, { right: true }, 12);
   assert.ok(p.x > 100);
 });

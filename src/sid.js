@@ -164,6 +164,19 @@
       spark: { ad: 0x04, sr: 0x00, table: [{ w: NOISE }], slide: -1.2, gate: 1 },
       clank: { ad: 0x03, sr: 0x00, gate: 2, pw: 0x300, table: [{ w: NOISE, f: 0x5000 }, { w: PULSE }, { w: PULSE, n: -5 }] },
       power: { ad: 0x05, sr: 0x99, gate: 22, pw: 0x400, pwSweep: 0x60, table: [{ w: PULSE }], arp: [0, 4, 7, 12], slide: 0.25 },
+      // Death tumble, as measured: a converging two-octave "boing" per bounce, a
+      // crash and a two-tone clang on each girder, a whistle that falls with height.
+      boing: {
+        ad: 0x00, sr: 0x60, gate: 20,
+        table: [17152, 17152, 2144, 2144, 14432, 14432, 2544, 2544, 12128, 12128, 3032, 3032, 10176, 10176, 3608, 3608, 8576, 8576, 4288, 4288].map((f) => ({ w: SAW, f })),
+      },
+      crash: { ad: 0x1a, sr: 0x00, gate: 24, table: [{ w: NOISE, f: 8096 }] },
+      clang: {
+        ad: 0x00, sr: 0x60, gate: 24, pw: 0x800,
+        table: [17152, 17152, 17152, 12832, 12832, 12832].map((f) => ({ w: PULSE, f })), loop: true,
+      },
+      whistle: { ad: 0x00, sr: 0x40, pw: 0x800, table: [{ w: PULSE }] },
+      thud: { ad: 0x00, sr: 0x50, gate: 30, pw: 0x800, table: [...Array(14).fill({ w: PULSE, f: 2144 }), { w: PULSE, f: 1604 }] },
       twinkle: { ad: 0x00, sr: 0x99, gate: 30, table: [{ w: TRI }], arp: [0, 7, 12, 19, 24, 19, 12, 7] },
       die: {
         ad: 0x00, sr: 0xfa, gate: 48,
@@ -180,7 +193,11 @@
       warn: { inst: 'warn', note: note('a3'), len: 12, voice: 1 },
       spark: { inst: 'spark', note: note('c7'), len: 22, voice: 0 },
       die: { inst: 'die', note: note('c5'), len: 80, voice: 2 },
-      dazed: { inst: 'twinkle', note: note('c6'), len: 60, voice: 1 },
+      dazed: { inst: 'thud', note: 0, len: 40, voice: 1 },
+      boing: { inst: 'boing', note: 0, len: 26, voice: 0 },
+      crash: { inst: 'crash', note: 0, len: 40, voice: 1 },
+      clang: { inst: 'clang', note: 0, len: 30, voice: 2 },
+      whistle: { inst: 'whistle', note: 0, len: 600, voice: 2 },
       clank: { inst: 'clank', note: note('g3'), len: 6, voice: 0 },
       power: { inst: 'power', note: note('c4'), len: 40, voice: 2 },
     };
@@ -279,7 +296,8 @@
       command(m) {
         if (m.cmd === 'song') this.playSong(m.name);
         else if (m.cmd === 'stop') this.stopSong();
-        else if (m.cmd === 'sfx') this.playSfx(m.name, m.note);
+        else if (m.cmd === 'sfx') this.playSfx(m.name, m.note, m.opts);
+        else if (m.cmd === 'silence') this.sfx = [null, null, null];
         else if (m.cmd === 'mute') this.muted = !!m.value;
       }
 
@@ -297,11 +315,15 @@
         for (const ch of this.music) ch.gate = false;
       }
 
-      playSfx(name, n) {
+      // opts: { freq: absolute start frequency register, fslide: change per frame }
+      playSfx(name, n, opts) {
         const d = SFX[name];
         if (!d) return;
         const inst = INST[d.inst];
-        this.sfx[d.voice] = { inst, n: n === undefined ? d.note : n, frame: 0, len: d.len, gate: true, retrig: true, pw: inst.pw || 0x800, pwDir: 1 };
+        this.sfx[d.voice] = {
+          inst, n: n === undefined ? d.note : n, frame: 0, len: d.len, gate: true, retrig: true, pw: inst.pw || 0x800, pwDir: 1,
+          freq: opts && opts.freq, fslide: opts && opts.fslide,
+        };
       }
 
       triggerNote(ch, tok) {
@@ -317,12 +339,14 @@
         const v = chip.v[i];
         const I = ch.inst;
         if (!I) { chip.setControl(i, v.ctrl & ~GATE); return; }
-        const step = I.table[Math.min(ch.frame, I.table.length - 1)];
+        const step = I.table[I.loop ? ch.frame % I.table.length : Math.min(ch.frame, I.table.length - 1)];
         let n = ch.n + (step.n || 0);
         if (I.arp) n += I.arp[ch.frame % I.arp.length];
         if (I.slide) n += I.slide * ch.frame;
         if (I.vib && ch.frame > I.vib[0]) n += Math.sin(((ch.frame - I.vib[0]) * 2 * Math.PI) / I.vib[2]) * I.vib[1];
-        v.freq = step.f !== undefined ? step.f : freqReg(n);
+        v.freq = step.f !== undefined ? step.f
+          : ch.freq !== undefined ? Math.max(0, Math.min(0xffff, Math.round(ch.freq + (ch.fslide || 0) * ch.frame)))
+          : freqReg(n);
         if (I.pwSweep) {
           ch.pw += I.pwSweep * ch.pwDir;
           if (ch.pw > 0xf00 || ch.pw < 0x100) { ch.pwDir = -ch.pwDir; ch.pw = Math.max(0x100, Math.min(0xf00, ch.pw)); }
@@ -453,11 +477,12 @@
 
     send(m) {
       if (this.port) this.port.postMessage(m);
-      else if (m.cmd !== 'sfx') { this.pending = this.pending.filter((p) => p.cmd === 'mute'); this.pending.push(m); }
+      else if (m.cmd !== 'sfx' && m.cmd !== 'silence') { this.pending = this.pending.filter((p) => p.cmd === 'mute'); this.pending.push(m); }
     }
     song(name) { this.send({ cmd: 'song', name }); }
     stop() { this.send({ cmd: 'stop' }); }
-    sfx(name, note) { this.send({ cmd: 'sfx', name, note }); }
+    sfx(name, note, opts) { this.send({ cmd: 'sfx', name, note, opts }); }
+    silence() { this.send({ cmd: 'silence' }); }
     toggleMute() { this.muted = !this.muted; this.send({ cmd: 'mute', value: this.muted }); }
   }
 

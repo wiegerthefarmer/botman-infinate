@@ -26,8 +26,20 @@
     return (h ^ (h >>> 16)) >>> 0;
   }
 
+  // Level styles rotate, and later levels mix in more of every feature.
+  const STYLES = ['classic', 'ledges', 'chains', 'lifts', 'traps'];
+
   function difficulty(level) {
+    const style = STYLES[(level - 1) % STYLES.length];
+    const extra = Math.floor((level - 1) / STYLES.length); // each lap adds more
     return {
+      style,
+      ledges: (style === 'ledges' ? 5 : level >= 2 ? 1 : 0) + Math.min(extra, 3),
+      chains: (style === 'chains' ? 3 : level >= 3 ? 1 : 0) + Math.min(extra, 2),
+      longLadders: style === 'chains' || extra > 0 ? 1 : 0,
+      traps: (style === 'traps' ? 3 : level >= 5 ? 1 : 0) + Math.min(extra, 2),
+      bridges: style === 'traps' ? 1 : 0,
+      lifts: style === 'lifts' || (extra > 0 && level % 3 === 0),
       maxGapsPerFloor: Math.min(1 + Math.ceil(level / 2), 5),
       laddersPerFloor: level <= 3 ? 2 : 1,
       bolts: 8 + Math.min(level, 12),
@@ -63,6 +75,22 @@
       }
     }
 
+    // Lifts: a shaft through the upper floors with a moving ladder down each side.
+    const lifts = [];
+    let shaft = null;
+    if (d.lifts) {
+      const w = 6, c0 = ri(12, W - 12 - w);
+      shaft = { from: c0 - 1, to: c0 + w };
+      for (let i = 1; i < FLOORS.length; i++) {
+        for (let x = c0 - 1; x <= c0 + w; x++) solid[FLOORS[i]][x] = x < c0 || x >= c0 + w; // walls of the shaft stay solid
+      }
+      const minY = (FLOORS[FLOORS.length - 1] - 1) * TILE, maxY = FLOORS[0] * TILE;
+      for (const [x, h] of [[c0, 4], [c0 + w - 1, 6]]) {
+        const span = maxY - minY - h * TILE;
+        lifts.push({ x, h: h * TILE, y: minY + 2 * Math.floor(rnd() * span / 2), dir: rnd() < 0.5 ? -1 : 1, minY, maxY });
+      }
+    }
+
     // Ladders join each floor to the one above. Never stack two ladders in one
     // column, and keep ladders in the same span apart.
     const ladders = [];
@@ -84,20 +112,120 @@
       }
     }
 
+    // Long ladders run through a floor; you can step off at the middle floor.
+    for (let n = 0; n < d.longLadders; n++) {
+      for (let tries = 0; tries < 200; tries++) {
+        const i = ri(0, FLOORS.length - 3);
+        const bottom = FLOORS[i], mid = FLOORS[i + 1], top = FLOORS[i + 2];
+        const c = ri(2, W - 3);
+        if (![bottom, mid, top].every((r) => solid[r][c] && solid[r][c - 1] && solid[r][c + 1])) continue;
+        if ([...usedCols].some((u) => Math.abs(u - c) < 3)) continue;
+        ladders.push({ x: c, top, bottom });
+        usedCols.add(c);
+        break;
+      }
+    }
+
+    const nearLadder = (c, r) => ladders.some((l) => Math.abs(l.x - c) <= 1 && r >= l.top - 3 && r <= l.bottom);
+
+    // Ledges: short girders 2-3 rows above a floor, reached by jumping up into them.
+    const ledges = [];
+    for (let n = 0; n < d.ledges; n++) {
+      for (let tries = 0; tries < 200; tries++) {
+        const i = ri(0, FLOORS.length - 2);           // not above the top floor (the score lives there)
+        const r = FLOORS[i] - ri(2, 3);
+        const w = ri(3, 6);
+        const x0 = ri(1, W - 1 - w);
+        let ok = true;
+        for (let x = x0 - 1; x <= x0 + w; x++) {
+          for (let rr = r - 2; rr <= r + 1; rr++) if (solid[rr] && solid[rr][x] && rr !== FLOORS[i]) ok = false;
+          if (nearLadder(x, r)) ok = false;
+          if (shaft && x >= shaft.from - 1 && x <= shaft.to + 1) ok = false;
+        }
+        if (!ok) continue;
+        for (let x = x0; x < x0 + w; x++) solid[r][x] = true;
+        ledges.push({ row: r, from: x0, to: x0 + w - 1 });
+        break;
+      }
+    }
+
+    // Chains hang under a girder and stop short of the floor below.
+    for (let n = 0; n < d.chains; n++) {
+      for (let tries = 0; tries < 200; tries++) {
+        const i = ri(1, FLOORS.length - 1);
+        const top = FLOORS[i];
+        const c = ri(2, W - 3);
+        if (!solid[top][c] || !solid[top][c - 1] || !solid[top][c + 1]) continue;
+        if ([...usedCols].some((u) => Math.abs(u - c) < 3)) continue;
+        let clear = true;
+        for (let rr = top + 1; rr < top + 5; rr++) if (solid[rr][c] || solid[rr][c - 1] || solid[rr][c + 1]) clear = false;
+        if (!clear) continue;
+        ladders.push({ x: c, top, bottom: top + ri(3, 4), rope: true });
+        usedCols.add(c);
+        break;
+      }
+    }
+
     const start = { x: rnd() < 0.5 ? 2 : W - 3, row: FLOORS[0] };
 
-    // Bolts sit one tile above a solid girder tile.
+    // Bolts sit one tile above a solid girder tile: on floors or ledges.
+    const standRows = [...new Set([...FLOORS, ...ledges.map((l) => l.row)])];
     const bolts = [];
     const taken = new Set();
-    for (let tries = 0; tries < 2000 && bolts.length < d.bolts; tries++) {
-      const r = FLOORS[ri(0, FLOORS.length - 1)];
+    for (let tries = 0; tries < 3000 && bolts.length < d.bolts; tries++) {
+      const r = standRows[ri(0, standRows.length - 1)];
       const c = ri(1, W - 2);
       const key = r * W + c;
-      if (!solid[r][c] || taken.has(key)) continue;
+      if (!solid[r][c] || taken.has(key) || (solid[r - 1] && solid[r - 1][c])) continue;
       if (ladders.some((l) => l.x === c && r >= l.top && r <= l.bottom)) continue;
       if (r === start.row && Math.abs(c - start.x) < 4) continue;
       taken.add(key);
       bolts.push({ x: c, row: r - 1, floor: r });
+    }
+
+    // Booby traps: collecting the bolt drops a nearby stretch of girder (as in the
+    // old games); bridges: collecting it fills a gap somewhere.
+    const effects = [];
+    const runAt = (r, c) => {
+      if (!solid[r][c]) return null;
+      let a = c, b = c;
+      while (a > 0 && solid[r][a - 1]) a--;
+      while (b < W - 1 && solid[r][b + 1]) b++;
+      return [a, b];
+    };
+    const shuffled = bolts.map((_, i) => i).sort(() => rnd() - 0.5);
+    for (const bi of shuffled) {
+      if (effects.filter((e) => e.type === 'vanish').length >= d.traps) break;
+      const b = bolts[bi];
+      if (b.floor === FLOORS[0]) continue; // the bottom floor never vanishes
+      const dir = rnd() < 0.5 ? -1 : 1;
+      const len = ri(2, 4);
+      const from = dir > 0 ? b.x + 2 : b.x - 1 - len;
+      const to = from + len - 1;
+      if (from < 1 || to > W - 2) continue;
+      const run = runAt(b.floor, from);
+      if (!run || to > run[1] || from < run[0]) continue;
+      let ok = true;
+      for (let x = from - 1; x <= to + 1; x++) {
+        if (bolts.some((o) => o.floor === b.floor && o.x === x)) ok = false;
+        if (ladders.some((l) => Math.abs(l.x - x) <= 1 && b.floor >= l.top && b.floor <= l.bottom)) ok = false;
+      }
+      if (ok) effects.push({ bolt: bi, type: 'vanish', row: b.floor, from, to });
+    }
+    for (let n = 0; n < d.bridges; n++) {
+      // find a gap in an upper floor and tie it to a bolt without an effect
+      for (let tries = 0; tries < 100; tries++) {
+        const r = FLOORS[ri(1, FLOORS.length - 1)];
+        const c = ri(2, W - 3);
+        if (solid[r][c]) continue;
+        let a = c, b = c;
+        while (a > 0 && !solid[r][a - 1]) a--;
+        while (b < W - 1 && !solid[r][b + 1]) b++;
+        const free = bolts.map((_, i) => i).filter((i) => !effects.some((e) => e.bolt === i));
+        if (!free.length) break;
+        effects.push({ bolt: free[ri(0, free.length - 1)], type: 'bridge', row: r, from: a, to: b });
+        break;
+      }
     }
 
     // Crawlers patrol solid runs on the upper floors.
@@ -124,25 +252,41 @@
     }
 
     return {
-      level, seed, W, H, TILE, FLOORS,
-      solid, ladders, bolts, crawlers, start,
+      level, seed, W, H, TILE, FLOORS, style: d.style,
+      solid, ladders, ledges, effects, lifts, bolts, crawlers, start,
       sparkInterval: d.sparkInterval,
       sparkSpeed: d.sparkSpeed,
       maxSparks: d.maxSparks,
     };
   }
 
-  // Breadth-first search over (row, column) standing spots: walk, hop gaps of
-  // up to MAX_GAP tiles, climb ladders, and drop one floor through a gap.
-  // Returns the set of reachable spots as "row,col" strings.
-  function reachable(lv) {
-    const { solid, ladders, start } = lv;
+  // Apply a bolt's effect to a solid map: 'vanish' removes girder, 'bridge' adds it.
+  function applyEffect(solid, e) {
+    for (let x = e.from; x <= e.to; x++) solid[e.row][x] = e.type === 'bridge';
+  }
+
+  // First girder row at or below `r` in column c, or -1.
+  function landingRow(solid, r, c) {
+    for (let rr = r; rr < H; rr++) if (solid[rr][c]) return rr;
+    return -1;
+  }
+
+  // Breadth-first search over (row, column) standing spots: walk, hop gaps of up
+  // to MAX_GAP tiles, drop off edges (at most one floor), jump up onto girders up
+  // to 3 rows higher, climb ladders and chains. Returns reachable "row,col" spots.
+  function reachable(lv, solid = lv.solid) {
+    const { ladders, start } = lv;
     const seen = new Set();
     const q = [[start.row, start.x]];
     const visit = (r, c) => {
       const k = r + ',' + c;
-      if (c < 0 || c >= W || !solid[r][c] || seen.has(k)) return;
+      if (r < 0 || r >= H || c < 0 || c >= W || !solid[r][c] || seen.has(k)) return;
       seen.add(k); q.push([r, c]);
+    };
+    const drop = (r, c) => { // fall from row r in column c; survivable up to 5 rows
+      if (c < 0 || c >= W) return;
+      const land = landingRow(solid, r + 1, c);
+      if (land >= 0 && land - r <= 5) visit(land, c);
     };
     seen.add(start.row + ',' + start.x);
     while (q.length) {
@@ -154,29 +298,37 @@
         for (let x = c + step; x !== c + dx; x += step) if (x < 0 || x >= W || solid[r][x]) gap = false;
         if (Math.abs(dx) === 1 || gap) visit(r, c + dx);
       }
-      for (const l of ladders) {
-        if (l.x !== c) continue;
-        if (l.bottom === r) visit(l.top, c);
-        if (l.top === r) visit(l.bottom, c);
+      for (const dx of [-1, 1]) if (c + dx >= 0 && c + dx < W && !solid[r][c + dx]) drop(r, c + dx);
+      // a sideways jump reaches girders up to 3 rows (24px) higher
+      for (let up = 1; up <= 3; up++) for (let dx = -5; dx <= 5; dx++) if (dx) visit(r - up, c + dx);
+      for (const lf of lv.lifts || []) {
+        if (Math.abs(lf.x - c) > 1) continue;
+        // a lift passes every height between its limits: it joins every floor beside it
+        const lo = Math.floor(lf.minY / TILE), hi = Math.floor(lf.maxY / TILE);
+        if (r < lo || r > hi) continue;
+        for (let rr = lo; rr <= hi; rr++) for (const dx of [-1, 0, 1]) visit(rr, lf.x + dx);
       }
-      // Walk off an edge into a gap and land on the floor below.
-      const fi = FLOORS.indexOf(r);
-      if (fi > 0) {
-        for (const dx of [-1, 1]) {
-          const x = c + dx;
-          if (x >= 0 && x < W && !solid[r][x]) visit(FLOORS[fi - 1], x);
-        }
+      for (const l of ladders) {
+        if (Math.abs(l.x - c) > 1) continue;
+        const onIt = r >= l.top && r <= l.bottom;
+        const reach = l.rope && r > l.bottom && r - l.bottom <= 2; // reach up to a chain's end
+        if (!onIt && !reach) continue;
+        for (let rr = l.top; rr <= l.bottom; rr++) for (const dx of [-1, 0, 1]) visit(rr, l.x + dx);
+        if (l.rope) drop(l.bottom, l.x);
       }
     }
     return seen;
   }
 
   function validate(lv) {
-    const seen = reachable(lv);
-    if (lv.ladders.length < FLOORS.length - 1) return false;
+    if (lv.ladders.filter((l) => !l.rope).length < FLOORS.length - 1) return false;
     for (let i = 0; i < FLOORS.length - 1; i++) {
-      if (!lv.ladders.some((l) => l.bottom === FLOORS[i])) return false;
+      if (!lv.ladders.some((l) => !l.rope && l.bottom === FLOORS[i])) return false;
     }
+    // Worst case: every booby trap has gone off, and no bridge has appeared.
+    const worst = lv.solid.map((row) => row.slice());
+    for (const e of lv.effects || []) if (e.type === 'vanish') applyEffect(worst, e);
+    const seen = reachable(lv, worst);
     return lv.bolts.length > 0 && lv.bolts.every((b) => seen.has(b.floor + ',' + b.x));
   }
 
@@ -190,7 +342,7 @@
     throw new Error('Could not generate a valid level ' + level);
   }
 
-  const api = { W, H, TILE, FLOORS, MAX_GAP, seedFor, difficulty, generateLevel, validate, reachable };
+  const api = { W, H, TILE, FLOORS, MAX_GAP, STYLES, seedFor, difficulty, generateLevel, validate, reachable, applyEffect };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Level = api;
 })(typeof window !== 'undefined' ? window : globalThis);

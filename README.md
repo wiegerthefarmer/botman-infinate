@@ -30,18 +30,41 @@ measured from a 1983 C64 game of this genre:
   Fire alone jumps straight up.
 - **Ladders:** a jump that passes a ladder catches it. You can jump off a ladder
   at any height: a direction and fire leaps off, up and fire hops straight up.
+  At a floor, or up to 12 pixels under one, left or right steps off the ladder and
+  climbs up through the floor.
+- **Ledges:** a sideways jump that brings the feet within 12 pixels under a girder
+  climbs up onto it.
+- **Chains:** they hang under girders and stop short of the floor. Reach up to
+  grab one, and press down at its end to let go.
+- **Lifts:** moving ladders ride up and down a shaft. Climb on to be carried, and
+  step off at any floor.
 - **Fall:** straight down. One floor is survivable; two are fatal.
 - **Death:** each girder the robot falls onto knocks it into a spinning bounce,
   in place or sideways. Between girders it plummets, falling through everything to
   the bottom of the screen, where it bounces once more and lies dazed with stars
   over its head.
 - **New life:** the robot assembles itself. Its parts fly in from all around,
-  feet first, clank into place, and its eyes power up.
+  feet first, clank into place, its eyes power up, and it raises its arms.
+- **Death sounds:** each bounce makes a "boing", each girder hit adds a crash and a
+  clang, and a whistle falls in pitch as the robot falls.
 - **Sparks:** they drift in from an edge and, once lined up with the robot, turn
   90° and dive straight at it.
 - **Speed (1–8):** chosen per player on the title screen. It is the number of
   video frames between steps (60 a second, as on a North American C64), so 1 is
   fastest. Sparks and crawlers keep pace.
+
+## Level styles
+
+Levels rotate through five styles, and later levels mix them:
+- **classic:** evenly spaced floors.
+- **ledges:** short girders between the floors.
+- **chains:** chains, and ladders that run through a floor.
+- **lifts:** a shaft with moving ladders.
+- **traps:** some bolts are booby-trapped, so collecting one drops a nearby stretch
+  of girder, and others build a bridge across a gap.
+
+Every level is checked so that all bolts can be reached even after every trap has
+gone off.
 
 ## Title screen and players
 
@@ -67,7 +90,7 @@ npm start        # then visit http://localhost:8000
 | ← → or A D | walk (on the title screen: change speed) |
 | ↑ ↓ or W S | climb ladders |
 | Z, X or Space | jump |
-| P / Esc | pause |
+| P / Esc | pause (then Resume or Quit to title; Q quits at once) |
 | M | sound on/off |
 
 Gamepads and USB joysticks work too: stick or d-pad to move, any face button to

@@ -2,7 +2,8 @@
 (function () {
   'use strict';
 
-  const { W, H, TILE, FLOORS, generateLevel } = window.Level;
+  const Level = window.Level;
+  const { W, H, TILE, FLOORS, generateLevel } = Level;
   const { C64, SHARED, SCHEMES, text, sprite, tile, colour: K } = window.Gfx;
 
   // A PAL C64 shows a 320x200 screen inside a border: 384x272 visible pixels.
@@ -93,6 +94,13 @@
     const fireUp = (e) => { e.preventDefault(); fireBtn.classList.remove('down'); setVirtual('touch', 'Space', false); };
     fireBtn.addEventListener('pointerdown', fireDown);
     for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) fireBtn.addEventListener(ev, fireUp);
+    const pauseBtn = document.getElementById('pausebtn');
+    if (pauseBtn) {
+      pauseBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault(); e.stopPropagation(); sound.init();
+        if (game.state === 'play') { pressed.KeyP = true; anyPressed = true; }
+      });
+    }
     // Show the touch controls on touch screens (and on the first touch anywhere),
     // so mouse and keyboard players never see them.
     const showTouch = () => document.body.classList.add('touch');
@@ -188,7 +196,11 @@
     game.lv = generateLevel(n);
     game.scheme = SCHEMES[(n - 1) % SCHEMES.length];
     game.bolts = game.lv.bolts.map((b, i) => ({ ...b, got: !!(got && got[i]) }));
+    game.bolts.forEach((b, i) => { if (b.got) triggerEffects(i, false); }); // a returning player's traps stay sprung
     game.crawlers = game.lv.crawlers.map((c) => ({ ...c }));
+    // Moving ladders: rows-based top/bottom like any ladder, recomputed as they move.
+    game.lifts = (game.lv.lifts || []).map((l) => ({ ...l, lift: true, top: l.y / TILE, bottom: (l.y + l.h) / TILE }));
+    game.liftClock = 0;
     spawnPlayer(true);
     game.state = 'intro';
     game.timer = 2;
@@ -239,6 +251,25 @@
     return -1;
   }
 
+  // Paused: RESUME or QUIT TO TITLE, picked with up/down and fire (Q quits at once).
+  function updatePauseMenu() {
+    if (hit('ArrowUp', 'KeyW', 'ArrowDown', 'KeyS')) { game.pauseSel ^= 1; sound.sfx('climb', game.pauseSel ? 60 : 67); }
+    const quit = hit('KeyQ') || (game.pauseSel === 1 && hit('Space', 'Enter', 'KeyZ', 'KeyX'));
+    if (quit) { quitToTitle(); return; }
+    if (game.pauseSel === 0 && hit('Space', 'Enter', 'KeyZ', 'KeyX')) game.paused = false;
+  }
+
+  function quitToTitle() {
+    game.paused = false;
+    saveTurn();
+    const best = Math.max(...game.players.map((P) => P.score));
+    if (best > game.hi) {
+      game.hi = best;
+      try { localStorage.setItem('boltwalker.hi', String(game.hi)); } catch (e) { /* storage unavailable */ }
+    }
+    toTitle();
+  }
+
   function toTitle() {
     game.state = 'title';
     game.lv = null;
@@ -276,7 +307,7 @@
   const env = {
     TILE, W, H, bottom: FLOORS[0],
     solid: solidAt,
-    get ladders() { return game.lv.ladders; },
+    get ladders() { return game.lifts && game.lifts.length ? game.lv.ladders.concat(game.lifts) : game.lv.ladders; },
     get speed() { return game.speed; },
   };
 
@@ -291,7 +322,27 @@
   function startDying() {
     game.state = 'dying';
     game.timer = 30; // safety net; normally the death animation ends it
-    sound.sfx('die');
+    sound.sfx('boing');
+  }
+
+  // The plummet's whistle: its pitch starts from the robot's height and falls as it does.
+  function whistle() {
+    const perPx = 9024 / 160;                              // measured: top of screen to bottom
+    const halfStep = Math.max(1, Math.round(game.speed / 2));
+    const freq = Math.max(1200, 11520 - (player.y - 32) * perPx);
+    sound.sfx('whistle', 0, { freq, fslide: -perPx * (Player.FALL_Y / halfStep) });
+  }
+
+  // Some bolts are booby-trapped (a girder drops away) or build a bridge.
+  function triggerEffects(boltIndex, show) {
+    for (const e of game.lv.effects || []) {
+      if (e.bolt !== boltIndex) continue;
+      Level.applyEffect(game.lv.solid, e);
+      if (!show) continue;
+      const g = game.scheme.girder;
+      for (let x = e.from; x <= e.to; x++) burst(x * TILE + 4, e.row * TILE + 2, e.type === 'bridge' ? [K.WHITE, g[2]] : [g[0], g[1], g[2]], 6);
+      sound.sfx(e.type === 'bridge' ? 'power' : 'crash');
+    }
   }
 
   function burst(x, y, colours, n) {
@@ -315,7 +366,8 @@
       else if (e === 'catch') sound.sfx('land');
       else if (e === 'died' && game.state === 'play') startDying();
       else if (e === 'dazed') sound.sfx('dazed');
-      else if (e === 'bounce') sound.sfx('land');
+      else if (e === 'bounce') { sound.sfx('boing'); sound.sfx('crash'); sound.sfx('clang'); }
+      else if (e === 'plunge') whistle();
       else if (e === 'clank') sound.sfx('clank');
       else if (e === 'power') sound.sfx('power');
       else if (e === 'done') game.timer = 0;
@@ -337,6 +389,7 @@
         game.score += 100;
         sound.sfx('bolt');
         burst(b.x * TILE + 4, b.row * TILE + 4, [K.YELLOW, K.WHITE, K.ORANGE], 10);
+        triggerEffects(game.bolts.indexOf(b), true);
       }
     }
     if (game.bolts.every((b) => b.got)) {
@@ -346,6 +399,17 @@
       game.score += game.bonus;
       sound.song('clear');
       return;
+    }
+
+    // Lifts move 2px a step and turn at the ends, carrying anyone climbing them.
+    if (++game.liftClock >= game.speed) {
+      game.liftClock = 0;
+      for (const l of game.lifts) {
+        if (l.y + l.dir * 2 < l.minY || l.y + l.h + l.dir * 2 > l.maxY) l.dir = -l.dir;
+        l.y += l.dir * 2;
+        l.top = l.y / TILE; l.bottom = (l.y + l.h) / TILE;
+        if (player.state === 'climb' && player.ladder === l) player.y = Math.max(l.y, Math.min(l.y + l.h, player.y + l.dir * 2));
+      }
     }
 
     for (const c of game.crawlers) {
@@ -424,8 +488,8 @@
         if (game.timer <= 0) game.state = 'play';
         break;
       case 'play':
-        if (input.pause()) { game.paused = !game.paused; }
-        if (game.paused) break;
+        if (input.pause()) { game.paused = !game.paused; game.pauseSel = 0; sound.sfx('climb', 64); }
+        if (game.paused) { updatePauseMenu(); break; }
         updatePlayer(true);
         if (game.state === 'play') updateWorld(dt);
         break;
@@ -501,11 +565,17 @@
     const lv = game.lv;
     const g = game.scheme.girder;
     const girder = tile('girder', g);
-    for (const r of FLOORS) {
+    for (let r = 2; r < H; r++) {
       for (let c = 0; c < W; c++) if (lv.solid[r][c]) ctx.drawImage(girder, OX + c * TILE, OY + r * TILE);
     }
     const ladder = tile('ladder', [K.GREY, K.GREY, K.LGREY]);
+    const chain = tile('chain', [g[0], K.DGREY, g[2]]);
+    const liftTile = tile('ladder', [K.CYAN, K.LBLUE, K.WHITE]);
+    for (const l of game.lifts || []) {
+      for (let y = l.y - 6; y < l.y + l.h; y += TILE) ctx.drawImage(liftTile, OX + l.x * TILE, OY + y);
+    }
     for (const l of lv.ladders) {
+      if (l.rope) { for (let r = l.top + 1; r <= l.bottom; r++) ctx.drawImage(chain, OX + l.x * TILE, OY + r * TILE - 4); continue; }
       for (let r = l.top - 1; r < l.bottom; r++) ctx.drawImage(ladder, OX + l.x * TILE, OY + r * TILE);
     }
   }
@@ -744,7 +814,18 @@
         break;
       }
     }
-    if (game.paused && game.state === 'play') { box([12, 12]); centre('PAUSED', 12, K.WHITE); }
+    if (game.paused && game.state === 'play') {
+      box([10, 15]);
+      centre('PAUSED', 10, K.WHITE);
+      const items = ['RESUME', 'QUIT TO TITLE'];
+      items.forEach((label, i) => {
+        const row = 12 + i;
+        const sel = game.pauseSel === i;
+        const str = (sel ? '> ' : '  ') + label + '  ';
+        centre(str, row, sel ? K.YELLOW : K.GREY);
+      });
+      centre('UP/DOWN  FIRE TO PICK', 15, K.DGREY);
+    }
   }
 
   // ---------- loop ----------
