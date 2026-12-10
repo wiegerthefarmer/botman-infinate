@@ -5,7 +5,7 @@
 
   const W = 40;          // tiles across
   const H = 25;          // tiles down
-  const TILE = 16;       // pixels per tile
+  const TILE = 8;        // pixels per tile: one C64 character cell
   const FLOORS = [24, 19, 14, 9, 4]; // girder rows, bottom to top
   const MAX_GAP = 3;     // widest gap the player can always jump
 
@@ -32,9 +32,9 @@
       laddersPerFloor: level <= 3 ? 2 : 1,
       bolts: 8 + Math.min(level, 12),
       crawlers: Math.min(5, Math.floor((level - 1) / 2)),
-      crawlerSpeed: Math.min(30 + level * 4, 70),
+      crawlerSpeed: Math.min(18 + level * 2.5, 40), // pixels per second
       sparkInterval: Math.max(1.3, 4.5 - level * 0.3),
-      sparkSpeed: Math.min(110 + level * 10, 260),
+      sparkSpeed: Math.min(70 + level * 6, 160),
     };
   }
 
@@ -112,7 +112,7 @@
     }
     for (let i = 0; i < d.crawlers && runs.length; i++) {
       const run = runs.splice(ri(0, runs.length - 1), 1)[0];
-      const minX = run.from * TILE + 6, maxX = (run.to + 1) * TILE - 6;
+      const minX = run.from * TILE + 6, maxX = (run.to + 1) * TILE - 6; // crawler half-width
       crawlers.push({
         row: run.row, minX, maxX,
         x: minX + rnd() * (maxX - minX),

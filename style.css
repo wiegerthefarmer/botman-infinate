@@ -1,0 +1,59 @@
+html, body {
+  margin: 0;
+  height: 100%;
+  background: #000;
+  color: #bbb;
+  font-family: monospace;
+}
+
+main {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+
+/* Scale the 384x272 C64 picture up with hard pixel edges. */
+#game {
+  width: min(100vw, calc(100vh * 384 / 272), 1152px);
+  aspect-ratio: 384 / 272;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  touch-action: none;
+}
+
+/* Touch controls only show on touch screens. */
+.pad { display: none; }
+
+@media (pointer: coarse) {
+  #game { width: min(100vw, 1152px); }
+  .pad {
+    display: flex;
+    width: min(100vw, 520px);
+    justify-content: space-between;
+    align-items: center;
+    padding: 0 16px 16px;
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .dpad {
+    display: grid;
+    grid-template-columns: repeat(3, 56px);
+    grid-template-rows: repeat(3, 56px);
+  }
+  .pad button {
+    background: #333;
+    color: #bbb;
+    border: 2px solid #777;
+    font: bold 18px monospace;
+    touch-action: none;
+  }
+  .up { grid-column: 2; grid-row: 1; }
+  .left { grid-column: 1; grid-row: 2; }
+  .right { grid-column: 3; grid-row: 2; }
+  .down { grid-column: 2; grid-row: 3; }
+  .jump { width: 96px; height: 96px; border-radius: 50%; }
+}

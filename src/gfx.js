@@ -1,0 +1,217 @@
+// C64-style graphics: the 16-colour palette, an 8x8 font, multicolor sprites and
+// character tiles. All artwork here is original to Boltwalker.
+(function (root) {
+  'use strict';
+
+  // The C64's 16 colours (a common emulator palette).
+  const C64 = [
+    '#000000', '#ffffff', '#880000', '#aaffee', '#cc44cc', '#00cc55', '#0000aa', '#eeee77',
+    '#dd8855', '#664400', '#ff7777', '#333333', '#777777', '#aaff66', '#0088ff', '#bbbbbb',
+  ];
+  const BLACK = 0, WHITE = 1, RED = 2, CYAN = 3, PURPLE = 4, GREEN = 5, BLUE = 6, YELLOW = 7,
+    ORANGE = 8, BROWN = 9, LRED = 10, DGREY = 11, GREY = 12, LGREEN = 13, LBLUE = 14, LGREY = 15;
+
+  // ---------------------------------------------------------------- font
+  // 5x7 glyphs (7x7 for M and W). Strokes are thickened to two pixels where there is room,
+  // which gives the chunky look of C64 lettering.
+  const GLYPHS = {
+    A: ['.###.', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
+    B: ['####.', '#...#', '#...#', '####.', '#...#', '#...#', '####.'],
+    C: ['.###.', '#...#', '#....', '#....', '#....', '#...#', '.###.'],
+    D: ['###..', '#..#.', '#...#', '#...#', '#...#', '#..#.', '###..'],
+    E: ['#####', '#....', '#....', '####.', '#....', '#....', '#####'],
+    F: ['#####', '#....', '#....', '####.', '#....', '#....', '#....'],
+    G: ['.###.', '#...#', '#....', '#.###', '#...#', '#...#', '.####'],
+    H: ['#...#', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
+    I: ['.###.', '..#..', '..#..', '..#..', '..#..', '..#..', '.###.'],
+    J: ['..###', '...#.', '...#.', '...#.', '...#.', '#..#.', '.##..'],
+    K: ['#...#', '#..#.', '#.#..', '##...', '#.#..', '#..#.', '#...#'],
+    L: ['#....', '#....', '#....', '#....', '#....', '#....', '#####'],
+    M: ['##...##', '###.###', '#######', '##.#.##', '##...##', '##...##', '##...##'],
+    N: ['#...#', '##..#', '#.#.#', '#..##', '#...#', '#...#', '#...#'],
+    O: ['.###.', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
+    P: ['####.', '#...#', '#...#', '####.', '#....', '#....', '#....'],
+    Q: ['.###.', '#...#', '#...#', '#...#', '#.#.#', '#..#.', '.##.#'],
+    R: ['####.', '#...#', '#...#', '####.', '#.#..', '#..#.', '#...#'],
+    S: ['.###.', '#...#', '#....', '.###.', '....#', '#...#', '.###.'],
+    T: ['#####', '..#..', '..#..', '..#..', '..#..', '..#..', '..#..'],
+    U: ['#...#', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
+    V: ['#...#', '#...#', '#...#', '#...#', '#...#', '.#.#.', '..#..'],
+    W: ['##...##', '##...##', '##...##', '##.#.##', '#######', '###.###', '##...##'],
+    X: ['#...#', '#...#', '.#.#.', '..#..', '.#.#.', '#...#', '#...#'],
+    Y: ['#...#', '#...#', '.#.#.', '..#..', '..#..', '..#..', '..#..'],
+    Z: ['#####', '....#', '...#.', '..#..', '.#...', '#....', '#####'],
+    0: ['.###.', '#...#', '#..##', '#.#.#', '##..#', '#...#', '.###.'],
+    1: ['..#..', '.##..', '..#..', '..#..', '..#..', '..#..', '.###.'],
+    2: ['.###.', '#...#', '....#', '..##.', '.#...', '#....', '#####'],
+    3: ['.###.', '#...#', '....#', '..##.', '....#', '#...#', '.###.'],
+    4: ['...#.', '..##.', '.#.#.', '#..#.', '#####', '...#.', '...#.'],
+    5: ['#####', '#....', '####.', '....#', '....#', '#...#', '.###.'],
+    6: ['.###.', '#....', '#....', '####.', '#...#', '#...#', '.###.'],
+    7: ['#####', '....#', '...#.', '..#..', '.#...', '.#...', '.#...'],
+    8: ['.###.', '#...#', '#...#', '.###.', '#...#', '#...#', '.###.'],
+    9: ['.###.', '#...#', '#...#', '.####', '....#', '....#', '.###.'],
+    '.': ['.....', '.....', '.....', '.....', '.....', '..#..', '..#..'],
+    ',': ['.....', '.....', '.....', '.....', '..#..', '..#..', '.#...'],
+    '!': ['..#..', '..#..', '..#..', '..#..', '..#..', '.....', '..#..'],
+    '?': ['.###.', '#...#', '....#', '...#.', '..#..', '.....', '..#..'],
+    ':': ['.....', '..#..', '..#..', '.....', '..#..', '..#..', '.....'],
+    '-': ['.....', '.....', '.....', '.###.', '.....', '.....', '.....'],
+    '/': ['....#', '....#', '...#.', '..#..', '.#...', '#....', '#....'],
+    '(': ['...#.', '..#..', '.#...', '.#...', '.#...', '..#..', '...#.'],
+    ')': ['.#...', '..#..', '...#.', '...#.', '...#.', '..#..', '.#...'],
+    "'": ['..#..', '..#..', '.....', '.....', '.....', '.....', '.....'],
+    '&': ['.##..', '#..#.', '.##..', '.#...', '#.#.#', '#..#.', '.##.#'],
+    '=': ['.....', '.....', '#####', '.....', '#####', '.....', '.....'],
+    '>': ['.#...', '..#..', '...#.', '....#', '...#.', '..#..', '.#...'],
+    '<': ['...#.', '..#..', '.#...', '#....', '.#...', '..#..', '...#.'],
+    '*': ['.....', '#.#.#', '.###.', '#####', '.###.', '#.#.#', '.....'],
+    '#': ['.#.#.', '#####', '.#.#.', '.#.#.', '.#.#.', '#####', '.#.#.'],
+  };
+
+  // Build an 8x8 bitmap per glyph: true where the pixel is set.
+  const FONT = {};
+  for (const [ch, rows] of Object.entries(GLYPHS)) {
+    const bits = Array.from({ length: 8 }, () => new Array(8).fill(false));
+    rows.forEach((row, y) => {
+      if (row.length === 7) {
+        // Wide letters are drawn as given, already two pixels thick.
+        for (let x = 0; x < 7; x++) bits[y][x] = row[x] === '#';
+        return;
+      }
+      for (let x = 0; x < 5; x++) {
+        if (row[x] !== '#') continue;
+        bits[y][x + 1] = true;
+        const n1 = row[x + 1], n2 = row[x + 2];
+        if ((n1 === undefined || n1 === '.') && (n2 === undefined || n2 === '.')) bits[y][x + 2] = true;
+      }
+    });
+    FONT[ch] = bits;
+  }
+
+  function makeCanvas(w, h) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    return c;
+  }
+
+  const glyphCache = new Map();
+  function glyph(ch, colour) {
+    const key = ch + colour;
+    let c = glyphCache.get(key);
+    if (c) return c;
+    c = makeCanvas(8, 8);
+    const g = c.getContext('2d');
+    g.fillStyle = C64[colour];
+    const bits = FONT[ch];
+    if (bits) for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) if (bits[y][x]) g.fillRect(x, y, 1, 1);
+    glyphCache.set(key, c);
+    return c;
+  }
+
+  // Draw text on the 8x8 character grid (x, y in pixels). scale 2 = big title letters.
+  function text(ctx, str, x, y, colour, scale = 1) {
+    str = String(str).toUpperCase();
+    for (let i = 0; i < str.length; i++) {
+      if (str[i] === ' ') continue;
+      ctx.drawImage(glyph(str[i], colour), x + i * 8 * scale, y, 8 * scale, 8 * scale);
+    }
+  }
+
+  // ---------------------------------------------------------------- sprites
+  // Multicolor sprites: each character is one double-wide pixel.
+  // '.' transparent, '1' shared multicolor 1, '2' sprite colour, '3' shared multicolor 2.
+  const ART = {
+    stand: [
+      '..3...', '..1...', '.2222.', '.2133.', '.2222.', '..11..', '.2222.', '2.22.2',
+      '2.22.2', '1.22.1', '.1111.', '.2..2.', '.2..2.', '.2..2.', '11..11',
+    ],
+    walk1: [
+      '..3...', '..1...', '.2222.', '.2133.', '.2222.', '..11..', '.2222.', '2.22.2',
+      '2.22.2', '1.22.1', '.1111.', '.2..2.', '2....2', '2....2', '1....1',
+    ],
+    walk2: [
+      '..3...', '..1...', '.2222.', '.2133.', '.2222.', '..11..', '.2222.', '.2222.',
+      '..22..', '..11..', '.1111.', '..22..', '..22..', '..22..', '..111.',
+    ],
+    jump: [
+      '..3...', '..1...', '.2222.', '.2133.', '.2222.', '2.11.2', '2222.2', '..22..',
+      '..22..', '..22..', '.1111.', '2....2', '1....1', '......', '......',
+    ],
+    climb: [
+      '2.3...', '2.1...', '22222.', '.2222.', '.2222.', '..11..', '.22222', '.22222',
+      '.22221', '.2222.', '.1111.', '.2..2.', '.2..2.', '.2....', '.1....',
+    ],
+    crawler1: ['..22..', '.2332.', '222222', '211112', '1.1.1.'],
+    crawler2: ['..22..', '.2332.', '222222', '211112', '.1.1.1'],
+    bolt: ['.33.', '3223', '2112', '2112', '2112', '2222', '.22.'],
+    spark1: ['.3.', '323', '.3.'],
+    spark2: ['3.3', '.2.', '3.3'],
+    life: ['.2222.', '.2133.', '.2222.'],
+  };
+
+  // Shared colours: [multicolor 1, multicolor 2].
+  const SHARED = { player: [DGREY, WHITE], crawler: [DGREY, WHITE], bolt: [ORANGE, WHITE], spark: [YELLOW, WHITE] };
+
+  const spriteCache = new Map();
+  function sprite(name, colour, shared, flip = false) {
+    const key = name + ':' + colour + ':' + shared.join(',') + ':' + flip;
+    let c = spriteCache.get(key);
+    if (c) return c;
+    const rows = ART[name];
+    const w = rows[0].length;
+    c = makeCanvas(w * 2, rows.length);
+    const g = c.getContext('2d');
+    rows.forEach((row, y) => {
+      for (let i = 0; i < w; i++) {
+        const ch = row[flip ? w - 1 - i : i];
+        if (ch === '.') continue;
+        g.fillStyle = C64[ch === '1' ? shared[0] : ch === '2' ? colour : shared[1]];
+        g.fillRect(i * 2, y, 2, 1);
+      }
+    });
+    spriteCache.set(key, c);
+    return c;
+  }
+
+  // ---------------------------------------------------------------- character tiles
+  // 4 double-wide pixels by 8 rows, like multicolor characters.
+  const TILES = {
+    girder: ['3333', '2222', '1..1', '.11.', '.11.', '1..1', '2222', '1111'],
+    ladder: ['1..1', '1331', '1..1', '1..1', '1..1', '1331', '1..1', '1..1'],
+  };
+
+  // Girder colours change from level to level: [char colour, mc1, mc2].
+  const SCHEMES = [
+    { girder: [ORANGE, BROWN, YELLOW], border: BLUE },
+    { girder: [LBLUE, BLUE, CYAN], border: DGREY },
+    { girder: [GREEN, DGREY, LGREEN], border: BROWN },
+    { girder: [PURPLE, RED, LRED], border: BLUE },
+    { girder: [GREY, DGREY, LGREY], border: RED },
+    { girder: [LRED, RED, YELLOW], border: DGREY },
+  ];
+
+  const tileCache = new Map();
+  function tile(name, colours) {
+    const key = name + colours.join(',');
+    let c = tileCache.get(key);
+    if (c) return c;
+    c = makeCanvas(8, 8);
+    const g = c.getContext('2d');
+    TILES[name].forEach((row, y) => {
+      for (let i = 0; i < 4; i++) {
+        const ch = row[i];
+        if (ch === '.') continue;
+        g.fillStyle = C64[ch === '1' ? colours[1] : ch === '2' ? colours[0] : colours[2]];
+        g.fillRect(i * 2, y, 2, 1);
+      }
+    });
+    tileCache.set(key, c);
+    return c;
+  }
+
+  root.Gfx = {
+    C64, FONT, ART, SHARED, SCHEMES, text, sprite, tile,
+    colour: { BLACK, WHITE, RED, CYAN, PURPLE, GREEN, BLUE, YELLOW, ORANGE, BROWN, LRED, DGREY, GREY, LGREEN, LBLUE, LGREY },
+  };
+})(window);
