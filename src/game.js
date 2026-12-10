@@ -1338,20 +1338,22 @@
     }
   }
 
+  function levelCleared() {
+    game.state = 'clear';
+    game.timer = 2.6;
+    game.clearClock = 0;
+    game.bonus = 500 + game.level * 100;
+    addScore(game.bonus);
+    if (game.level % LEVEL_LIFE === 0) giveLife();
+    sound.silence(); // no falling whistle over the fanfare
+    sound.song('clear');
+  }
+
   function updateWorld(dt) {
     const lv = game.lv;
 
     collectBolts();
-    if (game.bolts.every((b) => b.got)) {
-      game.state = 'clear';
-      game.timer = 2.6;
-      game.clearClock = 0;
-      game.bonus = 500 + game.level * 100;
-      addScore(game.bonus);
-      if (game.level % LEVEL_LIFE === 0) giveLife();
-      sound.song('clear');
-      return;
-    }
+    if (game.bolts.every((b) => b.got)) { levelCleared(); return; }
 
     // Lifts move 2px a step and turn at the ends, carrying anyone climbing them.
     if (++game.liftClock >= game.speed) {
@@ -1525,6 +1527,8 @@
         if (game.replay && hit('Escape', 'KeyP', 'KeyQ', 'PadStart')) { endReplay(); break; }
         updatePlayer({});
         collectBolts(); // falling to its death through a bolt still collects it
+        // and catching the level's last bolt on the way down wins the level: no life lost
+        if (player.state === 'tumble' && game.bolts.every((b) => b.got)) { levelCleared(); break; }
         game.timer -= dt;
         if (game.timer <= 0) {
           game.lives -= 1;
