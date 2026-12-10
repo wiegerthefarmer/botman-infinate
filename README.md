@@ -127,14 +127,15 @@ chains and poles never leave you stranded.
 ## Runs, the daily run and replays
 
 Every run has a code, like `K7QF-2M9X`, that decides all of its levels and sparks.
-The title screen offers six choices:
+The title screen offers seven choices (eight with a saved run to continue):
 1. **New run:** a fresh random code.
 2. **Daily run:** today's code (by UTC date). Everyone gets the same levels.
 3. **Enter a run code:** play a friend's run.
 4. **Challenge a replay:** type a replay code (below) and race that run.
 5. **Replays:** every run you play is recorded as your joystick input, frame by
    frame, and saved when it ends (the last 12 are kept).
-6. **Reset the C64:** back to the power-on screen, as if switched off and on.
+6. **High scores:** the tables (YOURS, WORLD, TODAY), until you press Esc.
+7. **Reset the C64:** back to the power-on screen, as if switched off and on.
 
 **Replay codes.** Every saved run gets a 12-digit replay code, like a friend code
 (`1974-4974-2679`). It's shown after the game, on the replays screen, and on the
@@ -185,8 +186,7 @@ and replays stay on each player's device.
 The top 8 scores are kept in your browser. If you make the table, you enter three
 initials: up/down changes a letter, left/right moves between letters, and fire
 finishes; typing works too. Your initials are remembered after the first time
-and also sign your saved runs. Left alone, the title screen shows the table now and
-then.
+and also sign your saved runs. The title shows the world's best score when that's higher than yours.
 
 Each score keeps its run code and its recording. On the table (yours and the world
 tables alike), pick a score with up/down and press fire, or click it, to watch that
