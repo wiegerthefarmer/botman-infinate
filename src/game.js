@@ -1317,19 +1317,31 @@
     if (Math.floor(game.score / EXTRA_LIFE) > before) giveLife();
   }
 
+  // Bolts the robot touches are collected, even while it tumbles to its death (it
+  // still counts if it falls through one); not once it lies in pieces or while
+  // it's being built.
+  function collectBolts() {
+    const p = player;
+    if (p.state === 'dead' || p.state === 'arrive') return;
+    for (const b of game.bolts) {
+      if (b.got) continue;
+      const bx = b.x * TILE + 4, by = b.row * TILE + 4;
+      const near = p.state === 'tumble'
+        ? Math.abs(bx - p.x) < 3 + PW / 2 - 1 && Math.abs(by - (p.y - 6)) < 3 + 6 - 1 // tumbling: about its middle
+        : overlapsPlayer(bx, by, 3, 3);
+      if (!near) continue;
+      b.got = true;
+      addScore(100);
+      sound.sfx('bolt');
+      burst(bx, by, [K.YELLOW, K.WHITE, K.ORANGE], 10);
+      triggerEffects(game.bolts.indexOf(b), true);
+    }
+  }
+
   function updateWorld(dt) {
     const lv = game.lv;
 
-    for (const b of game.bolts) {
-      if (b.got) continue;
-      if (overlapsPlayer(b.x * TILE + 4, b.row * TILE + 4, 3, 3)) {
-        b.got = true;
-        addScore(100);
-        sound.sfx('bolt');
-        burst(b.x * TILE + 4, b.row * TILE + 4, [K.YELLOW, K.WHITE, K.ORANGE], 10);
-        triggerEffects(game.bolts.indexOf(b), true);
-      }
-    }
+    collectBolts();
     if (game.bolts.every((b) => b.got)) {
       game.state = 'clear';
       game.timer = 2.6;
@@ -1512,6 +1524,7 @@
       case 'dying':
         if (game.replay && hit('Escape', 'KeyP', 'KeyQ', 'PadStart')) { endReplay(); break; }
         updatePlayer({});
+        collectBolts(); // falling to its death through a bolt still collects it
         game.timer -= dt;
         if (game.timer <= 0) {
           game.lives -= 1;
