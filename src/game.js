@@ -38,6 +38,8 @@
   const GAME_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'];
   addEventListener('keydown', (e) => {
     if (typeof modal !== 'undefined' && modal.open) { if (e.code === 'Escape') modal.hide(); return; }
+    if (boss.on) { if (['KeyB', 'Escape', 'Space', 'Enter'].includes(e.code)) boss.toggle(); e.preventDefault(); return; }
+    if (e.code === 'KeyB' && !typing()) { boss.toggle(); e.preventDefault(); return; }
     if (!keys[e.code]) { pressed[e.code] = true; anyPressed = true; }
     keys[e.code] = true;
     sound.init();
@@ -47,7 +49,53 @@
   // Any finished tap or click also (re)starts the sound.
   for (const ev of ['pointerup', 'touchend', 'click']) addEventListener(ev, () => sound.init(), { passive: true });
   addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
-  view.addEventListener('pointerdown', () => { sound.init(); anyPressed = true; pressed.Enter = true; pressed.Tap = true; });
+  // A click or tap also records where it landed, in C64 screen pixels (0-319, 0-199),
+  // so menus can be clicked.
+  view.addEventListener('pointerdown', (e) => {
+    sound.init(); anyPressed = true; pressed.Enter = true; pressed.Tap = true;
+    const r = view.getBoundingClientRect();
+    const px = ((e.clientX - r.left) / r.width) * view.width, py = ((e.clientY - r.top) / r.height) * view.height;
+    const borderless = view.width === SCREEN_W;
+    click = { x: borderless ? px : px - OX, y: borderless ? py : py - OY };
+  });
+  let click = null;
+  const clickRow = () => (click ? Math.floor(click.y / 8) : -1);
+
+  // The boss key: B (or the corner button) hides the game behind a dull spreadsheet,
+  // pausing it and turning the sound off; B, Esc or a click brings it back, paused.
+  const boss = {
+    on: false,
+    el: document.getElementById('boss'),
+    toggle() {
+      if (!this.el) return;
+      this.on = !this.on;
+      this.el.hidden = !this.on;
+      document.body.classList.toggle('boss', this.on);
+      if (this.on) {
+        if (game.state === 'play' && !game.replay) { game.paused = true; game.pauseSel = 0; }
+        this.unmute = !sound.muted;
+        if (this.unmute) sound.toggleMute();
+        this.title = document.title;
+        document.title = 'Budget forecast - Sheet 1';
+      } else {
+        if (this.unmute && sound.muted) sound.toggleMute();
+        document.title = this.title || document.title;
+      }
+      for (const k in keys) keys[k] = false;
+    },
+  };
+  if (boss.el) boss.el.addEventListener('pointerdown', (e) => { e.preventDefault(); boss.toggle(); });
+  // Mouse users see the pause and boss buttons while the mouse moves.
+  let mouseTimer = null;
+  addEventListener('mousemove', () => {
+    document.body.classList.add('mousemoved');
+    clearTimeout(mouseTimer);
+    mouseTimer = setTimeout(() => document.body.classList.remove('mousemoved'), 2000);
+  }, { passive: true });
+  const bossBtn = document.getElementById('bossbtn');
+  if (bossBtn) bossBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); boss.toggle(); });
+  // Letters are typed, not shortcuts, while entering initials or a run code.
+  const typing = () => game.state === 'entry' || (game.state === 'title' && game.menu && game.menu.step === 'code');
 
   const sources = { touch: {}, pad: {} };
   function setVirtual(source, code, down) {
@@ -367,6 +415,13 @@
 
   // Paused: RESUME or QUIT TO TITLE, picked with up/down and fire (Q quits at once).
   function updatePauseMenu() {
+    if (click) {
+      // RESUME is on row 12, QUIT TO TITLE on row 13; a click elsewhere does nothing
+      delete pressed.Enter;
+      const row = clickRow();
+      if (row === 12) { game.paused = false; return; }
+      if (row === 13) { quitToTitle(); return; }
+    }
     if (hit('ArrowUp', 'KeyW', 'ArrowDown', 'KeyS')) { game.pauseSel ^= 1; sound.sfx('climb', game.pauseSel ? 60 : 67); }
     const quit = hit('KeyQ') || (game.pauseSel === 1 && hit('Space', 'Enter', 'KeyZ', 'KeyX'));
     if (quit) { quitToTitle(); return; }
@@ -467,7 +522,7 @@
     if (modal.open) return;
     if (hit('ArrowUp', 'KeyW') && rv.sel > 0) { rv.sel--; sound.sfx('climb', 64); }
     if (hit('ArrowDown', 'KeyS') && rv.sel < rv.list.length - 1) { rv.sel++; sound.sfx('climb', 60); }
-    if (hit('Escape', 'KeyB')) { toTitle(true); return; }
+    if (hit('Escape')) { toTitle(true); return; }
     if (hit('KeyI')) { replayAction('import'); return; }
     if (!rv.list.length) { if (hit('Space', 'Enter', 'PadStart')) toTitle(true); return; }
     if (hit('KeyS')) replayAction('share');
@@ -648,6 +703,8 @@
     if (m.step === 'mode') {
       let pick = 0;
       for (let n = 1; n <= 4; n++) if (hit('Digit' + n, 'Numpad' + n)) pick = n;
+      const row = clickRow();
+      if (row >= 18 && row <= 21) { pick = row - 17; m.value = pick; delete pressed.Enter; }
       if (hit('ArrowUp', 'KeyW', 'ArrowLeft', 'KeyA')) { m.value = Math.max(1, m.value - 1); sound.sfx('climb', 60 + m.value); }
       if (hit('ArrowDown', 'KeyS', 'ArrowRight', 'KeyD')) { m.value = Math.min(4, m.value + 1); sound.sfx('climb', 60 + m.value); }
       if (!pick && hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) pick = m.value;
@@ -752,7 +809,7 @@
         sound.sfx('slide', undefined, { len: Math.max(8, frames) });
       }
       else if (e === 'died' && game.state === 'play') startDying();
-      else if (e === 'dazed') sound.sfx('dazed');
+      else if (e === 'dazed') sound.song('death');
       else if (e === 'bounce') { sound.sfx('boing'); sound.sfx('crash'); sound.sfx('clang'); }
       else if (e === 'plunge') whistle();
       else if (e === 'clank') sound.sfx('clank');
@@ -850,6 +907,7 @@
   }
 
   function update(dt) {
+    if (boss.on) { pressed = {}; anyPressed = false; click = null; return; }
     pollGamepads();
     game.time += dt;
     for (const q of game.particles) { q.vy += 200 * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt; }
@@ -957,6 +1015,7 @@
     if (pressed.KeyM) sound.toggleMute();
     pressed = {};
     anyPressed = false;
+    click = null;
   }
 
   // ---------- drawing ----------
@@ -1108,12 +1167,14 @@
 
   function drawHud() {
     text(ctx, 'SCORE ' + pad(game.score, 6), OX, OY, K.WHITE);
-    text(ctx, 'HI ' + pad(Math.max(game.hi, game.score), 6), OX + 16 * 8, OY, K.LGREY);
+    if (game.players.length > 1) text(ctx, 'PLAYER ' + (game.cur + 1), OX + 16 * 8, OY, K.LGREEN);
+    else text(ctx, 'HI ' + pad(Math.max(game.hi, game.score), 6), OX + 16 * 8, OY, K.LGREY);
     text(ctx, 'LEVEL ' + pad(game.level, 2), OX + 31 * 8, OY, K.YELLOW);
     const left = game.bolts.filter((b) => !b.got).length;
     text(ctx, 'BOLTS ' + pad(left, 2), OX, OY + 8, K.CYAN);
-    if (game.players.length > 1) text(ctx, 'PLAYER ' + (game.cur + 1), OX + 16 * 8, OY + 8, K.LGREEN);
-    if (game.replay && Math.floor(game.time * 2) % 2 === 0) text(ctx, 'REPLAY', OX + 26 * 8, OY + 8, K.YELLOW);
+    // the level's name, in the middle of the second line (blinking REPLAY when watching)
+    const mid = game.replay && Math.floor(game.time * 2) % 2 === 0 ? 'REPLAY' : game.lv.name;
+    text(ctx, mid, OX + Math.floor((10 + 33) / 2 - mid.length / 2) * 8, OY + 8, mid === 'REPLAY' ? K.YELLOW : K.ORANGE);
     for (let i = 0; i < Math.max(0, game.lives); i++) {
       ctx.drawImage(sprite('life', K.LGREEN, SHARED.player), OX + SCREEN_W - 14 - i * 14, OY + 10);
     }
@@ -1434,6 +1495,7 @@
         box([10, 15]);
         if (game.players.length > 1) centre('PLAYER #' + (game.cur + 1), 10, K.LGREEN);
         centre('LEVEL ' + game.level, 11, K.YELLOW);
+        centre(game.lv.name, 12, K.ORANGE);
         centre(game.run.daily ? 'DAILY RUN ' + game.run.code.slice(6) : 'RUN ' + game.run.code, 15, K.GREY);
         centre('GET READY', 13, Math.floor(game.time * 4) % 2 ? K.WHITE : K.LGREY);
         break;

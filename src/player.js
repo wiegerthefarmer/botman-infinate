@@ -31,7 +31,7 @@
   const BOUNCE_DIRS = [1, 0, 1, -1]; // measured order of sideways kicks, times facing
   const JUMP_SINK = 6;       // steps of extra sinking after the arc, before free fall
   const LEDGE_BAND = 12;     // within this many pixels under a floor, you can climb up onto it
-  const LIE_FRAMES = 120;    // two seconds lying dazed
+  const LIE_FRAMES = 156;    // lying dazed while the death song plays (about 2.6 seconds)
   // A new life assembles itself: parts fly in one after another, feet first, and
   // clank into place; then the eyes power up and it strikes the arrival pose.
   const ASSEMBLY = { pieces: 8, stagger: 6, flight: 24 };

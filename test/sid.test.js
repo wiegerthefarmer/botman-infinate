@@ -91,3 +91,18 @@ test('different tune numbers give different themes', () => {
   for (let i = 1; i <= 20; i++) sigs.add(JSON.stringify(M.themeSpec(i).melodyA));
   assert.ok(sigs.size >= 18);
 });
+
+test('the death song is Chopin\'s march over an oom-pah bass, and fits the time spent dazed', () => {
+  const d = M.SONGS.death;
+  const tune = d.tracks[1].filter((t) => t && !t.off).map((t) => t.n);
+  assert.deepStrictEqual(tune.slice(0, 7), ['a#4', 'a#4', 'a#4', 'a#4', 'c#5', 'c5', 'c5'].map(M.note));
+  const seconds = (d.tracks[0].length * d.speed) / 50;
+  assert.ok(seconds <= 2.6, seconds);
+});
+
+test('title tunes are mostly in major keys', () => {
+  let major = 0;
+  for (let i = 1; i <= 60; i++) if (M.themeSpec(i).chords[0][1] === 'M') major++;
+  assert.ok(major >= 45, major);
+  assert.strictEqual(M.themeSpec(0).chords[0][1], 'M');
+});

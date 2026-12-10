@@ -140,6 +140,7 @@
         ad: 0x08, sr: 0x00, gate: 4, pw: 0x800,
         table: [{ w: NOISE, f: 0x3000 }, { w: PULSE, f: 0x0d00 }, { w: PULSE, f: 0x0900 }, { w: PULSE, f: 0x0600 }, { w: PULSE, f: 0x0480 }, { w: PULSE, f: 0x0300 }],
       },
+      brass: { ad: 0x16, sr: 0xa9, table: [{ w: PULSE, n: 12 }, { w: PULSE }], pw: 0x600, pwSweep: 0x18, vib: [12, 0.2, 6] },
       hat: { ad: 0x00, sr: 0x00, gate: 1, table: [{ w: NOISE, f: 0xf800 }, { w: NOISE, f: 0xe000 }] },
       demoBass: { ad: 0x08, sr: 0x6a, table: [{ w: PULSE, n: 12 }, { w: SAW }], pw: 0x400 },
       demoLead: { ad: 0x0a, sr: 0xb9, table: [{ w: PULSE, n: 12 }, { w: PULSE, n: 7 }, { w: PULSE }], pw: 0x200, pwSweep: 0x50, vib: [6, 0.3, 4] },
@@ -238,28 +239,28 @@
     const nn = (n) => PCS[((n % 12) + 12) % 12] + Math.floor(n / 12);
     const pcOf = (name) => note(name + '0');
 
-    const THEME0 = {
-      speed: 6, bass: 'bounce', arps: 'syncop', leads: ['lead', 'lead2'],
-      chords: [['a', 'm'], ['f', 'M'], ['c', 'M'], ['g', 'M'], ['a', 'm'], ['f', 'M'], ['g', 'M'], ['e', 'M']].map(([r, q]) => [pcOf(r), q]),
+    const THEME0 = { // a bright fanfare in C major
+      speed: 5, bass: 'drive', arps: 'pulse', leads: ['brass', 'lead2'],
+      chords: [['c', 'M'], ['g', 'M'], ['a', 'm'], ['f', 'M'], ['c', 'M'], ['f', 'M'], ['g', 'M'], ['g', 'M']].map(([r, q]) => [pcOf(r), q]),
       melodyA: [
-        'a4 . . . c5 . e5 . d5 . c5 . a4 . . -',
-        'c5 . . . a4 . c5 . f5 . e5 . c5 . . -',
-        'e5 . . . g5 . e5 . c5 . d5 . e5 . . -',
-        'd5 . . . b4 . g4 . b4 . d5 . g5 . . -',
-        'a5 . . . g5 . e5 . a5 . g5 . e5 . c5 .',
-        'f5 . . . e5 . c5 . a4 . c5 . f5 . . -',
-        'g5 . . . f5 . d5 . b4 . d5 . g5 . . .',
-        'g#5 . . . . . e5 . b4 . e5 . g#4 . . -',
+        'c5 . . e5 g5 . . . c6 . . . g5 . e5 .',
+        'd5 . . g5 b5 . . . d6 . . . b5 . g5 .',
+        'e5 . . a5 c6 . . . e6 . . . c6 . a5 .',
+        'f5 . . a5 c6 . . . f6 . . . e6 . d6 .',
+        'e6 . . . d6 . c6 . g5 . . . e5 . g5 .',
+        'a5 . . . g5 . f5 . c6 . . . a5 . f5 .',
+        'g5 . b5 . d6 . . . g6 . f6 . d6 . b5 .',
+        'd6 . . . . . . . g5 . b5 . d6 . . -',
       ],
       melodyB: [
-        'e5 . a5 . e5 . a5 . c6 . b5 . a5 . e5 .',
-        'f5 . a5 . f5 . a5 . c6 . a5 . f5 . c5 .',
-        'g5 . e5 . c5 . e5 . g5 . c6 . g5 . e5 .',
-        'd5 . g5 . b5 . d6 . b5 . g5 . d5 . b4 .',
-        'c6 . . . b5 . . . a5 . . . e5 . . .',
-        'f5 . . . a5 . . . c6 . . . a5 . . .',
-        'b5 . . . d6 . . . g5 . . . b5 . d6 .',
-        'e6 . . . . . . . - . . . e5 . g#5 .',
+        'g5 . g5 . c6 . g5 . e5 . . . g5 . c6 .',
+        'b5 . b5 . d6 . b5 . g5 . . . b5 . d6 .',
+        'c6 . c6 . e6 . c6 . a5 . . . c6 . e6 .',
+        'f6 . . . e6 . . . d6 . . . c6 . a5 .',
+        'c6 . . . e6 . . . g6 . . . e6 . c6 .',
+        'a5 . c6 . f6 . . . e6 . c6 . a5 . c6 .',
+        'd6 . b5 . g5 . b5 . d6 . g6 . f6 . d6 .',
+        'g6 . . . . . . . - . . . g5 . b5 .',
       ],
     };
 
@@ -280,12 +281,13 @@
       if (!index) return THEME0;
       const rnd = mulberry(Math.imul(index, 2654435761) ^ 0x51d1);
       const pick = (a) => a[Math.floor(rnd() * a.length)];
-      const minor = rnd() < 0.6;
-      const key = pick([9, 4, 2, 7, 0, 5, 11]);
+      // Mostly major keys and bright progressions; the odd heroic minor one.
+      const minor = rnd() < 0.15;
+      const key = pick([0, 2, 4, 5, 7, 9, 10]);
       const scale = minor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11];
       const progs = minor
-        ? [[0, 5, 2, 6], [0, 3, 6, 2], [0, 5, 3, 4], [0, 6, 5, 6], [0, 3, 4, 0], [0, 2, 5, 4]]
-        : [[0, 4, 5, 3], [0, 5, 3, 4], [0, 3, 4, 3], [5, 3, 0, 4], [0, 4, 3, 4], [0, 2, 3, 4]];
+        ? [[0, 5, 6, 0], [0, 6, 5, 6], [0, 3, 6, 2], [5, 6, 0, 0]]
+        : [[0, 3, 4, 0], [0, 4, 5, 3], [0, 3, 0, 4], [0, 5, 3, 4], [3, 4, 0, 0], [0, 2, 3, 4], [0, 4, 3, 4]];
       const degrees = [...pick(progs), ...pick(progs)];
       degrees[7] = 4; // end on the dominant, leading back round
       const chords = degrees.map((d) => {
@@ -297,8 +299,9 @@
       const tones = ([root, q]) => [root, root + (q === 'm' ? 3 : 4), root + 7].map((n) => n % 12);
       const inScale = (n) => scale.map((x) => (key + x) % 12).includes(((n % 12) + 12) % 12);
 
-      const RHYTHMS = ['x...x.x.x.x.x..-', 'x.x.x...x.x.x...', 'x..x..x.x..x..x.', 'x...x...x.x.x...', 'x.x.x.x.x...x...', 'x..x..x...x.x.x.'];
-      const CADENCES = ['x.......x......-', 'x...x...x......-', 'x.x.x..........-'];
+      // Fanfare rhythms: dotted figures and strong downbeats.
+      const RHYTHMS = ['x..xx...x...x...', 'x..x..x.x...x.x.', 'x...x.x.x.......', 'x..xx.x.x...x...', 'x.x.x...x..x..x.', 'x...x..xx...x...'];
+      const CADENCES = ['x.......x......-', 'x..x..x.x......-', 'x.x.x..........-'];
 
       function melody(lo, hi, rhythm, cadence) {
         let prev = lo + 7;
@@ -329,8 +332,12 @@
               while (n < lo) n += 12;
               while (n > hi) n -= 12;
               if (!inScale(n) && !t.includes(n % 12)) n += 1;
-            } else if (r % 8 === 0 || rnd() < 0.6) n = near(t, prev, r % 8 === 0 ? 7 : 5);
-            else n = stepFrom(prev);
+            } else if (r % 8 === 0 || rnd() < 0.6) {
+              // strong beats leap up to a chord tone more often than down: it climbs
+              const up = [];
+              for (let m = prev; m <= Math.min(hi, prev + 9); m++) if (t.includes(m % 12)) up.push(m);
+              n = r % 8 === 0 && up.length > 1 && rnd() < 0.65 ? pick(up.slice(1)) : near(t, prev, r % 8 === 0 ? 7 : 5);
+            } else n = stepFrom(prev);
             if (b % 4 === 3 && r >= 8) n = near(t, prev, 5); // cadences land on chord tones
             (shapes[b] = shapes[b] || [])[r] = n - chords[b][0];
             prev = n;
@@ -345,13 +352,13 @@
       let rb = pick(RHYTHMS);
       if (rb === ra) rb = RHYTHMS[(RHYTHMS.indexOf(ra) + 2) % RHYTHMS.length];
       return {
-        speed: pick([5, 6, 6, 7]),
-        bass: pick(['bounce', 'drive', 'walk']),
-        arps: pick(['syncop', 'pulse', 'held']),
-        leads: rnd() < 0.5 ? ['lead', 'lead2'] : ['lead2', 'lead'],
+        speed: pick([5, 5, 6]),
+        bass: pick(['bounce', 'drive', 'drive']),
+        arps: pick(['syncop', 'pulse', 'pulse']),
+        leads: rnd() < 0.6 ? ['brass', 'lead2'] : ['lead', 'brass'],
         chords,
-        melodyA: melody(57, 76, ra, pick(CADENCES)),
-        melodyB: melody(62, 81, rb, pick(CADENCES)),
+        melodyA: melody(60, 79, ra, pick(CADENCES)),
+        melodyB: melody(64, 84, rb, pick(CADENCES)),
       };
     }
 
@@ -459,11 +466,26 @@
       };
     }
 
+    // While the robot lies dazed with stars over its head: the opening of Chopin's
+    // funeral march (public domain, in its own key, B flat minor), in a jaunty
+    // arrangement with an oom-pah bass, the tune doubled an octave down.
+    function deathSong() {
+      // in sixteenths: 4 | 3 1 4 | 3 1 3 1 3 1 4
+      const tune = [['a#4', 4], ['a#4', 3], ['a#4', 1], ['a#4', 4], ['c#5', 3], ['c5', 1], ['c5', 3], ['a#4', 1], ['a#4', 3], ['a4', 1], ['a#4', 4]];
+      const line = (oct, inst) => tune.map(([n, len], i) => {
+        const name = n.replace(/\d$/, (d) => String(Number(d) + oct));
+        return [name + (i === 0 ? ':' + inst : ''), ...Array(len - 1).fill('.')].join(' ');
+      }).join(' ') + ' . . . -';
+      const bass = Array.from({ length: 8 }, (_, i) => (i % 2 ? 'f2:bass . . .' : 'a#2:bass . . .')).join(' ');
+      return { speed: 4, tracks: [parse(bass), parse(line(0, 'jingle')), parse(line(-1, 'tri'))], filter: { mask: 1, cutoff: 0x500, res: 4, mode: LP } };
+    }
+
     const theme0 = makeTheme(0);
     const SONGS = {
       title: { ...theme0.intro, next: 'titleMain' },
       titleMain: theme0.main,
       demo: demoSong(),
+      death: deathSong(),
       start: {
         speed: 4,
         tracks: [

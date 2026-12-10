@@ -53,6 +53,26 @@
     };
   }
 
+  // Level names: playful, picked from the level's seed, fitted to its style.
+  const NAME_PARTS = {
+    adj: ['RUSTY', 'WOBBLY', 'GIDDY', 'SHAKY', 'LUCKY', 'SNEAKY', 'DIZZY', 'MIGHTY', 'BUSY', 'LOOSE', 'BOUNCY', 'CREAKY', 'TIPSY', 'NIFTY', 'HASTY', 'JOLLY'],
+    noun: ['GIRDERS', 'RAFTERS', 'RIVETS', 'BOLTS', 'BEAMS', 'NUTS', 'SCAFFOLD', 'HEIGHTS', 'WORKS', 'YARD', 'TOWER', 'JUNCTION', 'GANTRY', 'GEARS'],
+  };
+  const STYLE_NAMES = {
+    classic: ['FIRST SHIFT', 'NUTS AND BOLTS', 'HARD HAT AREA', 'NINE TO FIVE', 'OVERTIME', 'TOOLBOX', 'ON THE LEVEL', 'BUILDING SITE'],
+    ledges: ['STEP RIGHT UP', 'LEDGE END', 'MIND THE STEP', 'SHELF LIFE', 'UP A NOTCH', 'STAIRWAY', 'STEPPING OUT', 'HOP, SKIP, JUMP'],
+    chains: ['CHAIN REACTION', 'HANG IN THERE', 'LINK UP', 'SWING SHIFT', 'POLE POSITION', 'HAND OVER HAND', 'SLIDE RULE', 'CHAIN GANG'],
+    lifts: ['GOING UP', 'UPS AND DOWNS', 'LIFT OFF', 'ELEVATOR PITCH', 'RUSH HOUR', 'MIND THE DOORS', 'FLOOR SHOW', 'HIGH RISE'],
+    traps: ['MIND THE GAP', 'NOW YOU SEE IT', 'BOOBY TRAPS', 'TRAPDOOR TANGO', 'LOOSE BOLTS', 'FALSE FLOOR', 'SPRUNG!', 'WATCH YOUR STEP'],
+  };
+  function levelName(level, seed, style) {
+    if (level === 1) return 'FIRST SHIFT';
+    const rnd = mulberry32(seed ^ 0x4e414d45);
+    const pick = (a) => a[Math.floor(rnd() * a.length)];
+    if (rnd() < 0.6) return pick(STYLE_NAMES[style] || STYLE_NAMES.classic);
+    return pick(NAME_PARTS.adj) + ' ' + pick(NAME_PARTS.noun);
+  }
+
   function build(level, seed) {
     const rnd = mulberry32(seed);
     const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
@@ -272,7 +292,7 @@
     }
 
     return {
-      level, seed, W, H, TILE, FLOORS, style: d.style,
+      level, seed, W, H, TILE, FLOORS, style: d.style, name: levelName(level, seed, d.style),
       solid, ladders, ledges, effects, lifts, bolts, crawlers, start,
       sparkInterval: d.sparkInterval,
       sparkSpeed: d.sparkSpeed,
@@ -398,7 +418,7 @@
     throw new Error('Could not generate a valid level ' + level);
   }
 
-  const api = { W, H, TILE, FLOORS, MAX_GAP, STYLES, seedFor, difficulty, generateLevel, validate, reachable, applyEffect };
+  const api = { W, H, TILE, FLOORS, MAX_GAP, STYLES, levelName, seedFor, difficulty, generateLevel, validate, reachable, applyEffect };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Level = api;
 })(typeof window !== 'undefined' ? window : globalThis);

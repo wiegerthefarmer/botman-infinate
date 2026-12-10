@@ -16,14 +16,17 @@ designs are original.
 - **Sound:** a software SID chip (`src/sid.js`) with triangle, sawtooth, pulse and
   noise waveforms, ADSR envelopes, ring modulation, sync and a resonant filter.
   A 50 Hz driver plays the music and sound effects, the way C64 music players did.
-- **Music:** endless title themes.
-  - Tune 0 is written by hand. Every later tune number is generated from its seed:
+- **Music:** endless, upbeat title themes.
+  - Tune 0 is a hand-written fanfare in C major. Every later tune number is generated
+    from its seed, mostly in major keys with fanfare rhythms and melodies that climb:
     a key, a chord progression, a bassline, drums, arpeggios and a two-part melody.
   - Each tune opens with one pass through its own chord progression on plain
     organ, the voices entering one at a time, then goes into the full theme.
   - The title moves on to the next tune each time you come back to it, and T skips
     to the next tune.
   - There are also jingles for level start, level clear and game over.
+  - While the robot lies dazed, a jaunty arrangement of the opening of Chopin's
+    funeral march (public domain) plays over an oom-pah bass.
 - **Demo scene:** before the title there's a crack-intro-style demo with its own
   fast SID tune: raster bars, a starfield, a bouncing logo, dancing robots and a
   sine scroller.
@@ -73,6 +76,9 @@ measured from a 1983 C64 game of this genre:
   fastest. Sparks and crawlers keep pace.
 
 ## Level styles
+
+Every level has a name, picked from its seed to suit its style (like GOING UP for
+a lifts level). It shows on the level's intro and on the status line.
 
 Levels rotate through five styles, and later levels mix them:
 - **classic:** evenly spaced floors.
@@ -145,13 +151,16 @@ npm start        # then visit http://localhost:8000
 | ← → or A D | walk (on the title screen: change speed) |
 | ↑ ↓ or W S | climb ladders |
 | Z, X or Space | jump |
-| P / Esc | pause (then Resume or Quit to title; Q quits at once) |
+| P / Esc | pause (then Resume or Quit to title, by keys or by clicking; Q quits at once) |
+| B | boss key: hides the game behind a dull spreadsheet, paused and silent; B again to come back |
 | M | sound on/off |
 | T | next title tune (on the title screen) |
 
 Gamepads and USB joysticks work too: stick or d-pad to move, any face button to
 jump, Start to start or pause. On phones and tablets a thumb joystick and a jump
-button appear: under the picture in portrait, beside it in landscape.
+button appear: under the picture in portrait, beside it in landscape. Pause and
+boss buttons sit in the top corner during play (with a mouse, they appear when you
+move it).
 
 Falling one floor is fine, but falling two will scrap your robot.
 

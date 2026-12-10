@@ -87,3 +87,12 @@ test('every chain, pole, ladder and lift can be got onto', () => {
     }
   }
 });
+
+test('every level has a name that fits the status line, the same each time', () => {
+  for (let n = 1; n <= 500; n++) {
+    const lv = L.generateLevel(n);
+    assert.match(lv.name, /^[A-Z0-9 ,.!?'&-]{3,16}$/, `level ${n}: ${lv.name}`);
+    assert.strictEqual(L.generateLevel(n).name, lv.name);
+  }
+  assert.strictEqual(L.generateLevel(1).name, 'FIRST SHIFT');
+});

@@ -83,24 +83,53 @@ body.touch .controls {
 }
 .fire.down { background: #ff7777; color: #000; }
 
-/* A pause button in the corner for touch screens (keyboards use P or Esc). */
-.pausebtn { display: none; }
-body.touch .pausebtn {
-  display: block;
+/* Pause and boss buttons in the corner during play (keys: P or Esc, and B). */
+.playbtns { display: none; }
+body.playing .playbtns, body.touch .playbtns {
+  display: flex;
+  gap: 6px;
   position: fixed;
   top: max(8px, env(safe-area-inset-top));
   right: max(8px, env(safe-area-inset-right));
-  width: 48px;
-  height: 48px;
+  z-index: 2;
+}
+body.touch:not(.playing) .playbtns { display: none; }
+.playbtns button {
+  min-width: 48px;
+  height: 44px;
   border-radius: 8px;
   background: #333;
   border: 2px solid #777;
   color: #fff;
-  font: bold 18px monospace;
-  opacity: 0.8;
+  font: bold 14px monospace;
+  opacity: 0.75;
   touch-action: none;
-  z-index: 2;
 }
+.playbtns button:hover, .playbtns button:focus-visible { opacity: 1; }
+/* With a mouse they show only while it moves, so they don't sit over the score. */
+body.playing:not(.touch) .playbtns { opacity: 0; pointer-events: none; transition: opacity 0.4s; }
+body.playing.mousemoved:not(.touch) .playbtns { opacity: 1; pointer-events: auto; }
+
+/* The boss screen: a plain spreadsheet over everything. */
+.boss[hidden] { display: none; }
+.boss {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  background: #fff;
+  color: #222;
+  font: 13px Arial, Helvetica, sans-serif;
+  overflow: auto;
+}
+body.boss #game, body.boss .controls, body.boss .playbtns, body.boss .replaybar { visibility: hidden; }
+.sheet-bar { display: flex; gap: 18px; padding: 8px 12px; background: #f1f1f1; border-bottom: 1px solid #ccc; }
+.sheet-formula { display: flex; gap: 12px; padding: 6px 12px; border-bottom: 1px solid #ccc; font-family: Consolas, monospace; }
+.sheet-formula .cell { min-width: 48px; color: #555; border-right: 1px solid #ccc; }
+.sheet { border-collapse: collapse; margin: 0; }
+.sheet th, .sheet td { border: 1px solid #d4d4d4; padding: 3px 10px; min-width: 90px; text-align: right; white-space: nowrap; }
+.sheet td:first-of-type { text-align: left; }
+.sheet thead th, .sheet tbody th { background: #f1f1f1; color: #555; font-weight: normal; min-width: 30px; text-align: center; }
+.sheet td.sel { outline: 2px solid #1a73e8; outline-offset: -2px; }
 
 /* Landscape phones: the controls float over the black space beside the picture. */
 @media (orientation: landscape) and (max-height: 600px) {
