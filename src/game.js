@@ -211,7 +211,13 @@
       const t = JSON.parse(localStorage.getItem('boltwalker.scores') || 'null');
       if (Array.isArray(t)) {
         return t.filter((e) => e && typeof e.name === 'string' && Number.isFinite(e.score))
-          .map((e) => ({ name: e.name.slice(0, 3).toUpperCase(), score: e.score, level: Number(e.level) || 1 }))
+          .map((e) => ({
+            name: e.name.slice(0, 3).toUpperCase(), score: e.score, level: Number(e.level) || 1,
+            // the run it came from, and its recording, so it can be watched or played again
+            ...(typeof e.code === 'string' && Runs.normaliseCode(e.code) ? { code: e.code } : {}),
+            ...(Array.isArray(e.speeds) ? { speeds: e.speeds } : {}),
+            ...(typeof e.frames === 'string' ? { frames: e.frames } : {}),
+          }))
           .sort((a, b) => b.score - a.score).slice(0, TABLE_SIZE);
       }
     } catch (e) { /* storage unavailable or bad data */ }
@@ -497,6 +503,8 @@
       if (en.pos < 2) { en.pos++; return; }
       const P = game.players[en.queue.shift()];
       const row = { name: en.letters.join(''), score: P.score, level: P.level, code: game.run.code };
+      // keep the recording with the score, so the table can replay it
+      if (game.lastReplay) Object.assign(row, { speeds: game.lastReplay.speeds, frames: game.lastReplay.frames });
       if (en.first) {
         // the best player's initials are remembered, and sign the saved run
         saveName(row.name);
@@ -616,8 +624,14 @@
     game.timer = seconds;
     game.scoresFromTitle = fromTitle;
     game.sb = { tab: tab || (Online.on ? 'world' : 'local'), sel: 0, rows: null, loading: false, error: false };
+    // just made the table: start on the new entry
+    if (game.sb.tab === 'local' && !fromTitle && game.entry && game.entry.newIndex >= 0) game.sb.sel = game.entry.newIndex;
     loadBoard();
   }
+
+  const scoresTop = (sb) => (sb.tab === 'daily' ? 8 : 7);
+  // A run code short enough for the table: daily runs show as DAILY and the date.
+  const shortCode = (code) => (!code ? '' : code.startsWith('DAILY-') ? 'DAILY' + code.slice(10).replace(/-/g, '') : code);
 
   function loadBoard() {
     const sb = game.sb;
@@ -649,14 +663,28 @@
       loadBoard();
       return;
     }
-    const rows = sb.tab === 'local' ? null : sb.rows;
+    const rows = sb.tab === 'local' ? game.scores : sb.rows;
     if (rows && rows.length) {
       if (hit('ArrowUp', 'KeyW') && sb.sel > 0) sb.sel--;
       if (hit('ArrowDown', 'KeyS') && sb.sel < rows.length - 1) sb.sel++;
+      // a click on a row picks it and watches it
+      const r = clickRow(), k = sb.tab === 'local' ? (r - 6) / 2 : r - scoresTop(sb);
+      if (click && Number.isInteger(k) && k >= 0 && k < rows.length) { sb.sel = k; pressed.Enter = true; }
+      else if (click) delete pressed.Enter;
+    }
+    const row = rows && rows[sb.sel];
+    // R: play this run yourself, from the start, at the same speeds
+    if (row && row.code && hit('KeyR')) {
+      const code = Runs.normaliseCode(row.code);
+      if (code) { sound.sfx('bolt'); beginRun(code, row.speeds && row.speeds.length ? row.speeds : [game.speed], null); return; }
     }
     if (hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) {
-      const row = rows && rows[sb.sel];
       if (!row) { leaveScores(); return; }
+      if (sb.tab === 'local') {
+        if (row.frames && row.code) watchReplay({ code: row.code, speeds: row.speeds || [4], frames: row.frames, name: row.name, score: row.score, level: row.level }, 'local');
+        else sound.sfx('warn'); // an older score, saved before recordings were kept with it
+        return;
+      }
       if (sb.fetching) return;
       sb.fetching = true;
       Online.replay(row.id).then((frames) => {
@@ -1288,17 +1316,19 @@
       const newIndex = game.entry && !game.scoresFromTitle ? game.entry.newIndex : -1;
       for (let k = 0; k < TABLE_SIZE; k++) {
         const e = game.scores[k];
-        const line = pad(k + 1, 2).replace(/^0/, ' ') + '.  ' + (e ? e.name.padEnd(3) + '  ' + pad(e.score, 6) + '  LEVEL ' + pad(e.level, 2) : '...  ......  ........');
-        centre(line, 6 + k * 2, k === newIndex ? (blink ? K.YELLOW : K.WHITE) : COLOURS[k]);
+        const line = pad(k + 1, 2).replace(/^0/, ' ') + '. ' + (e ? e.name.padEnd(3) + ' ' + pad(e.score, 6) + ' LV' + pad(e.level, 2) + ' ' + (shortCode(e.code) || '---------').padEnd(9) : '... ...... .... .........');
+        const sel = e && k === sb.sel && !game.scoresFromTitle;
+        centre(line, 6 + k * 2, k === newIndex || sel ? (blink ? K.YELLOW : K.WHITE) : COLOURS[k]);
+        if (sel) ctx.drawImage(sprite('arrow', C64_CYCLE[Math.floor(game.time * 30) % C64_CYCLE.length], SHARED.bolt), OX + 24, OY + (6 + k * 2) * 8 + 1);
       }
     } else {
       if (sb.tab === 'daily') centre('DAILY RUN ' + Runs.dailyCode().slice(6), 6, K.LGREEN);
-      const top = sb.tab === 'daily' ? 8 : 7;
+      const top = scoresTop(sb);
       if (sb.loading) centre('LOADING...', 12, K.GREY);
       else if (sb.error) centre("COULDN'T REACH THE WORLD TABLE", 12, K.LRED);
       else if (sb.rows && !sb.rows.length) centre(sb.tab === 'daily' ? 'NOBODY HAS PLAYED TODAY YET' : 'NO RUNS YET', 12, K.GREY);
       (sb.rows || []).forEach((e, k) => {
-        const line = pad(k + 1, 2).replace(/^0/, ' ') + '.  ' + e.name.padEnd(3) + '  ' + pad(e.score, 6) + '  LEVEL ' + pad(e.level, 2);
+        const line = pad(k + 1, 2).replace(/^0/, ' ') + '. ' + e.name.padEnd(3) + ' ' + pad(e.score, 6) + ' LV' + pad(e.level, 2) + ' ' + shortCode(e.code).padEnd(9);
         const sel = k === sb.sel;
         centre(line, top + k, sel ? (blink ? K.YELLOW : K.WHITE) : COLOURS[k]);
         if (sel) ctx.drawImage(sprite('arrow', C64_CYCLE[Math.floor(game.time * 30) % C64_CYCLE.length], SHARED.bolt), OX + 24, OY + (top + k) * 8 + 1);
@@ -1310,8 +1340,10 @@
     if (post === 'failed') centre("COULDN'T POST YOUR RUN", 20, K.LRED);
     if (sb.fetching) centre('FETCHING THE REPLAY...', 21, K.GREY);
     if (game.scoresFromTitle) centre('PRESS FIRE', 23, Math.floor(game.time * 2) % 2 ? K.LGREEN : K.DGREY);
-    else if (sb.tab === 'local') centre((boards.length > 1 ? 'LEFT/RIGHT TABLE  ' : '') + 'FIRE DONE', 23, K.GREY);
-    else centre('LEFT/RIGHT TABLE  FIRE WATCH  ESC DONE', 23, K.GREY);
+    else {
+      centre('FIRE OR CLICK: WATCH   R: PLAY THIS RUN', 22, K.GREY);
+      centre((boards.length > 1 ? 'LEFT/RIGHT: TABLE   ' : '') + 'ESC: DONE', 23, K.GREY);
+    }
   }
 
   // ---------- demo scene ----------

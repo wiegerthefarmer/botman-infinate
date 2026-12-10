@@ -156,6 +156,11 @@ finishes; typing works too. Your initials are remembered after the first time
 and also sign your saved runs. Left alone, the title screen shows the table now and
 then.
 
+Each score keeps its run code and its recording. On the table (yours and the world
+tables alike), pick a score with up/down and press fire, or click it, to watch that
+run; press R to play the same run yourself from the start, at the same speeds.
+Scores saved before this was added show no code and can't be watched.
+
 ## Play
 
 Open `index.html` in a browser. Or serve the folder, which lets the sound run on
