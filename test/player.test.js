@@ -111,16 +111,49 @@ test('a fatal landing on a middle floor still plunges to the bottom before lying
   assert.strictEqual(p.y, 192); // bottom of the screen, not the floor it hit
 });
 
-test('being shot: hop, hop sideways, plunge through every girder, bounce, lie dazed, done', () => {
-  const env = world();
+test('being shot: bounces off each girder it falls onto, falls through, lies dazed at the bottom', () => {
+  const env = world();               // floors on rows 10, 15 and 24
   const p = P.create(100, 80, 1);
   assert.ok(P.kill(p, 'shot'));
   assert.ok(!P.alive(p));
-  const ev = run(p, env, NONE, 1000);
+  const ev = [];
+  const rotations = new Set();
+  for (let i = 0; i < 1200; i++) { ev.push(...P.update(p, NONE, env)); rotations.add(P.pose(p).rot); }
+  assert.strictEqual(ev.filter((e) => e === 'bounce').length, 2); // the girder on row 15, then the bottom
   assert.deepStrictEqual(ev.filter((e) => e === 'dazed' || e === 'done'), ['dazed', 'done']);
   assert.strictEqual(p.y, 192);
-  assert.strictEqual(p.x, 100); // 24px sideways, then 24px back
-  assert.strictEqual(P.pose(p).name.startsWith('lie'), true);
+  assert.strictEqual(rotations.size, 4); // spun through all four tumble frames
+  assert.ok(P.pose(p).name.startsWith('lie'));
+});
+
+test('a tumble falls straight through gaps without bouncing', () => {
+  const env = world({ gaps: [[15, 10, 16]] }); // nothing to hit on row 15 under x=100
+  const p = P.create(100, 80, 1);
+  P.kill(p, 'shot');
+  const ev = run(p, env, NONE, 1200);
+  assert.strictEqual(ev.filter((e) => e === 'bounce').length, 1); // only the bottom
+});
+
+test('jumping off a ladder part-way up', () => {
+  const ladder = { x: 12, top: 10, bottom: 15 };
+  const env = world({ ladders: [ladder] });
+  const p = P.create(100, 120, 1);
+  run(p, env, { up: true }, 4 * 8);               // 16px up the ladder
+  assert.strictEqual(p.state, 'climb');
+  assert.strictEqual(p.y, 104);
+  const ev = run(p, env, (i) => (i < 4 ? { right: true, fire: true } : NONE), 4 * 40);
+  assert.ok(ev.includes('jump'));
+  assert.ok(ev.includes('land'));
+  assert.strictEqual(p.y, 120);                    // sank after the arc and landed on the floor below
+  assert.ok(p.x > 100);
+  // fire alone does nothing on a ladder; up + fire hops straight up
+  const q = P.create(100, 120, 1);
+  run(q, env, { up: true }, 4 * 8);
+  run(q, env, { fire: true }, 8);
+  assert.strictEqual(q.state, 'climb');
+  run(q, env, (i) => (i < 4 ? { up: true, fire: true } : NONE), 8);
+  assert.strictEqual(q.state, 'jump');
+  assert.strictEqual(q.x, 100);
 });
 
 test('a jump that passes a ladder catches it, without pressing up or down', () => {

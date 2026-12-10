@@ -145,6 +145,17 @@
   function saveSpeed() {
     try { localStorage.setItem('boltwalker.speed', String(game.speed)); } catch (e) { /* storage unavailable */ }
   }
+  function loadMenu() {
+    try {
+      const m = JSON.parse(localStorage.getItem('boltwalker.menu') || 'null');
+      if (m && m.players >= 1 && m.players <= 4 && Array.isArray(m.speeds) && m.speeds.length === 4) return m;
+    } catch (e) { /* storage unavailable or bad data */ }
+    const sp = loadSpeed();
+    return { players: 1, speeds: [sp, sp, sp, sp] };
+  }
+  function saveMenu() {
+    try { localStorage.setItem('boltwalker.menu', JSON.stringify({ players: game.menu.players, speeds: game.menu.speeds })); } catch (e) { /* storage unavailable */ }
+  }
 
   const game = {
     state: 'boot', // boot | loading | title | intro | play | dying | clear | over
@@ -155,6 +166,9 @@
     lives: 3,
     hi: loadHi(),
     speed: loadSpeed(),
+    menu: null,      // title-screen questions: players, then each player's speed
+    players: [],     // hot-seat players: score, lives, level, speed, bolts collected
+    cur: 0,          // whose turn it is
     lv: null,
     scheme: SCHEMES[0],
     bolts: [],
@@ -169,11 +183,11 @@
   };
   const player = {};
 
-  function startLevel(n) {
+  function startLevel(n, got) {
     game.level = n;
     game.lv = generateLevel(n);
     game.scheme = SCHEMES[(n - 1) % SCHEMES.length];
-    game.bolts = game.lv.bolts.map((b) => ({ ...b, got: false }));
+    game.bolts = game.lv.bolts.map((b, i) => ({ ...b, got: !!(got && got[i]) }));
     game.crawlers = game.lv.crawlers.map((c) => ({ ...c }));
     spawnPlayer(true);
     game.state = 'intro';
@@ -185,23 +199,74 @@
     const s = game.lv.start;
     for (const k of Object.keys(player)) delete player[k];
     Object.assign(player, Player.create(s.x * TILE + TILE / 2, s.row * TILE, s.x < W / 2 ? 1 : -1, arriving), { stepCount: 0, climbNote: 0 });
+    // Where each part of the robot flies in from when it assembles.
+    player.pieceStarts = PIECES.map(() => {
+      const a = Math.random() * Math.PI * 2, d = 70 + Math.random() * 90;
+      const sx = Math.max(-player.x + 4, Math.min(SCREEN_W - player.x - 4, Math.cos(a) * d));
+      const sy = Math.max(16 - player.y, Math.min(SCREEN_H - player.y, Math.sin(a) * d));
+      return { dx: sx, dy: sy, arc: (Math.random() - 0.5) * 50 };
+    });
     game.sparks = [];
     game.warnings = [];
     game.sparkTimer = game.lv.sparkInterval;
-    game.graceTimer = 2;
+    game.graceTimer = 3;
   }
 
   function newGame() {
-    game.score = 0;
-    game.lives = 3;
+    const m = game.menu;
+    game.players = m.speeds.slice(0, m.players).map((speed) => ({ score: 0, lives: 3, level: 1, speed, got: null }));
     sound.stop();
-    startLevel(1);
+    loadTurn(0);
+    startLevel(game.level, null);
+  }
+
+  // Hot-seat turns: the current player's numbers live on game.* while they play.
+  function saveTurn() {
+    const P = game.players[game.cur];
+    Object.assign(P, { score: game.score, lives: game.lives, level: game.level, speed: game.speed, got: game.bolts.map((b) => b.got) });
+  }
+  function loadTurn(i) {
+    const P = game.players[i];
+    game.cur = i;
+    Object.assign(game, { score: P.score, lives: P.lives, level: P.level, speed: P.speed });
+  }
+  function nextPlayer() {
+    const n = game.players.length;
+    for (let k = 1; k <= n; k++) {
+      const i = (game.cur + k) % n;
+      if (game.players[i].lives >= 0) return i;
+    }
+    return -1;
   }
 
   function toTitle() {
     game.state = 'title';
     game.lv = null;
+    game.titleTime = 0;
+    const saved = loadMenu();
+    game.menu = { step: 'players', value: saved.players, players: saved.players, cur: 0, speeds: saved.speeds.slice() };
     sound.song('title');
+  }
+
+  // Title-screen questions, answered with a number key, or with left/right and fire.
+  function updateMenu() {
+    const m = game.menu;
+    const max = m.step === 'players' ? 4 : 8;
+    let pick = 0;
+    for (let n = 1; n <= max; n++) if (hit('Digit' + n, 'Numpad' + n)) pick = n;
+    if (hit('ArrowLeft', 'KeyA', 'ArrowDown', 'KeyS')) { m.value = Math.max(1, m.value - 1); sound.sfx('climb', 60 + m.value); }
+    if (hit('ArrowRight', 'KeyD', 'ArrowUp', 'KeyW')) { m.value = Math.min(max, m.value + 1); sound.sfx('climb', 60 + m.value); }
+    if (!pick && hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) pick = m.value;
+    if (!pick) return;
+    sound.sfx('bolt');
+    if (m.step === 'players') {
+      m.players = pick; m.step = 'speed'; m.cur = 0; m.value = m.speeds[0];
+    } else {
+      m.speeds[m.cur] = pick;
+      if (++m.cur < m.players) { m.value = m.speeds[m.cur]; return; }
+      game.speed = m.speeds[0]; saveSpeed(); saveMenu();
+      newGame();
+    }
   }
 
   function solidAt(c, r) {
@@ -250,6 +315,9 @@
       else if (e === 'catch') sound.sfx('land');
       else if (e === 'died' && game.state === 'play') startDying();
       else if (e === 'dazed') sound.sfx('dazed');
+      else if (e === 'bounce') sound.sfx('land');
+      else if (e === 'clank') sound.sfx('clank');
+      else if (e === 'power') sound.sfx('power');
       else if (e === 'done') game.timer = 0;
     }
   }
@@ -348,10 +416,8 @@
         if (game.timer <= 0) toTitle();
         break;
       case 'title':
-        if (hit('ArrowLeft', 'KeyA')) { game.speed = Math.max(1, game.speed - 1); saveSpeed(); sound.sfx('climb', 60 + game.speed); }
-        if (hit('ArrowRight', 'KeyD')) { game.speed = Math.min(8, game.speed + 1); saveSpeed(); sound.sfx('climb', 60 + game.speed); }
-        for (let n = 1; n <= 8; n++) if (pressed['Digit' + n]) { game.speed = n; saveSpeed(); }
-        if (input.start()) newGame();
+        game.titleTime += dt;
+        updateMenu();
         break;
       case 'intro':
         game.timer -= dt;
@@ -368,23 +434,29 @@
         game.timer -= dt;
         if (game.timer <= 0) {
           game.lives -= 1;
-          if (game.lives < 0) {
+          saveTurn();
+          const next = nextPlayer();
+          if (next < 0) {
             game.state = 'over';
             game.timer = 1;
             sound.song('over');
-            if (game.score > game.hi) {
-              game.hi = game.score;
+            const best = Math.max(...game.players.map((P) => P.score));
+            if (best > game.hi) {
+              game.hi = best;
               try { localStorage.setItem('boltwalker.hi', String(game.hi)); } catch (e) { /* storage unavailable */ }
             }
-          } else {
-            spawnPlayer(true);
+          } else if (next === game.cur) {
+            spawnPlayer(true); // same player again: the new life assembles where the level starts
             game.state = 'play';
+          } else {
+            loadTurn(next); // next player's turn, on their own level with their own bolts
+            startLevel(game.level, game.players[next].got);
           }
         }
         break;
       case 'clear':
         game.timer -= dt;
-        if (game.timer <= 0) startLevel(game.level + 1);
+        if (game.timer <= 0) startLevel(game.level + 1, null);
         break;
       case 'over':
         game.timer -= dt;
@@ -447,14 +519,49 @@
     }
   }
 
+  // Parts of the standing robot, as [x, y, w, h] in sprite pixels, in the order
+  // they fly in: feet first, antenna last.
+  const PIECES = [[0, 10, 8, 2], [8, 10, 8, 2], [4, 9, 8, 1], [4, 6, 8, 3], [0, 6, 4, 3], [12, 6, 4, 3], [4, 2, 8, 4], [6, 0, 4, 2]];
+
   function drawPlayer() {
     if (game.state === 'over') return;
     const p = player;
     const ps = Player.pose(p);
+    if (ps.name === 'assemble') { drawAssembly(p, ps.clock); return; }
     const img = sprite(ps.name, K.LGREEN, SHARED.player, ps.flip, ps.rot);
     // Feet on p.y; rotated tumble frames are centred on the body instead.
     const top = ps.rot ? p.y - 6 - img.height / 2 : p.y - img.height;
-    ctx.drawImage(img, S(p.x - img.width / 2), SY(top));
+    const x0 = S(p.x - img.width / 2), y0 = SY(top);
+    ctx.drawImage(img, x0, y0);
+    if (ps.eyes !== undefined) { // powering up: the eyes flash
+      ctx.fillStyle = C64[ps.eyes ? K.WHITE : K.YELLOW];
+      ctx.fillRect(x0 + 4, y0 + 3, 2, 1);
+      ctx.fillRect(x0 + 10, y0 + 3, 2, 1);
+    }
+  }
+
+  function drawAssembly(p, clock) {
+    if (game.state !== 'play') return; // parts start flying once play begins
+    const img = sprite('stand', K.LGREEN, SHARED.player);
+    const fx = p.x - img.width / 2, fy = p.y - img.height;
+    const { stagger, flight } = Player.ASSEMBLY;
+    PIECES.forEach(([sx, sy, w, h], k) => {
+      const t = (clock - k * stagger) / flight;
+      if (t < 0) return;
+      const st = p.pieceStarts[k];
+      const e = t >= 1 ? 1 : 1 - Math.pow(1 - t, 3); // fast, then easing into place
+      const len = Math.hypot(st.dx, st.dy) || 1;
+      const bow = st.arc * Math.sin(Math.PI * e);   // swing in on a curve
+      const ox = st.dx * (1 - e) - (st.dy / len) * bow;
+      const oy = st.dy * (1 - e) + (st.dx / len) * bow;
+      const dx = S(fx + sx + ox), dy = SY(fy + sy + oy);
+      ctx.drawImage(img, sx, sy, w, h, dx, dy, w, h);
+      if (t >= 1 && t < 1 + 6 / flight) { // a spark where it clanks into place
+        ctx.fillStyle = C64[K.WHITE];
+        ctx.fillRect(dx - 1, dy - 1, 1, 1);
+        ctx.fillRect(dx + w, dy + h, 1, 1);
+      }
+    });
   }
 
   function drawCrawlers() {
@@ -502,48 +609,93 @@
     text(ctx, 'LEVEL ' + pad(game.level, 2), OX + 31 * 8, OY, K.YELLOW);
     const left = game.bolts.filter((b) => !b.got).length;
     text(ctx, 'BOLTS ' + pad(left, 2), OX, OY + 8, K.CYAN);
+    if (game.players.length > 1) text(ctx, 'PLAYER ' + (game.cur + 1), OX + 16 * 8, OY + 8, K.LGREEN);
     for (let i = 0; i < Math.max(0, game.lives); i++) {
       ctx.drawImage(sprite('life', K.LGREEN, SHARED.player), OX + SCREEN_W - 14 - i * 14, OY + 10);
     }
   }
 
-  // Raster bars: horizontal colour bands cycling behind the title, as on C64 intros.
-  const BAR = [K.BLUE, K.LBLUE, K.CYAN, K.WHITE, K.CYAN, K.LBLUE, K.BLUE, K.PURPLE, K.LRED, K.YELLOW, K.WHITE, K.YELLOW, K.LRED, K.PURPLE];
-  function drawRasterBars(y0, h) {
-    for (let y = 0; y < h; y++) {
-      const c = BAR[(y + Math.floor(game.time * 30)) % BAR.length];
-      ctx.fillStyle = C64[c];
-      ctx.fillRect(OX, OY + y0 + y, SCREEN_W, 1);
-    }
-  }
+  const BANNER = [K.WHITE, K.YELLOW, K.ORANGE, K.LRED, K.RED, K.PURPLE, K.BLUE, K.LBLUE, K.CYAN, K.LGREEN, K.GREEN, K.BROWN, K.GREY, K.LGREY, K.DGREY];
+  const BANNER_L = 6, BANNER_R = 33; // columns of the rainbow bar
 
+  function textAt(str, col, row, colour) { text(ctx, str, OX + col * 8, OY + row * 8, colour); }
+  function cell(col, row, colour) { ctx.fillStyle = C64[colour]; ctx.fillRect(OX + col * 8, OY + row * 8, 8, 8); }
+
+  // The title, laid out like a C64 text screen: 40 columns by 25 rows.
   function drawTitle() {
-    drawRasterBars(20, 36);
-    ctx.fillStyle = C64[K.BLACK];
-    ctx.fillRect(OX + 72, OY + 26, 176, 24);
-    centre('BOLTWALKER', 3.5, K.YELLOW, 2);
-    centre('AN ENDLESS GIRDER CLIMB', 8, K.LGREY);
-    // Little demo row: bolt, robot, crawler.
-    ctx.drawImage(sprite('bolt', Math.floor(game.time * 6) % 2 ? K.YELLOW : K.ORANGE, SHARED.bolt), OX + 108, OY + 91);
-    text(ctx, '100', OX + 120, OY + 92, K.WHITE);
-    const walk = ['walk1', 'stand', 'walk2', 'stand'][Math.floor(game.time * 8) % 4];
-    ctx.drawImage(sprite(walk, K.LGREEN, SHARED.player), OX + 158, OY + 85);
-    ctx.drawImage(sprite(Math.floor(game.time * 8) % 2 ? 'crawler1' : 'crawler2', K.PURPLE, SHARED.crawler), OX + 190, OY + 95);
-    centre('COLLECT EVERY BOLT', 14, K.WHITE);
-    centre('DODGE SPARKS AND CRAWLERS', 15, K.WHITE);
-    centre("DON'T FALL TOO FAR", 16, K.WHITE);
-    if (Math.floor(game.time * 2) % 2 === 0) centre('PRESS SPACE TO PLAY', 20, K.LGREEN);
-    centre('SPEED ' + game.speed + '  (1 FAST - 8 SLOW)', 18, K.YELLOW);
-    centre('ARROWS MOVE/CLIMB  Z JUMP', 22, K.GREY);
-    centre('LEFT/RIGHT SPEED  P PAUSE  M SOUND', 23, K.GREY);
-    if (game.hi) centre('HI SCORE ' + pad(game.hi, 6), 11, K.CYAN);
-    if (sound.muted) centre('SOUND OFF - PRESS M', 10, K.LRED);
-    else if (!sound.running && Math.floor(game.time * 2) % 2) centre('TAP OR CLICK HERE FOR SOUND', 10, K.LRED);
+    const t = game.titleTime;
+    const blink = Math.floor(game.time * 3) % 2 === 0;
+    centre('A LOVE LETTER', 1, K.WHITE);
+    centre('TO THE C64', 3, K.WHITE);
+
+    drawTitleRobot(t); // behind the bar, so it seems to climb out of it
+
+    // Rainbow bar in inverse letters; its stripes drift slowly.
+    const shift = Math.floor(t * 6);
+    for (let c = BANNER_L; c <= BANNER_R; c++) {
+      const col = BANNER[(c + shift) % BANNER.length];
+      for (let r = 6; r <= 8; r++) cell(c, r, col);
+    }
+    const name = 'BOLTWALKER';
+    const nc = Math.floor((40 - name.length) / 2);
+    for (let i = 0; i < name.length; i++) textAt(name[i], nc + i, 7, K.BLACK);
+
+    centre('(C) 2026', 11, K.CYAN);
+    centre('AN ENDLESS GIRDER CLIMB', 12, K.CYAN);
+    centre('HI SCORE ' + pad(game.hi, 6), 14, K.ORANGE);
+    for (let c = 4; c <= 35; c++) cell(c, 16, K.GREEN);
+
+    // The questions. Answered ones show their number; the current one blinks.
+    const m = game.menu;
+    const answer = (val, active, col, row, colour) => {
+      if (active) {
+        if (blink) { cell(col, row, colour); textAt(String(val), col, row, K.BLACK); } else textAt(String(val), col, row, colour);
+      } else if (val) textAt(String(val), col, row, colour);
+    };
+    textAt('NUMBER OF PLAYERS (1-4) ?', 8, 18, K.LBLUE);
+    answer(m.step === 'players' ? m.value : m.players, m.step === 'players', 34, 18, K.LBLUE);
+    for (let i = 0; i < 4; i++) {
+      const used = m.step === 'players' || i < m.players;
+      const colour = used ? K.PURPLE : K.DGREY;
+      textAt('PLAYER #' + (i + 1) + ' SPEED (1-8) ?', 9, 20 + i, colour);
+      const done = m.step === 'speed' && i < m.cur;
+      const active = m.step === 'speed' && i === m.cur;
+      if (used && (done || active)) answer(active ? m.value : m.speeds[i], active, 33, 20 + i, colour);
+    }
+    // Colour-cycling arrow pointing at the current question.
+    const arrowRow = m.step === 'players' ? 18 : 20 + m.cur;
+    ctx.drawImage(sprite('arrow', C64_CYCLE[Math.floor(game.time * 30) % C64_CYCLE.length], SHARED.bolt), OX + 8, OY + arrowRow * 8 + 1);
+
+    if (sound.muted) centre('SOUND OFF - PRESS M', 24, K.LRED);
+    else if (!sound.running && blink) centre('TAP OR CLICK HERE FOR SOUND', 24, K.LRED);
+    else centre('LEFT/RIGHT TO CHANGE  FIRE TO PICK', 24, K.DGREY);
+  }
+  const C64_CYCLE = [K.WHITE, K.RED, K.CYAN, K.PURPLE, K.GREEN, K.BLUE, K.YELLOW, K.ORANGE, K.BROWN, K.LRED, K.DGREY, K.GREY, K.LGREEN, K.LBLUE, K.LGREY];
+
+  // The robot rises out of the bar in its spread-arms pose, then paces along the top of it.
+  function drawTitleRobot(t) {
+    const top = OY + 6 * 8;                  // top edge of the bar
+    const left = OX + BANNER_L * 8 + 8, right = OX + (BANNER_R + 1) * 8 - 24;
+    const RISE = 2.5;
+    let img, x, y;
+    if (t < RISE) {
+      img = sprite('arrive', K.LGREEN, SHARED.player);
+      x = left; y = top - img.height * Math.min(1, t / RISE);
+    } else {
+      const span = right - left, pxs = 20;   // pixels per second, a slow amble
+      const d = ((t - RISE) * pxs) % (span * 2);
+      const goingRight = d < span;
+      x = goingRight ? left + d : right - (d - span);
+      const step = Math.floor(x / 4) % 2;
+      img = sprite(step ? 'walk1' : 'walk2', K.LGREEN, SHARED.player, !goingRight);
+      y = top - img.height;
+    }
+    ctx.drawImage(img, Math.round(x), Math.round(y));
   }
 
   function draw() {
     if (game.state === 'loading') drawLoadingBorder();
-    else drawBorder(game.state === 'boot' || game.state === 'title' ? K.LBLUE : game.scheme.border);
+    else drawBorder(game.state === 'boot' ? K.LBLUE : game.state === 'title' ? K.GREEN : game.scheme.border);
 
     switch (game.state) {
       case 'boot':
@@ -573,7 +725,8 @@
     };
     switch (game.state) {
       case 'intro':
-        box([11, 13]);
+        box([10, 13]);
+        if (game.players.length > 1) centre('PLAYER #' + (game.cur + 1), 10, K.LGREEN);
         centre('LEVEL ' + game.level, 11, K.YELLOW);
         centre('GET READY', 13, Math.floor(game.time * 4) % 2 ? K.WHITE : K.LGREY);
         break;
@@ -582,12 +735,14 @@
         centre('LEVEL CLEAR!', 11, K.YELLOW);
         centre('BONUS ' + game.bonus, 13, K.WHITE);
         break;
-      case 'over':
-        box([10, 14]);
-        centre('GAME OVER', 10, K.LRED);
-        centre('REACHED LEVEL ' + game.level, 12, K.WHITE);
-        if (game.timer <= 0 && Math.floor(game.time * 2) % 2 === 0) centre('PRESS SPACE', 14, K.LGREEN);
+      case 'over': {
+        const n = game.players.length;
+        box([9, 14 + n]);
+        centre('GAME OVER', 9, K.LRED);
+        game.players.forEach((P, i) => centre((n > 1 ? 'PLAYER #' + (i + 1) + '  ' : '') + pad(P.score, 6) + '  LEVEL ' + pad(P.level, 2), 11 + i, K.WHITE));
+        if (game.timer <= 0 && Math.floor(game.time * 2) % 2 === 0) centre('PRESS FIRE', 13 + n, K.LGREEN);
         break;
+      }
     }
     if (game.paused && game.state === 'play') { box([12, 12]); centre('PAUSED', 12, K.WHITE); }
   }

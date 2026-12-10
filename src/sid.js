@@ -162,6 +162,8 @@
       },
       warn: { ad: 0x00, sr: 0xf0, gate: 9, pw: 0x800, table: [{ w: SAW }, { w: SAW }, { w: SAW }, { w: 0 }, { w: 0 }, { w: SAW }, { w: SAW }, { w: SAW }, { w: 0 }] },
       spark: { ad: 0x04, sr: 0x00, table: [{ w: NOISE }], slide: -1.2, gate: 1 },
+      clank: { ad: 0x03, sr: 0x00, gate: 2, pw: 0x300, table: [{ w: NOISE, f: 0x5000 }, { w: PULSE }, { w: PULSE, n: -5 }] },
+      power: { ad: 0x05, sr: 0x99, gate: 22, pw: 0x400, pwSweep: 0x60, table: [{ w: PULSE }], arp: [0, 4, 7, 12], slide: 0.25 },
       twinkle: { ad: 0x00, sr: 0x99, gate: 30, table: [{ w: TRI }], arp: [0, 7, 12, 19, 24, 19, 12, 7] },
       die: {
         ad: 0x00, sr: 0xfa, gate: 48,
@@ -179,6 +181,8 @@
       spark: { inst: 'spark', note: note('c7'), len: 22, voice: 0 },
       die: { inst: 'die', note: note('c5'), len: 80, voice: 2 },
       dazed: { inst: 'twinkle', note: note('c6'), len: 60, voice: 1 },
+      clank: { inst: 'clank', note: note('g3'), len: 6, voice: 0 },
+      power: { inst: 'power', note: note('c4'), len: 40, voice: 2 },
     };
 
     // ---------------------------------------------------------------- songs

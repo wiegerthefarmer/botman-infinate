@@ -28,16 +28,30 @@ measured from a 1983 C64 game of this genre:
 - **Climb:** 2 pixels a step through a four-pose limb cycle.
 - **Jump:** a fixed arc, 12 pixels high and 44 long, with no steering once airborne.
   Fire alone jumps straight up.
-- **Ladders:** a jump that passes a ladder catches it.
+- **Ladders:** a jump that passes a ladder catches it. You can jump off a ladder
+  at any height: a direction and fire leaps off, up and fire hops straight up.
 - **Fall:** straight down. One floor is survivable; two are fatal.
-- **Death:** the robot tumbles, plunges through every girder to the bottom of the
-  screen, bounces once, and lies dazed with stars over its head. The next life
-  arrives in a spread-arms pose.
+- **Death:** each girder the robot falls onto knocks it into a spinning bounce,
+  in place or sideways. Between girders it plummets, falling through everything to
+  the bottom of the screen, where it bounces once more and lies dazed with stars
+  over its head.
+- **New life:** the robot assembles itself. Its parts fly in from all around,
+  feet first, clank into place, and its eyes power up.
 - **Sparks:** they drift in from an edge and, once lined up with the robot, turn
   90° and dive straight at it.
-- **Speed (1–8):** chosen on the title screen. It is the number of video frames
-  between steps (60 a second, as on a North American C64), so 1 is fastest.
-  Sparks and crawlers keep pace.
+- **Speed (1–8):** chosen per player on the title screen. It is the number of
+  video frames between steps (60 a second, as on a North American C64), so 1 is
+  fastest. Sparks and crawlers keep pace.
+
+## Title screen and players
+
+The title screen asks two questions, in the manner of early-80s C64 games:
+- **NUMBER OF PLAYERS (1–4):** players take turns. When one loses a life, the next
+  player plays their own level with their own score.
+- **PLAYER #n SPEED (1–8):** one for each player.
+
+Answer with a number key, or with left/right and fire, which also works on a
+joystick or a touch screen.
 
 ## Play
 
@@ -67,7 +81,7 @@ Falling one floor is fine, but falling two will scrap your robot.
 | File | What it does |
 | --- | --- |
 | `src/level.js` | Seeded level generator, plus a reachability check that every level must pass |
-| `src/player.js` | Step-based movement: walking, climbing, jumping, falling, dying |
+| `src/player.js` | Step-based movement: walking, climbing, jumping, falling, dying, assembling |
 | `src/sid.js` | SID chip emulation, music/sfx driver, instruments and songs |
 | `src/gfx.js` | C64 palette, 8×8 font, sprite and tile artwork |
 | `src/game.js` | Game loop, physics, enemies, screens |
