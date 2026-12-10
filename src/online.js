@@ -105,6 +105,29 @@
         .map((r) => clean({ id: r.document.name, ...plain(r.document.fields) }));
     }
 
+    // The latest runs anyone has played, newest first, without their recordings:
+    // each with its replay code (its document's name), to watch or challenge.
+    async function recentRuns(limit = 12) {
+      if (!on) return null;
+      const query = {
+        structuredQuery: {
+          from: [{ collectionId: 'runs' }],
+          select: { fields: ['name', 'score', 'level', 'code', 'speeds', 'created'].map((fieldPath) => ({ fieldPath })) },
+          orderBy: [{ field: { fieldPath: 'created' }, direction: 'DESCENDING' }],
+          limit,
+        },
+      };
+      const rows = await call(`${base}:runQuery?${key}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(query),
+      });
+      return (Array.isArray(rows) ? rows : [])
+        .filter((r) => r && r.document && /\/runs\/[0-9]{12}$/.test(r.document.name))
+        .map((r) => {
+          const f = plain(r.document.fields), id = r.document.name.slice(-12);
+          return { ...clean({ ...f, run: id }), id, when: f.created ? Date.parse(f.created) : 0 };
+        });
+    }
+
     // Presence: each browser keeps one small document up to date while its page is
     // open; whoever was seen in the last PRESENT_MS counts as playing now.
     async function ping(id) {
@@ -137,7 +160,7 @@
       return Number.isFinite(n) ? n : null;
     }
 
-    return { on, submit, top, fetchRun, ping, countPlayers };
+    return { on, submit, top, fetchRun, recentRuns, ping, countPlayers };
   }
 
   const api = { create };
