@@ -51,6 +51,17 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Who is playing now: one document per browser, holding when it was last seen.
+    match /presence/{id} {
+      allow read: if true;
+      allow create, update: if id.matches('^[0-9a-f]{20}$')
+        && request.resource.data.keys().hasOnly(['seen'])
+        && request.resource.data.seen is timestamp
+        && request.resource.data.seen > request.time - duration.value(10, 'm')
+        && request.resource.data.seen < request.time + duration.value(10, 'm');
+      allow delete: if false;
+    }
+
     // One table per daily run, named daily-YYYY-MM-DD; only that day's code may go in it.
     match /{board}/{row} {
       allow read: if board.matches('^daily-[0-9]{4}-[0-9]{2}-[0-9]{2}$');

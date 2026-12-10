@@ -207,7 +207,7 @@ npm start        # then visit http://localhost:8000
 | ← → or A D | walk (on the title screen: change speed) |
 | ↑ ↓ or W S | climb ladders |
 | Z, X or Space | jump |
-| P / Esc | pause (then Resume, Restart run or Quit to title, by keys or by clicking; R restarts and Q quits at once) |
+| P / Esc | pause (then Resume, Save and quit, Restart run or Quit to title; R restarts and Q quits at once). Saved runs come back under CONTINUE SAVED RUN on the title screen. Extra life every 5,000 points and for every fifth level cleared (up to 6) |
 | B | boss key: hides the game behind a dull spreadsheet, paused and silent; B again to come back |
 | M | sound on/off |
 | T | next title tune (on the title screen) |
