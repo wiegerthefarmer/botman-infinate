@@ -44,11 +44,50 @@ test('every song has tracks of equal length', () => {
   }
 });
 
-test('the title opens with the plain organ part, then moves on to the full theme', () => {
+test('the title opens with the organ chords, then moves on to the full theme', () => {
   const e = new M.Engine(44100);
   e.command({ cmd: 'song', name: 'title' });
   e.render(new Float32Array(44100 * 5));
   assert.strictEqual(e.song.def, M.SONGS.title);
   e.render(new Float32Array(44100 * 25));
   assert.strictEqual(e.song.def, M.SONGS.titleMain);
+});
+
+test('generated themes are well formed and play within range', () => {
+  for (let i = 0; i < 60; i++) {
+    const t = M.makeTheme(i);
+    for (const song of [t.intro, t.main]) {
+      const lens = song.tracks.map((x) => x.length);
+      assert.ok(lens.every((l) => l === lens[0]), `tune ${i}: ${lens}`);
+      for (const tr of song.tracks) for (const tok of tr) if (tok && !tok.off) assert.ok(tok.n >= 24 && tok.n <= 96, `tune ${i}: note ${tok.n}`);
+    }
+  }
+  for (const i of [0, 5, 17]) {
+    const e = new M.Engine(44100);
+    e.command({ cmd: 'theme', index: i });
+    const b = new Float32Array(44100 * 4);
+    e.render(b);
+    let sum = 0;
+    for (const x of b) { assert.ok(Number.isFinite(x) && Math.abs(x) <= 1); sum += x * x; }
+    assert.ok(Math.sqrt(sum / b.length) > 0.02, 'tune ' + i + ' is audible');
+  }
+});
+
+test("each opening walks once through its theme's own chords, then the theme starts", () => {
+  for (const i of [0, 1, 2, 9]) {
+    const t = M.makeTheme(i);
+    const bass = t.intro.tracks[0].filter((tok) => tok && !tok.off).map((tok) => tok.n % 12);
+    assert.deepStrictEqual(bass, t.spec.chords.map(([root]) => root), 'tune ' + i);
+    const e = new M.Engine(44100);
+    e.command({ cmd: 'theme', index: i });
+    const seconds = (t.intro.tracks[0].length * t.intro.speed) / 50;
+    e.render(new Float32Array(Math.ceil(44100 * (seconds + 1))));
+    assert.strictEqual(e.song.def, e.custom.main, 'tune ' + i + ' moved on to its main theme');
+  }
+});
+
+test('different tune numbers give different themes', () => {
+  const sigs = new Set();
+  for (let i = 1; i <= 20; i++) sigs.add(JSON.stringify(M.themeSpec(i).melodyA));
+  assert.ok(sigs.size >= 18);
 });

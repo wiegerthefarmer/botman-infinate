@@ -164,6 +164,21 @@
   function saveScores() {
     try { localStorage.setItem('boltwalker.scores', JSON.stringify(game.scores)); } catch (e) { /* storage unavailable */ }
   }
+  // Title music: tune 0 is the original theme, every later number a generated one.
+  function loadTune() {
+    try {
+      const raw = localStorage.getItem('botman.tune');
+      const v = raw === null ? NaN : Number(raw);
+      return Number.isInteger(v) && v >= 0 ? v : -1; // -1: nothing played yet, so the first tune is 0
+    } catch (e) { return -1; }
+  }
+  function playNextTune() {
+    game.tune = game.tune + 1;
+    try { localStorage.setItem('botman.tune', String(game.tune)); } catch (e) { /* storage unavailable */ }
+    sound.theme(game.tune);
+    game.tuneShown = 3; // seconds to show "TUNE n" on the title
+  }
+
   // Your initials, remembered from the first time you make the table.
   function loadName() { try { return (localStorage.getItem('botman.name') || '').slice(0, 3); } catch (e) { return ''; } }
   function saveName(n) { try { localStorage.setItem('botman.name', n); } catch (e) { /* storage unavailable */ } }
@@ -227,6 +242,9 @@
     frame: 0,
   };
   const player = {};
+  game.tune = loadTune();
+  game.tuneShown = 0;
+  game.demo = { music: false };
   game.scores = loadScores();
   game.hi = game.scores.length ? game.scores[0].score : 0;
 
@@ -319,7 +337,7 @@
 
   function endReplay() {
     game.replay = null;
-    if (game.replayBack) { const tab = game.replayBack; game.replayBack = null; sound.song('title'); showScores(30, false, tab); }
+    if (game.replayBack) { const tab = game.replayBack; game.replayBack = null; sound.theme(game.tune); showScores(30, false, tab); }
     else openReplays(true);
   }
 
@@ -436,7 +454,7 @@
     game.state = 'replays';
     game.lv = null;
     game.rv = { list: loadReplays(), sel: 0 };
-    if (restartMusic) sound.song('title');
+    if (restartMusic) sound.theme(game.tune);
   }
 
   function updateReplays() {
@@ -585,7 +603,7 @@
     game.titleIdle = 0;
     const saved = loadMenu();
     game.menu = { step: 'mode', value: 1, players: saved.players, cur: 0, speeds: saved.speeds.slice(), run: null };
-    if (!keepMusic) sound.song('title');
+    if (!keepMusic) playNextTune();
   }
 
   const MODES = ['NEW RUN', 'DAILY RUN', 'ENTER A RUN CODE', 'REPLAYS'];
@@ -840,17 +858,19 @@
     }
     switch (game.state) {
       case 'boot':
-        if (anyPressed) {
-          game.state = 'loading';
-          game.timer = 1.6;
-        }
+        // The first key or tap starts the demo's music (browsers only allow sound
+        // after one); the next goes on to the title.
+        if (anyPressed && !game.demo.music) { game.demo.music = true; playNextTune(); }
+        else if (anyPressed) { game.state = 'loading'; game.timer = 1.6; }
         break;
       case 'loading':
         game.timer -= dt;
-        if (game.timer <= 0) toTitle();
+        if (game.timer <= 0) toTitle(true);
         break;
       case 'title':
         game.titleTime += dt;
+        game.tuneShown = Math.max(0, game.tuneShown - dt);
+        if (hit('KeyT')) playNextTune();
         game.titleIdle = anyPressed ? 0 : game.titleIdle + dt;
         updateMenu();
         // Left alone, the title shows the high scores for a while, arcade style.
@@ -1157,6 +1177,77 @@
     else centre('LEFT/RIGHT TABLE  FIRE WATCH  ESC DONE', 23, K.GREY);
   }
 
+  // ---------- demo scene ----------
+  // In the style of a C64 crack intro: raster bars in the border, a starfield, a
+  // bouncing colour-cycled logo, a ring of dancing sprites and a sine scroller.
+  const STARS = Array.from({ length: 90 }, (_, i) => ({ x: (i * 97) % SCREEN_W, y: 4 + ((i * 53) % (SCREEN_H - 8)), layer: i % 3 }));
+  const SCROLL_TEXT = '          WIEGERTHEFARMER PRESENTS ...  BOTMAN INFINITE  ...  AN ENDLESS GIRDER CLIMB IN SIXTEEN GLORIOUS COLOURS' +
+    '  ...  SID MUSIC FROM THE BOTMAN TUNE MACHINE: A NEW TUNE EVERY TIME  ...  CLIMB, JUMP, DODGE THE SPARKS AND COLLECT EVERY BOLT' +
+    '  ...  GREETINGS TO EVERYONE WHO EVER TYPED LOAD"*",8,1 AND WAITED  ...  PRESS FIRE TO START  ...          ';
+  const RASTER = [K.BLUE, K.LBLUE, K.CYAN, K.WHITE, K.CYAN, K.LBLUE, K.BLUE, K.BLACK, K.BROWN, K.ORANGE, K.YELLOW, K.WHITE, K.YELLOW, K.ORANGE, K.BROWN, K.BLACK,
+    K.RED, K.LRED, K.PURPLE, K.WHITE, K.PURPLE, K.LRED, K.RED, K.BLACK];
+
+  function drawDemo() {
+    const t = game.time;
+    // raster bars across the whole picture; the screen is then cut out of them
+    for (let y = 0; y < CANVAS_H; y++) {
+      const k = Math.floor(y / 2 + Math.sin(t * 1.7 + y / 40) * 12 + t * 20);
+      ctx.fillStyle = C64[RASTER[((k % RASTER.length) + RASTER.length) % RASTER.length]];
+      ctx.fillRect(0, y, CANVAS_W, 1);
+    }
+    ctx.fillStyle = C64[K.BLACK];
+    ctx.fillRect(OX, OY, SCREEN_W, SCREEN_H);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(OX, OY, SCREEN_W, SCREEN_H);
+    ctx.clip();
+    // starfield, three speeds
+    for (const st of STARS) {
+      const speed = [12, 30, 70][st.layer];
+      const x = ((st.x - t * speed) % SCREEN_W + SCREEN_W) % SCREEN_W;
+      ctx.fillStyle = C64[[K.DGREY, K.GREY, K.WHITE][st.layer]];
+      ctx.fillRect(OX + Math.floor(x), OY + st.y, st.layer === 2 ? 2 : 1, 1);
+    }
+    // the logo: two lines of big letters, bouncing, each letter its own colour
+    const bounce = Math.abs(Math.sin(t * 2.2)) * 10;
+    [['BOTMAN', 14], ['INFINITE', 34]].forEach(([word, y0], line) => {
+      const x0 = OX + Math.floor((SCREEN_W - word.length * 16) / 2);
+      for (let i = 0; i < word.length; i++) {
+        const colour = BANNER[(i + line * 3 + Math.floor(t * 8)) % BANNER.length];
+        const wob = Math.sin(t * 3 + i * 0.6) * 2;
+        text(ctx, word[i], x0 + i * 16, OY + y0 + 18 - bounce + wob, colour, 2);
+      }
+    });
+    // a ring of robots, dancing
+    for (let k = 0; k < 8; k++) {
+      const a = t * 1.3 + (k * Math.PI * 2) / 8;
+      const x = OX + SCREEN_W / 2 + Math.cos(a) * 110 - 8;
+      const y = OY + 108 + Math.sin(a) * 18 - 6;
+      const pose = ['walk1', 'cheer', 'walk2', 'arrive'][(Math.floor(t * 6) + k) % 4];
+      ctx.drawImage(sprite(pose, [K.LGREEN, K.CYAN, K.YELLOW, K.LRED, K.PURPLE, K.ORANGE, K.LBLUE, K.WHITE][k], SHARED.player, Math.cos(a) < 0), Math.round(x), Math.round(y));
+    }
+    // copper bars behind the scroller
+    for (let y = 0; y < 26; y++) {
+      ctx.fillStyle = C64[[K.BLUE, K.BLUE, K.LBLUE, K.CYAN, K.WHITE, K.CYAN, K.LBLUE, K.BLUE][Math.floor((y + t * 20) % 8)]];
+      ctx.fillRect(OX, OY + 150 + y, SCREEN_W, 1);
+    }
+    ctx.fillStyle = C64[K.BLACK];
+    ctx.fillRect(OX, OY + 153, SCREEN_W, 20);
+    // the sine scroller
+    const pos = t * 90;
+    const first = Math.floor(pos / 16);
+    for (let i = 0; i < 22; i++) {
+      const idx = (first + i) % SCROLL_TEXT.length;
+      const x = i * 16 - (pos % 16);
+      const y = 155 + Math.sin((x + t * 160) / 45) * 6;
+      text(ctx, SCROLL_TEXT[idx], OX + Math.round(x), OY + Math.round(y), BANNER[(idx + Math.floor(t * 10)) % BANNER.length], 2);
+    }
+    ctx.restore();
+    const blink = Math.floor(t * 2) % 2 === 0;
+    if (!game.demo.music) { if (blink) centre('PRESS ANY KEY OR TAP FOR SOUND', 23, K.WHITE); }
+    else if (blink) centre('PRESS FIRE TO START', 23, K.YELLOW);
+  }
+
   // The title, laid out like a C64 text screen: 40 columns by 25 rows.
   function drawTitle() {
     const t = game.titleTime;
@@ -1178,6 +1269,7 @@
 
     const m = game.menu;
     centre('(C) 2026', 11, K.CYAN);
+    if (game.tuneShown > 0 || game.titleTime < 4) textAt('TUNE ' + pad(game.tune, 3), 31, 11, K.GREY);
     centre(m.run ? runLabel(m.run) : 'AN ENDLESS GIRDER CLIMB', 12, m.run ? K.YELLOW : K.CYAN);
     const best = game.scores[0];
     centre(best ? 'HI SCORE ' + pad(best.score, 6) + ' ' + best.name : 'HI SCORE ' + pad(0, 6), 14, K.ORANGE);
@@ -1288,13 +1380,13 @@
   }
 
   function draw() {
-    if (game.state === 'loading') drawLoadingBorder();
+    if (game.state === 'boot') { /* the demo draws its own border */ }
+    else if (game.state === 'loading') drawLoadingBorder();
     else drawBorder(game.state === 'boot' ? K.LBLUE : ['title', 'entry', 'scores', 'replays'].includes(game.state) ? K.GREEN : game.scheme.border);
 
     switch (game.state) {
       case 'boot':
-        centre('BOTMAN INFINITE', 9, K.LBLUE);
-        if (Math.floor(game.time * 2) % 2 === 0) centre('PRESS ANY KEY', 12, K.WHITE);
+        drawDemo();
         return;
       case 'loading':
         centre('LOADING', 12, K.WHITE);

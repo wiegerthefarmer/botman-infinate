@@ -221,13 +221,20 @@
       });
     }
 
-    // Original title theme: a minor progression Am F C G Am F G E.
-    function titleSong() {
-      const chords = [['a', 'm'], ['f', 'M'], ['c', 'M'], ['g', 'M'], ['a', 'm'], ['f', 'M'], ['g', 'M'], ['e', 'M']];
-      const bassBar = (r) => `K . ${r}2:bass ${r}3 S . ${r}2:bass ${r}3 K . ${r}2:bass ${r}3 S . ${r}3:bass ${r}2`;
-      const arpBar = (r, q) => `${r}4:${q === 'm' ? 'arpMin' : 'arpMaj'} . . . . . ${r}4 . . . - . ${r}4 . . -`;
-      const melodyA = [
-        'a4:lead . . . c5 . e5 . d5 . c5 . a4 . . -',
+    // ---------------------------------------------------------------- title themes
+    // A theme is a spec: eight chords, a bass style, an arpeggio rhythm and two
+    // eight-bar melodies. From it come the main arrangement and its opening (one
+    // pass of the same chords on plain organ, voices entering one at a time).
+    // Tune 0 is written by hand; every other tune number is generated from its seed.
+    const PCS = ['c', 'c#', 'd', 'd#', 'e', 'f', 'f#', 'g', 'g#', 'a', 'a#', 'b'];
+    const nn = (n) => PCS[((n % 12) + 12) % 12] + Math.floor(n / 12);
+    const pcOf = (name) => note(name + '0');
+
+    const THEME0 = {
+      speed: 6, bass: 'bounce', arps: 'syncop', leads: ['lead', 'lead2'],
+      chords: [['a', 'm'], ['f', 'M'], ['c', 'M'], ['g', 'M'], ['a', 'm'], ['f', 'M'], ['g', 'M'], ['e', 'M']].map(([r, q]) => [pcOf(r), q]),
+      melodyA: [
+        'a4 . . . c5 . e5 . d5 . c5 . a4 . . -',
         'c5 . . . a4 . c5 . f5 . e5 . c5 . . -',
         'e5 . . . g5 . e5 . c5 . d5 . e5 . . -',
         'd5 . . . b4 . g4 . b4 . d5 . g5 . . -',
@@ -235,9 +242,9 @@
         'f5 . . . e5 . c5 . a4 . c5 . f5 . . -',
         'g5 . . . f5 . d5 . b4 . d5 . g5 . . .',
         'g#5 . . . . . e5 . b4 . e5 . g#4 . . -',
-      ];
-      const melodyB = [
-        'e5:lead2 . a5 . e5 . a5 . c6 . b5 . a5 . e5 .',
+      ],
+      melodyB: [
+        'e5 . a5 . e5 . a5 . c6 . b5 . a5 . e5 .',
         'f5 . a5 . f5 . a5 . c6 . a5 . f5 . c5 .',
         'g5 . e5 . c5 . e5 . g5 . c6 . g5 . e5 .',
         'd5 . g5 . b5 . d6 . b5 . g5 . d5 . b4 .',
@@ -245,48 +252,161 @@
         'f5 . . . a5 . . . c6 . . . a5 . . .',
         'b5 . . . d6 . . . g5 . . . b5 . d6 .',
         'e6 . . . . . . . - . . . e5 . g#5 .',
-      ];
-      const rest = '- . . . . . . . . . . . . . . .';
-      const intro = [chords[0], chords[0]];
-      const bass = [...intro, ...chords, ...chords].map(([r]) => bassBar(r)).join(' ');
-      const arps = [...intro, ...chords, ...chords].map(([r, q]) => arpBar(r, q)).join(' ');
-      const lead = [rest, rest, ...melodyA, ...melodyB].join(' ');
-      return { speed: 6, loopRow: 32, tracks: [parse(bass), parse(arps), parse(lead)], filter: { mask: 1, cutoff: 0x2a0, res: 11, mode: LP, wobble: 0x120 } };
+      ],
+    };
+
+    function mulberry(seed) {
+      let a = seed >>> 0;
+      return () => {
+        a = (a + 0x6d2b79f5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
     }
 
-    // The opening: voices enter one at a time on a held chord, then plain block
-    // chords restruck together, before the full arrangement takes over.
-    function titleIntro() {
-      const held = (n, wait, len) => ['- '.repeat(wait).trim(), n + ':organ', '. '.repeat(len - 1).trim()].filter(Boolean).join(' ');
-      const opening = [
-        held('a2', 0, 32) + ' ' + held('f2', 0, 32),
-        held('e4', 8, 24) + ' ' + held('c4', 8, 24),
-        held('a4', 16, 8) + ' ' + held('c5', 0, 8) + ' ' + held('a4', 16, 8) + ' ' + held('f4', 0, 8),
-      ];
-      // Block chords, one row each: bass, inner voice, tune on top.
-      const chords = [
-        ['a2', 'c4', 'e5 e5 e5 e5 d5 d5 c5 c5'],
-        ['f2', 'a3', 'c5 c5 c5 c5 a4 a4 c5 c5'],
-        ['c3', 'e4', 'e5 e5 g5 g5 e5 e5 c5 c5'],
-        ['g2', 'd4', 'd5 d5 d5 d5 b4 b4 d5 d5'],
-        ['a2', 'c4', 'e5 e5 e5 e5 a5 a5 g5 g5'],
-        ['f2', 'a3', 'f5 f5 e5 e5 c5 c5 a4 a4'],
-        ['g2', 'b3', 'b4 b4 d5 d5 g5 g5 f5 f5'],
-        ['e2', 'g#3', 'e5 . . . g#4 . . -'],
-      ];
-      const v1 = chords.map(([b]) => `${b}:organHit ${b} ${b} ${b} ${b} ${b} ${b} ${b}`).join(' ');
-      const v2 = chords.map(([, m]) => `${m}:organHit ${m} ${m} ${m} ${m} ${m} ${m} ${m}`).join(' ');
-      const v3 = chords.map(([, , t], i) => (i === 0 ? t.replace(/^(\S+)/, '$1:organHit') : t)).join(' ');
+    // Generate a theme. Chords come from familiar progressions in a minor or major
+    // key; the melody follows the chords, repeats its first half's shape in its
+    // second half, and ends each half on a held note.
+    function themeSpec(index) {
+      if (!index) return THEME0;
+      const rnd = mulberry(Math.imul(index, 2654435761) ^ 0x51d1);
+      const pick = (a) => a[Math.floor(rnd() * a.length)];
+      const minor = rnd() < 0.6;
+      const key = pick([9, 4, 2, 7, 0, 5, 11]);
+      const scale = minor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11];
+      const progs = minor
+        ? [[0, 5, 2, 6], [0, 3, 6, 2], [0, 5, 3, 4], [0, 6, 5, 6], [0, 3, 4, 0], [0, 2, 5, 4]]
+        : [[0, 4, 5, 3], [0, 5, 3, 4], [0, 3, 4, 3], [5, 3, 0, 4], [0, 4, 3, 4], [0, 2, 3, 4]];
+      const degrees = [...pick(progs), ...pick(progs)];
+      degrees[7] = 4; // end on the dominant, leading back round
+      const chords = degrees.map((d) => {
+        const root = (key + scale[d]) % 12;
+        const third = (scale[(d + 2) % 7] - scale[d] + 12) % 12;
+        const quality = minor && d === 4 ? 'M' : third === 3 ? 'm' : 'M'; // a major V in minor keys
+        return [root, quality];
+      });
+      const tones = ([root, q]) => [root, root + (q === 'm' ? 3 : 4), root + 7].map((n) => n % 12);
+      const inScale = (n) => scale.map((x) => (key + x) % 12).includes(((n % 12) + 12) % 12);
+
+      const RHYTHMS = ['x...x.x.x.x.x..-', 'x.x.x...x.x.x...', 'x..x..x.x..x..x.', 'x...x...x.x.x...', 'x.x.x.x.x...x...', 'x..x..x...x.x.x.'];
+      const CADENCES = ['x.......x......-', 'x...x...x......-', 'x.x.x..........-'];
+
+      function melody(lo, hi, rhythm, cadence) {
+        let prev = lo + 7;
+        const near = (pcs, from, maxJump) => {
+          const c = [];
+          for (let n = lo; n <= hi; n++) if (pcs.includes(n % 12) && Math.abs(n - from) <= maxJump) c.push(n);
+          return c.length ? pick(c) : from;
+        };
+        const stepFrom = (from) => {
+          const dir = rnd() < 0.5 ? -1 : 1;
+          for (let k = 1; k <= 2; k++) { const n = from + dir * k; if (n >= lo && n <= hi && inScale(n)) return n; }
+          return from;
+        };
+        const bars = [];
+        const shapes = [];
+        for (let b = 0; b < 8; b++) {
+          const pattern = b % 4 === 3 ? cadence : rhythm;
+          const t = tones(chords[b]);
+          const out = [];
+          for (let r = 0; r < 16; r++) {
+            const c = pattern[r];
+            if (c === '.') { out.push('.'); continue; }
+            if (c === '-') { out.push('-'); continue; }
+            let n;
+            if (b >= 4 && shapes[b - 4] && shapes[b - 4][r] !== undefined) {
+              // the second half echoes the first half's shape over the new chords
+              n = chords[b][0] + shapes[b - 4][r];
+              while (n < lo) n += 12;
+              while (n > hi) n -= 12;
+              if (!inScale(n) && !t.includes(n % 12)) n += 1;
+            } else if (r % 8 === 0 || rnd() < 0.6) n = near(t, prev, r % 8 === 0 ? 7 : 5);
+            else n = stepFrom(prev);
+            if (b % 4 === 3 && r >= 8) n = near(t, prev, 5); // cadences land on chord tones
+            (shapes[b] = shapes[b] || [])[r] = n - chords[b][0];
+            prev = n;
+            out.push(nn(n));
+          }
+          bars.push(out.join(' '));
+        }
+        return bars;
+      }
+
+      const ra = pick(RHYTHMS);
+      let rb = pick(RHYTHMS);
+      if (rb === ra) rb = RHYTHMS[(RHYTHMS.indexOf(ra) + 2) % RHYTHMS.length];
       return {
-        speed: 8, next: 'titleMain',
-        tracks: [parse(opening[0] + ' ' + v1), parse(opening[1] + ' ' + v2), parse(opening[2] + ' ' + v3)],
+        speed: pick([5, 6, 6, 7]),
+        bass: pick(['bounce', 'drive', 'walk']),
+        arps: pick(['syncop', 'pulse', 'held']),
+        leads: rnd() < 0.5 ? ['lead', 'lead2'] : ['lead2', 'lead'],
+        chords,
+        melodyA: melody(57, 76, ra, pick(CADENCES)),
+        melodyB: melody(62, 81, rb, pick(CADENCES)),
+      };
+    }
+
+    function buildMain(spec) {
+      const bassBar = ([root]) => {
+        const r2 = nn(24 + root), r3 = nn(36 + root), f2 = nn(31 + root);
+        if (spec.bass === 'drive') return `K ${r2}:bass ${r2} ${r2} S ${r2}:bass ${r2} ${r2} K ${r2}:bass ${r2} ${r2} S ${r2}:bass ${r3} ${r2}`;
+        if (spec.bass === 'walk') return `K . ${r2}:bass . S . ${f2}:bass . K . ${r3}:bass . S . ${f2}:bass ${r2}`;
+        return `K . ${r2}:bass ${r3} S . ${r2}:bass ${r3} K . ${r2}:bass ${r3} S . ${r3}:bass ${r2}`;
+      };
+      const arpBar = ([root, q]) => {
+        const c = nn((root >= 7 ? 36 : 48) + root) + ':' + (q === 'm' ? 'arpMin' : 'arpMaj');
+        if (spec.arps === 'pulse') return `${c} . . . ${c} . . . ${c} . . . ${c} . . .`;
+        if (spec.arps === 'held') return `${c} . . . . . . . . . . . . . . -`;
+        return `${c} . . . . . ${c} . . . - . ${c} . . -`;
+      };
+      const rest = '- . . . . . . . . . . . . . . .';
+      const lead = (bars, inst) => bars.map((bar, i) => (i === 0 ? bar.replace(/^(\S+)/, '$1:' + inst) : bar));
+      const groove = [spec.chords[0], spec.chords[0], ...spec.chords, ...spec.chords];
+      return {
+        speed: spec.speed, loopRow: 32,
+        tracks: [
+          parse(groove.map(bassBar).join(' ')),
+          parse(groove.map(arpBar).join(' ')),
+          parse([rest, rest, ...lead(spec.melodyA, spec.leads[0]), ...lead(spec.melodyB, spec.leads[1])].join(' ')),
+        ],
+        filter: { mask: 1, cutoff: 0x2a0, res: 11, mode: LP, wobble: 0x120 },
+      };
+    }
+
+    // The opening: one pass through the theme's chords as held organ chords. On
+    // the first chord the voices enter one at a time; then it's straight into the theme.
+    function buildIntro(spec) {
+      const held = (n, wait, len, last) => [
+        '- '.repeat(wait).trim(), n + ':organ', '. '.repeat(Math.max(0, len - 1 - (last ? 1 : 0))).trim(), last ? '-' : '',
+      ].filter(Boolean).join(' ');
+      const voices = [[], [], []];
+      spec.chords.forEach(([root, q], i) => {
+        const third = root + (q === 'm' ? 3 : 4);
+        const bass = 24 + root;
+        const mid = 48 + (third % 12);
+        let top = 48 + ((root + 7) % 12); if (top < mid) top += 12;
+        const len = i === 0 ? 16 : 8, last = i === spec.chords.length - 1;
+        voices[0].push(held(nn(bass), 0, len, last));
+        voices[1].push(held(nn(mid), i === 0 ? 4 : 0, i === 0 ? 12 : len, last));
+        voices[2].push(held(nn(top), i === 0 ? 8 : 0, i === 0 ? 8 : len, last));
+      });
+      return {
+        speed: 6, next: 'main',
+        tracks: voices.map((v) => parse(v.join(' '))),
         filter: { mask: 0, cutoff: 0x400, res: 0, mode: LP },
       };
     }
 
+    function makeTheme(index) {
+      const spec = themeSpec(index);
+      return { spec, intro: buildIntro(spec), main: buildMain(spec) };
+    }
+
+    const theme0 = makeTheme(0);
     const SONGS = {
-      title: titleIntro(),
-      titleMain: titleSong(),
+      title: { ...theme0.intro, next: 'titleMain' },
+      titleMain: theme0.main,
       start: {
         speed: 4,
         tracks: [
@@ -331,14 +451,21 @@
 
       command(m) {
         if (m.cmd === 'song') this.playSong(m.name);
+        else if (m.cmd === 'theme') this.playTheme(m.index);
         else if (m.cmd === 'stop') this.stopSong();
         else if (m.cmd === 'sfx') this.playSfx(m.name, m.note, m.opts);
         else if (m.cmd === 'silence') this.sfx = [null, null, null];
         else if (m.cmd === 'mute') this.muted = !!m.value;
       }
 
+      playTheme(index) {
+        const t = makeTheme(index);
+        this.custom = { intro: t.intro, main: t.main };
+        this.playSong('intro');
+      }
+
       playSong(name) {
-        const s = SONGS[name];
+        const s = (this.custom && this.custom[name]) || SONGS[name];
         if (!s) return;
         this.song = { def: s, row: 0, tick: 0, filter: s.filter };
         for (const ch of this.music) { ch.inst = null; ch.gate = false; }
@@ -447,7 +574,7 @@
       }
     }
 
-    return { CLOCK, SidChip, Engine, SONGS, SFX, INST, note, freqReg, TRI, SAW, PULSE, NOISE };
+    return { CLOCK, SidChip, Engine, SONGS, SFX, INST, note, freqReg, makeTheme, themeSpec, TRI, SAW, PULSE, NOISE };
   }
 
   // ---------------------------------------------------------------- browser glue
@@ -517,6 +644,7 @@
       else if (m.cmd !== 'sfx' && m.cmd !== 'silence') { this.pending = this.pending.filter((p) => p.cmd === 'mute'); this.pending.push(m); }
     }
     song(name) { this.send({ cmd: 'song', name }); }
+    theme(index) { this.send({ cmd: 'theme', index }); }
     stop() { this.send({ cmd: 'stop' }); }
     sfx(name, note, opts) { this.send({ cmd: 'sfx', name, note, opts }); }
     silence() { this.send({ cmd: 'silence' }); }
