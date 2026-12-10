@@ -10,7 +10,7 @@
   'use strict';
 
   const TIMEOUT_MS = 8000;
-  const PRESENT_MS = 100000;
+  const PRESENT_MS = 150000; // seen in the last two and a half minutes: playing now
 
   function create(config, fetchImpl) {
     const cfg = config || {};
@@ -116,20 +116,25 @@
       return true;
     }
 
+    // A count, not a list: Firestore charges one read per thousand entries counted,
+    // so this stays cheap however many people are on.
     async function countPlayers() {
       if (!on) return null;
       const query = {
-        structuredQuery: {
-          from: [{ collectionId: 'presence' }],
-          select: { fields: [{ fieldPath: '__name__' }] },
-          where: { fieldFilter: { field: { fieldPath: 'seen' }, op: 'GREATER_THAN_OR_EQUAL', value: { timestampValue: new Date(Date.now() - PRESENT_MS).toISOString() } } },
-          limit: 999,
+        structuredAggregationQuery: {
+          structuredQuery: {
+            from: [{ collectionId: 'presence' }],
+            where: { fieldFilter: { field: { fieldPath: 'seen' }, op: 'GREATER_THAN_OR_EQUAL', value: { timestampValue: new Date(Date.now() - PRESENT_MS).toISOString() } } },
+          },
+          aggregations: [{ alias: 'n', count: {} }],
         },
       };
-      const rows = await call(`${base}:runQuery?${key}`, {
+      const rows = await call(`${base}:runAggregationQuery?${key}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(query),
       });
-      return (Array.isArray(rows) ? rows : []).filter((r) => r && r.document).length;
+      const r = Array.isArray(rows) && rows.find((x) => x && x.result);
+      const n = r ? Number(r.result.aggregateFields && r.result.aggregateFields.n && r.result.aggregateFields.n.integerValue) : NaN;
+      return Number.isFinite(n) ? n : null;
     }
 
     return { on, submit, top, fetchRun, ping, countPlayers };

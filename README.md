@@ -44,10 +44,17 @@ designs are original.
     Browsers often block sound until the visitor has clicked, tapped or pressed
     something; then a tap or click on the demo starts the music.
   - Any key stops the demo music and goes on to the title.
-- **Title robot:** the robot rises out of the rainbow bar on the title screen and
-  shows off its moves along the top of it, over and over: it walks, blinks, takes
-  a running jump, cheers, hops, trips into a spinning tumble, lies dazed under its
-  circling stars and birds, springs back up and walks home.
+- **Title robot:** the robot rises out of the rainbow bar in time with the tune's
+  opening, a third at a time on do, mi and so, holds its arms wide while the chord
+  rings, and sets off when the tune starts. Its routine is made up as it goes from
+  its real moves (walks, blinks, looking round, running jumps, jumping jacks,
+  cheers, lying flat, a trip into a tumble and a daze), so no two visits look alike.
+- **Players online:** with the world database on, the title shows how many people
+  are playing right now.
+- **Saving a run:** SAVE AND QUIT on the pause menu sets the run aside; CONTINUE
+  SAVED RUN on the title brings it back exactly where it was. The game replays your
+  inputs at full speed to get there (a moment, with a progress bar), so the run
+  stays recorded: it keeps its replay code and can still go on the world table.
 - **Screen:** the C64 border frames the demo and the menus. During play it goes,
   and the game screen fills the window.
 

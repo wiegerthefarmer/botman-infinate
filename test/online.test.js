@@ -12,6 +12,21 @@ function fakeFirestore() {
     const u = new URL(url);
     const path = decodeURIComponent(u.pathname);
     const json = (body) => ({ ok: true, status: 200, json: async () => body });
+    if (opts.method === 'POST' && path.endsWith(':runAggregationQuery')) {
+      const q = JSON.parse(opts.body).structuredAggregationQuery.structuredQuery;
+      const since = q.where.fieldFilter.value.timestampValue;
+      const n = (store[q.from[0].collectionId] || []).filter((d) => d.fields.seen.timestampValue >= since).length;
+      return json([{ result: { aggregateFields: { n: { integerValue: String(n) } } } }]);
+    }
+    if (opts.method === 'PATCH') {
+      const parts = path.split('/'), id = parts.pop(), coll = parts.pop();
+      const name = `projects/demo/databases/(default)/documents/${coll}/${id}`;
+      const docs = (store[coll] = store[coll] || []);
+      const doc = { name, fields: JSON.parse(opts.body).fields };
+      const i = docs.findIndex((d) => d.name === name);
+      if (i >= 0) docs[i] = doc; else docs.push(doc);
+      return json(doc);
+    }
     if (opts.method === 'POST' && path.endsWith(':runQuery')) {
       const q = JSON.parse(opts.body).structuredQuery;
       const docs = (store[q.from[0].collectionId] || []).slice()
@@ -69,4 +84,18 @@ test('a strange id is never fetched', async () => {
   assert.strictEqual(await o.fetchRun('https://evil.example/x'), null);
   assert.strictEqual(await o.fetchRun('../scores'), null);
   assert.strictEqual(fake.calls.length, 0);
+});
+
+test('players online: each browser keeps one presence entry, and they are counted, not listed', async () => {
+  const fake = fakeFirestore();
+  const o = create({ projectId: 'demo', apiKey: 'k' }, fake.fetch);
+  assert.strictEqual(await o.ping('not-an-id'), false);
+  await o.ping('0123456789abcdef0123');
+  await o.ping('0123456789abcdef0123'); // the same browser again: still one entry
+  await o.ping('fedcba9876543210fedc');
+  assert.strictEqual(fake.store.presence.length, 2);
+  fake.store.presence.push({ name: 'old', fields: { seen: { timestampValue: '2000-01-01T00:00:00.000Z' } } }); // long gone
+  assert.strictEqual(await o.countPlayers(), 2);
+  assert.ok(fake.calls.some((c) => c.url.includes(':runAggregationQuery')));
+  assert.ok(!fake.calls.some((c) => c.url.includes(':runQuery') && !c.url.includes('Aggregation')));
 });

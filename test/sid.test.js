@@ -147,3 +147,13 @@ test('title tunes are mostly in major keys', () => {
   assert.ok(major >= 45, major);
   assert.strictEqual(M.themeSpec(0).chords[0][1], 'M');
 });
+
+test('the opening notes fall when the title robot rises (0.48, 1.56, 2.64 s) and the tune starts at 4.2 s', () => {
+  for (const i of [0, 3, 11]) {
+    const t = M.makeTheme(i);
+    const row = t.intro.speed / 50;
+    const starts = t.intro.tracks.map((tr) => tr.findIndex((tok) => tok && !tok.off) * row);
+    assert.deepStrictEqual(starts.map((x) => x.toFixed(2)), ['0.48', '1.56', '2.64']);
+    assert.strictEqual((t.intro.tracks[0].length * row).toFixed(2), '4.20');
+  }
+});
