@@ -140,6 +140,13 @@
         ad: 0x08, sr: 0x00, gate: 4, pw: 0x800,
         table: [{ w: NOISE, f: 0x3000 }, { w: PULSE, f: 0x0d00 }, { w: PULSE, f: 0x0900 }, { w: PULSE, f: 0x0600 }, { w: PULSE, f: 0x0480 }, { w: PULSE, f: 0x0300 }],
       },
+      hat: { ad: 0x00, sr: 0x00, gate: 1, table: [{ w: NOISE, f: 0xf800 }, { w: NOISE, f: 0xe000 }] },
+      demoBass: { ad: 0x08, sr: 0x6a, table: [{ w: PULSE, n: 12 }, { w: SAW }], pw: 0x400 },
+      demoLead: { ad: 0x0a, sr: 0xb9, table: [{ w: PULSE, n: 12 }, { w: PULSE, n: 7 }, { w: PULSE }], pw: 0x200, pwSweep: 0x50, vib: [6, 0.3, 4] },
+      demoSaw: { ad: 0x0a, sr: 0xb9, table: [{ w: SAW, n: 12 }, { w: SAW }], vib: [6, 0.25, 4] },
+      echo: { ad: 0x0a, sr: 0x59, table: [{ w: SAW }], vib: [6, 0.25, 4] },
+      arpMin7: { ad: 0x03, sr: 0x86, table: [{ w: PULSE }], arp: [0, 3, 7, 10], pw: 0x300, pwSweep: 0x40 },
+      arpMaj7: { ad: 0x03, sr: 0x86, table: [{ w: PULSE }], arp: [0, 4, 7, 11], pw: 0x300, pwSweep: 0x40 },
       snare: {
         ad: 0x00, sr: 0xf9, gate: 3, pw: 0x800,
         table: [{ w: NOISE, f: 0x4400 }, { w: PULSE, f: 0x1800 }, { w: NOISE, f: 0x2c00 }, { w: NOISE, f: 0x2600 }, { w: NOISE, f: 0x2200 }],
@@ -216,6 +223,7 @@
         if (t === '-') return { off: true };
         if (t === 'K') return { n: note('c3'), i: 'kick' };
         if (t === 'S') return { n: note('c3'), i: 'snare' };
+        if (t === 'H') return { n: note('c3'), i: 'hat' };
         const [n, i] = t.split(':');
         return { n: note(n), i };
       });
@@ -403,10 +411,59 @@
       return { spec, intro: buildIntro(spec), main: buildMain(spec) };
     }
 
+    // The demo scene's own tune, in the manner of 1980s C64 demo music: fast, in
+    // E minor, a pumping octave bass with the drums and hi-hats on the same voice
+    // under a sweeping filter, seventh-chord arpeggios, a vibrato lead and, in the
+    // second half, an echo of the lead on the arpeggio voice.
+    function demoSong() {
+      const chords = [['e', 'm'], ['c', 'M'], ['d', 'M'], ['b', 'm'], ['e', 'm'], ['c', 'M'], ['a', 'm'], ['b', 'M']];
+      const bassBar = ([r]) => `K ${r}2:demoBass H ${r}3:demoBass S ${r}2:demoBass H ${r}3:demoBass K ${r}2:demoBass H ${r}2:demoBass S ${r}3:demoBass H ${r}2:demoBass`;
+      const arpBar = ([r, q]) => {
+        const c = (r === 'b' || r === 'a' ? r + '3' : r + '4') + ':' + (q === 'm' ? 'arpMin7' : 'arpMaj7');
+        return `${c} . . ${c} . . ${c} . . . ${c} . . ${c} . .`;
+      };
+      const melodyA = [
+        'e5 . . . g5 . b5 . a5 g5 f#5 . e5 . d5 .',
+        'e5 . . . . . c5 . e5 . g5 . c6 . b5 .',
+        'a5 . . . f#5 . d5 . f#5 . a5 . d6 . c6 .',
+        'b5 . . . . . f#5 . d5 . f#5 . b5 . a5 .',
+        'g5 . . . e5 . b4 . e5 . g5 . b5 . e6 .',
+        'd6 . c6 . b5 . c6 . g5 . e5 . c5 . e5 .',
+        'a5 . . . c6 . a5 . e5 . a5 . c6 . e6 .',
+        'd#6 . . . . . b5 . f#5 . d#5 . b4 . . -',
+      ];
+      const melodyB = [
+        'b5 . a5 b5 . . g5 . e5 . g5 . a5 . b5 .',
+        'c6 . b5 c6 . . g5 . e5 . c5 . e5 . g5 .',
+        'd6 . c6 d6 . . a5 . f#5 . d5 . f#5 . a5 .',
+        'f#6 . . . d6 . b5 . f#5 . . . b5 . . .',
+        'e6 . d6 e6 . . b5 . g5 . e5 . g5 . b5 .',
+        'e6 . d6 c6 . . g5 . e5 . g5 . c6 . e6 .',
+        'c6 . b5 a5 . . e5 . c5 . e5 . a5 . c6 .',
+        'b5 . . . a5 . . . f#5 . . . d#5 . . -',
+      ];
+      const tag = (bars, inst) => bars.map((bar, i) => (i === 0 ? bar.replace(/^(\S+)/, '$1:' + inst) : bar));
+      const rest = '- . . . . . . . . . . . . . . .';
+      // the echo: part B again, three rows late, quieter, on the arpeggio voice
+      const b = tag(melodyB, 'echo').join(' ').split(' ');
+      const echo = ['-', '.', '.', ...b.slice(0, b.length - 3)].join(' ');
+      const intro = [chords[0], chords[0]];
+      return {
+        speed: 3, loopRow: 32,
+        tracks: [
+          parse([...intro, ...chords, ...chords].map(bassBar).join(' ')),
+          parse([rest, rest, ...chords.map(arpBar)].join(' ') + ' ' + echo),
+          parse([rest, rest, ...tag(melodyA, 'demoLead'), ...tag(melodyB, 'demoSaw')].join(' ')),
+        ],
+        filter: { mask: 1, cutoff: 0x200, res: 10, mode: LP, wobble: 0x1c0 },
+      };
+    }
+
     const theme0 = makeTheme(0);
     const SONGS = {
       title: { ...theme0.intro, next: 'titleMain' },
       titleMain: theme0.main,
+      demo: demoSong(),
       start: {
         speed: 4,
         tracks: [

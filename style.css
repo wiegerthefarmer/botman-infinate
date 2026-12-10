@@ -24,11 +24,18 @@ main {
   touch-action: none;
 }
 
+/* During play the border goes and the 320x200 screen fills the space. */
+body.playing #game {
+  width: min(100vw, calc(100vh * 320 / 200), 1280px);
+  aspect-ratio: 320 / 200;
+}
+
 /* Touch controls appear after the first touch, so mouse and keyboard players never see them. */
 .controls { display: none; }
 
 body.touch main { gap: 8px; }
 body.touch #game { width: min(100vw, 1152px); }
+body.touch.playing #game { width: min(100vw, 1280px); }
 body.touch .controls {
   display: flex;
   width: 100%;

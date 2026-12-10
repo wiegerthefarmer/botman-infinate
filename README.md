@@ -10,7 +10,7 @@ level 12, and the levels never run out.
 The look and sound follow real C64 hardware limits. All the art, music and level
 designs are original.
 
-- **Screen:** 320×200 inside a PAL border (384×272), using only the C64's 16 colours.
+- **Screen:** 320×200 (inside a PAL border, 384×272, on the demo and menus), using only the C64's 16 colours.
 - **Sprites and tiles:** sprites are multicolor (double-wide pixels, two shared
   colours), and girders and ladders are 8×8 character tiles.
 - **Sound:** a software SID chip (`src/sid.js`) with triangle, sawtooth, pulse and
@@ -24,9 +24,15 @@ designs are original.
   - The title moves on to the next tune each time you come back to it, and T skips
     to the next tune.
   - There are also jingles for level start, level clear and game over.
-- **Demo scene:** before the title there's a crack-intro-style demo: raster bars,
-  a starfield, a bouncing logo, dancing robots and a sine scroller. The first key
-  or tap starts its music, and fire goes on to the title.
+- **Demo scene:** before the title there's a crack-intro-style demo with its own
+  fast SID tune: raster bars, a starfield, a bouncing logo, dancing robots and a
+  sine scroller.
+  - Its music starts as soon as the page loads, where the browser allows it.
+    Browsers often block sound until the visitor has clicked, tapped or pressed
+    something; then a tap or click on the demo starts the music.
+  - Any key stops the demo music and goes on to the title.
+- **Screen:** the C64 border frames the demo and the menus. During play it goes,
+  and the game screen fills the window.
 
 ## Movement
 

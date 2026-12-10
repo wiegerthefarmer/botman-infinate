@@ -15,7 +15,12 @@
   const { PW, PH } = Player;
   const STEP = 1 / Player.FPS; // the game runs one update per (NTSC) video frame
 
-  const canvas = document.getElementById('game');
+  // Everything is drawn into a full C64 picture (border included). The visible
+  // canvas shows all of it on the demo and menus, and only the 320x200 screen,
+  // border gone, during play.
+  const view = document.getElementById('game');
+  const vctx = view.getContext('2d');
+  const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
   canvas.width = CANVAS_W;
   canvas.height = CANVAS_H;
@@ -42,7 +47,7 @@
   // Any finished tap or click also (re)starts the sound.
   for (const ev of ['pointerup', 'touchend', 'click']) addEventListener(ev, () => sound.init(), { passive: true });
   addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
-  canvas.addEventListener('pointerdown', () => { sound.init(); anyPressed = true; pressed.Enter = true; });
+  view.addEventListener('pointerdown', () => { sound.init(); anyPressed = true; pressed.Enter = true; pressed.Tap = true; });
 
   const sources = { touch: {}, pad: {} };
   function setVirtual(source, code, down) {
@@ -244,7 +249,7 @@
   const player = {};
   game.tune = loadTune();
   game.tuneShown = 0;
-  game.demo = { music: false };
+  game.demo = { soundWasOn: false };
   game.scores = loadScores();
   game.hi = game.scores.length ? game.scores[0].score : 0;
 
@@ -857,15 +862,22 @@
       return;
     }
     switch (game.state) {
-      case 'boot':
-        // The first key or tap starts the demo's music (browsers only allow sound
-        // after one); the next goes on to the title.
-        if (anyPressed && !game.demo.music) { game.demo.music = true; playNextTune(); }
-        else if (anyPressed) { game.state = 'loading'; game.timer = 1.6; }
+      case 'boot': {
+        // The demo's music starts on its own where the browser allows it. A key
+        // stops it and goes on to the title. Where sound is blocked until the
+        // visitor does something, a tap or click on the demo starts its music.
+        const tap = !!pressed.Tap;
+        if ((anyPressed && !tap) || (tap && game.demo.soundWasOn)) {
+          sound.stop();
+          game.state = 'loading';
+          game.timer = 1.6;
+        }
+        game.demo.soundWasOn = sound.running;
         break;
+      }
       case 'loading':
         game.timer -= dt;
-        if (game.timer <= 0) toTitle(true);
+        if (game.timer <= 0) toTitle();
         break;
       case 'title':
         game.titleTime += dt;
@@ -1183,7 +1195,7 @@
   const STARS = Array.from({ length: 90 }, (_, i) => ({ x: (i * 97) % SCREEN_W, y: 4 + ((i * 53) % (SCREEN_H - 8)), layer: i % 3 }));
   const SCROLL_TEXT = '          WIEGERTHEFARMER PRESENTS ...  BOTMAN INFINITE  ...  AN ENDLESS GIRDER CLIMB IN SIXTEEN GLORIOUS COLOURS' +
     '  ...  SID MUSIC FROM THE BOTMAN TUNE MACHINE: A NEW TUNE EVERY TIME  ...  CLIMB, JUMP, DODGE THE SPARKS AND COLLECT EVERY BOLT' +
-    '  ...  GREETINGS TO EVERYONE WHO EVER TYPED LOAD"*",8,1 AND WAITED  ...  PRESS FIRE TO START  ...          ';
+    '  ...  GREETINGS TO EVERYONE WHO EVER TYPED LOAD"*",8,1 AND WAITED  ...  PRESS ANY KEY TO START  ...          ';
   const RASTER = [K.BLUE, K.LBLUE, K.CYAN, K.WHITE, K.CYAN, K.LBLUE, K.BLUE, K.BLACK, K.BROWN, K.ORANGE, K.YELLOW, K.WHITE, K.YELLOW, K.ORANGE, K.BROWN, K.BLACK,
     K.RED, K.LRED, K.PURPLE, K.WHITE, K.PURPLE, K.LRED, K.RED, K.BLACK];
 
@@ -1244,8 +1256,8 @@
     }
     ctx.restore();
     const blink = Math.floor(t * 2) % 2 === 0;
-    if (!game.demo.music) { if (blink) centre('PRESS ANY KEY OR TAP FOR SOUND', 23, K.WHITE); }
-    else if (blink) centre('PRESS FIRE TO START', 23, K.YELLOW);
+    if (!sound.running) centre(blink ? 'TAP FOR SOUND' : 'ANY KEY TO START', 23, blink ? K.WHITE : K.YELLOW);
+    else if (blink) centre('PRESS ANY KEY TO START', 23, K.YELLOW);
   }
 
   // The title, laid out like a C64 text screen: 40 columns by 25 rows.
@@ -1461,17 +1473,32 @@
   // ---------- loop ----------
   let last = performance.now(), acc = 0;
   const replayBar = document.getElementById('replaybar');
+  const PLAYING = new Set(['intro', 'play', 'dying', 'clear', 'over', 'replayEnd']);
+  function present() {
+    const playing = PLAYING.has(game.state);
+    const w = playing ? SCREEN_W : CANVAS_W, h = playing ? SCREEN_H : CANVAS_H;
+    if (view.width !== w || view.height !== h) { view.width = w; view.height = h; vctx.imageSmoothingEnabled = false; }
+    document.body.classList.toggle('playing', playing);
+    if (playing) vctx.drawImage(canvas, OX, OY, SCREEN_W, SCREEN_H, 0, 0, SCREEN_W, SCREEN_H);
+    else vctx.drawImage(canvas, 0, 0);
+  }
   function frame(now) {
     acc += Math.min(0.1, (now - last) / 1000);
     last = now;
     // watching a replay: holding fire runs it at four times the speed
     const fast = game.replay && input.fire() ? 4 : 1;
     while (acc >= STEP) { for (let k = 0; k < fast; k++) update(STEP); acc -= STEP; }
-    if (replayBar) replayBar.hidden = game.state !== 'replays';
     draw();
+    present();
+    if (replayBar) replayBar.hidden = game.state !== 'replays';
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
+
+  // The demo scene's music starts as soon as the page loads, if the browser allows
+  // sound before the visitor has clicked or pressed anything.
+  sound.init();
+  sound.song('demo');
 
   // Exposed for automated smoke tests.
   window.__boltwalker = { game, player, startLevel, sound };
