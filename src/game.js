@@ -861,10 +861,13 @@
   const BOARDS = () => (Online.on ? ['local', 'world', 'daily'] : ['local']);
   const BOARD_NAMES = { local: 'YOURS', world: 'WORLD', daily: 'TODAY' };
 
-  function showScores(seconds, fromTitle, tab) {
+  // fromMenu: picked from the title menu, so it stays until left, and the music
+  // carries on when going back.
+  function showScores(seconds, fromTitle, tab, fromMenu) {
     game.state = 'scores';
     game.timer = seconds;
     game.scoresFromTitle = fromTitle;
+    game.scoresFromMenu = !!fromMenu;
     game.sb = { tab: tab || (Online.on ? 'world' : 'local'), sel: 0, rows: null, loading: false, error: false };
     // just made the table: start on the new entry
     if (game.sb.tab === 'local' && !fromTitle && game.entry && game.entry.newIndex >= 0) game.sb.sel = game.entry.newIndex;
@@ -886,7 +889,8 @@
   }
 
   function leaveScores() {
-    const fromTitle = game.scoresFromTitle;
+    const fromTitle = game.scoresFromTitle || game.scoresFromMenu;
+    game.scoresFromMenu = false;
     toTitle(fromTitle);
     if (fromTitle) game.titleTime = TITLE_MAIN; // the robot is already up on the bar
   }
@@ -994,7 +998,14 @@
     centre((run.track ? 'LEFT/RIGHT: GHOST ON/OFF   ' : '') + 'ESC: BACK', 22, K.GREY);
   }
 
+  // The world's best score, for the title (one small read each time it's shown).
+  function fetchWorldBest() {
+    if (!Online.on) return;
+    Online.top('all', '', 1).then((rows) => { if (rows && rows[0]) game.worldBest = rows[0]; }, () => {});
+  }
+
   function toTitle(keepMusic) {
+    fetchWorldBest();
     game.state = 'title';
     game.lv = null;
     game.titleTime = keepMusic ? TITLE_MAIN : 0; // with the tune already playing, the robot is already up
@@ -1005,9 +1016,9 @@
     if (!keepMusic) playNextTune();
   }
 
-  const MODES = ['NEW RUN', 'DAILY RUN', 'ENTER A RUN CODE', 'CHALLENGE A REPLAY', 'REPLAYS', 'RESET THE C64', 'CONTINUE SAVED RUN'];
+  const MODES = ['NEW RUN', 'DAILY RUN', 'ENTER A RUN CODE', 'CHALLENGE A REPLAY', 'REPLAYS', 'HIGH SCORES', 'RESET THE C64', 'CONTINUE SAVED RUN'];
   const modeCount = () => (loadSaved() ? MODES.length : MODES.length - 1);
-  const MENU_ROW = 17;
+  const menuRow = () => 24 - modeCount(); // the list ends on row 23, above the hint
 
   // Back to the power-on screen, as if the machine had been switched off and on:
   // a moment of black, then the blue screen and LOAD"*",8,1 again.
@@ -1081,7 +1092,7 @@
       let pick = 0;
       for (let n = 1; n <= modeCount(); n++) if (hit('Digit' + n, 'Numpad' + n)) pick = n;
       const row = clickRow();
-      if (row >= MENU_ROW && row < MENU_ROW + modeCount()) { pick = row - MENU_ROW + 1; m.value = pick; delete pressed.Enter; }
+      if (row >= menuRow() && row < menuRow() + modeCount()) { pick = row - menuRow() + 1; m.value = pick; delete pressed.Enter; }
       if (hit('ArrowUp', 'KeyW', 'ArrowLeft', 'KeyA')) { m.value = Math.max(1, m.value - 1); sound.sfx('climb', 60 + m.value); }
       if (hit('ArrowDown', 'KeyS', 'ArrowRight', 'KeyD')) { m.value = Math.min(modeCount(), m.value + 1); sound.sfx('climb', 60 + m.value); }
       if (!pick && hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) pick = m.value;
@@ -1092,8 +1103,9 @@
       if (pick === 3) { m.step = 'code'; m.code = { letters: Array(8).fill(' '), pos: 0 }; return; }
       if (pick === 4) { m.step = 'rcode'; m.rcode = { digits: Array(12).fill(' '), pos: 0 }; return; }
       if (pick === 5) { openReplays(false); return; }
-      if (pick === 6) { resetC64(); return; }
-      if (pick === 7) { continueRun(loadSaved()); return; }
+      if (pick === 6) { showScores(Infinity, false, Online.on ? 'world' : 'local', true); return; }
+      if (pick === 7) { resetC64(); return; }
+      if (pick === 8) { continueRun(loadSaved()); return; }
       m.step = 'players'; m.value = m.players;
       return;
     }
@@ -1132,7 +1144,7 @@
   // and a shot along a row flies this far above the feet: low enough that a jump
   // lifts the whole body clear of it.
   const SPARK_ROW = 7, SPARK_COL = 5, SPARK_LEGS = 4;
-  // The least time a shot takes to reach the player: a moment to notice, plus a
+  // The least time a shot may take to reach the player: a moment to notice, plus a
   // few of the player's own steps (so the slower the game, the more time).
   const fairTime = () => 0.25 + 4 * (game.speed / Player.FPS);
 
@@ -1300,13 +1312,15 @@
       if (s.mode === 'drift' && onScreen && Player.alive(player)) {
         const row = Math.abs(s.y - py) <= SPARK_ROW, col = Math.abs(s.x - px) <= SPARK_COL;
         if (row || col) {
-          // lined up: it fires at once, with a bang, along the row (at leg height,
-          // so a jump clears it) or down the column. Up close it can't fire faster
-          // than leaves time to react: a moment plus a few of the player's steps.
+          // lined up: it fires at once, with a bang, at full speed, along the row (at
+          // leg height, so a jump clears it) or down the column. It only fires from
+          // far enough away to leave time to react (a moment plus a few of the
+          // player's steps); closer than that it carries on as it was.
+          const v = lv.sparkSpeed * pace() * 1.5;
+          const dist = row ? Math.abs(px - s.x) - SPARK_COL : Math.abs(py - s.y) - SPARK_ROW;
+          if (dist < v * fairTime()) { s.x += s.vx * dt; s.y += s.vy * dt; if (overlapsPlayer(s.x, s.y, 2, 2)) die(); continue; }
           s.axis = row ? 'row' : 'col';
           if (row) s.y = player.y - SPARK_LEGS; else s.x = px;
-          const dist = row ? Math.abs(px - s.x) - SPARK_COL : Math.abs(py - s.y) - SPARK_ROW;
-          const v = Math.min(lv.sparkSpeed * pace() * 1.5, Math.max(0, dist) / fairTime());
           const dir = row ? Math.sign(px - s.x) || 1 : Math.sign(py - s.y) || 1;
           s.vx = row ? dir * v : 0; s.vy = row ? 0 : dir * v;
           s.mode = 'shot'; s.flash = 0.15;
@@ -1374,8 +1388,6 @@
         if (hit('KeyT')) playNextTune();
         game.titleIdle = anyPressed ? 0 : game.titleIdle + dt;
         updateMenu();
-        // Left alone, the title shows the high scores for a while, arcade style.
-        if (game.state === 'title' && game.titleIdle > 15 && game.menu.step === 'mode' && game.scores.length) showScores(8, true);
         break;
       case 'entry':
         updateEntry();
@@ -1938,13 +1950,14 @@
     centre('(C) 2026', 11, K.CYAN);
     if (game.tuneShown > 0 || game.titleTime < 4) textAt('TUNE ' + pad(game.tune, 3), 31, 11, K.GREY);
     centre(m.run ? runLabel(m.run) : 'AN ENDLESS GIRDER CLIMB', 12, m.run ? K.YELLOW : K.CYAN);
-    const best = game.scores[0];
-    centre(best ? 'HI SCORE ' + pad(best.score, 6) + ' ' + best.name : 'HI SCORE ' + pad(0, 6), 14, K.ORANGE);
+    // the best score: the world's when that's higher than this device's own
+    const best = game.scores[0], world = game.worldBest;
+    if (world && (!best || world.score > best.score)) centre('WORLD BEST ' + pad(world.score, 6) + ' ' + world.name, 14, K.ORANGE);
+    else centre(best ? 'HI SCORE ' + pad(best.score, 6) + ' ' + best.name : 'HI SCORE ' + pad(0, 6), 14, K.ORANGE);
     if (Online.on) {
       const n = game.online;
       if (n > 0) centre(n + (n === 1 ? ' PLAYER' : ' PLAYERS') + ' ONLINE NOW', 15, K.LGREEN);
     }
-    for (let c = 4; c <= 35; c++) cell(c, 16, K.GREEN);
 
     // The questions. Answered ones show their number; the current one blinks.
     const arrow = (row) => ctx.drawImage(sprite('arrow', C64_CYCLE[Math.floor(game.time * 30) % C64_CYCLE.length], SHARED.bolt), OX + 8, OY + row * 8 + 1);
@@ -1957,8 +1970,8 @@
       MODES.slice(0, modeCount()).forEach((label, i) => {
         const sel = m.value === i + 1;
         const extra = i === 1 ? '  ' + Runs.dailyCode().slice(6) : '';
-        textAt((i + 1) + '  ' + label + extra, 8, MENU_ROW + i, sel ? K.YELLOW : K.LBLUE);
-        if (sel) arrow(MENU_ROW + i);
+        textAt((i + 1) + '  ' + label + extra, 8, menuRow() + i, sel ? K.YELLOW : K.LBLUE);
+        if (sel) arrow(menuRow() + i);
       });
       hint('UP/DOWN TO CHOOSE  FIRE TO PICK');
       return;
