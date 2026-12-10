@@ -1,4 +1,4 @@
-// Procedural level generation for Boltwalker.
+// Procedural level generation for Botman Infinite.
 // Works in the browser (window.Level) and in Node (module.exports) so it can be tested.
 (function (root) {
   'use strict';
@@ -26,16 +26,51 @@
     return (h ^ (h >>> 16)) >>> 0;
   }
 
+  // Level styles rotate, and later levels mix in more of every feature.
+  const STYLES = ['classic', 'ledges', 'chains', 'lifts', 'traps'];
+
   function difficulty(level) {
+    const style = STYLES[(level - 1) % STYLES.length];
+    const extra = Math.floor((level - 1) / STYLES.length); // each lap adds more
     return {
+      style,
+      ledges: (style === 'ledges' ? 5 : level >= 2 ? 1 : 0) + Math.min(extra, 3),
+      chains: (style === 'chains' ? 3 : level >= 3 ? 1 : 0) + Math.min(extra, 2),
+      poles: (style === 'chains' ? 2 : level >= 6 ? 1 : 0) + Math.min(extra, 1),
+      longLadders: style === 'chains' || extra > 0 ? 1 : 0,
+      traps: (style === 'traps' ? 3 : level >= 5 ? 1 : 0) + Math.min(extra, 2),
+      bridges: style === 'traps' ? 1 : 0,
+      lifts: style === 'lifts' || (extra > 0 && level % 3 === 0),
       maxGapsPerFloor: Math.min(1 + Math.ceil(level / 2), 5),
       laddersPerFloor: level <= 3 ? 2 : 1,
       bolts: 8 + Math.min(level, 12),
       crawlers: Math.min(5, Math.floor((level - 1) / 2)),
       crawlerSpeed: Math.min(18 + level * 2.5, 40), // pixels per second
-      sparkInterval: Math.max(1.3, 4.5 - level * 0.3),
-      sparkSpeed: Math.min(70 + level * 6, 160),
+      sparkInterval: Math.max(1.3, 4.5 - level * 0.3), // seconds between new sparks
+      // Sparks drift in, then turn and dive at the player when lined up, 1.5x faster.
+      sparkSpeed: Math.min(30 + level * 3, 70), // pixels per second, before turning
+      maxSparks: Math.min(1 + Math.floor((level - 1) / 3), 4),
     };
+  }
+
+  // Level names: playful, picked from the level's seed, fitted to its style.
+  const NAME_PARTS = {
+    adj: ['RUSTY', 'WOBBLY', 'GIDDY', 'SHAKY', 'LUCKY', 'SNEAKY', 'DIZZY', 'MIGHTY', 'BUSY', 'LOOSE', 'BOUNCY', 'CREAKY', 'TIPSY', 'NIFTY', 'HASTY', 'JOLLY'],
+    noun: ['GIRDERS', 'RAFTERS', 'RIVETS', 'BOLTS', 'BEAMS', 'NUTS', 'SCAFFOLD', 'HEIGHTS', 'WORKS', 'YARD', 'TOWER', 'JUNCTION', 'GANTRY', 'GEARS'],
+  };
+  const STYLE_NAMES = {
+    classic: ['FIRST SHIFT', 'NUTS AND BOLTS', 'HARD HAT AREA', 'NINE TO FIVE', 'OVERTIME', 'TOOLBOX', 'ON THE LEVEL', 'BUILDING SITE'],
+    ledges: ['STEP RIGHT UP', 'LEDGE END', 'MIND THE STEP', 'SHELF LIFE', 'UP A NOTCH', 'STAIRWAY', 'STEPPING OUT', 'HOP, SKIP, JUMP'],
+    chains: ['CHAIN REACTION', 'HANG IN THERE', 'LINK UP', 'SWING SHIFT', 'POLE POSITION', 'HAND OVER HAND', 'SLIDE RULE', 'CHAIN GANG'],
+    lifts: ['GOING UP', 'UPS AND DOWNS', 'LIFT OFF', 'ELEVATOR PITCH', 'RUSH HOUR', 'MIND THE DOORS', 'FLOOR SHOW', 'HIGH RISE'],
+    traps: ['MIND THE GAP', 'NOW YOU SEE IT', 'BOOBY TRAPS', 'TRAPDOOR TANGO', 'LOOSE BOLTS', 'FALSE FLOOR', 'SPRUNG!', 'WATCH YOUR STEP'],
+  };
+  function levelName(level, seed, style) {
+    if (level === 1) return 'FIRST SHIFT';
+    const rnd = mulberry32(seed ^ 0x4e414d45);
+    const pick = (a) => a[Math.floor(rnd() * a.length)];
+    if (rnd() < 0.6) return pick(STYLE_NAMES[style] || STYLE_NAMES.classic);
+    return pick(NAME_PARTS.adj) + ' ' + pick(NAME_PARTS.noun);
   }
 
   function build(level, seed) {
@@ -61,6 +96,22 @@
       }
     }
 
+    // Lifts: a shaft through the upper floors with a moving ladder down each side.
+    const lifts = [];
+    let shaft = null;
+    if (d.lifts) {
+      const w = 6, c0 = ri(12, W - 12 - w);
+      shaft = { from: c0 - 1, to: c0 + w };
+      for (let i = 1; i < FLOORS.length; i++) {
+        for (let x = c0 - 1; x <= c0 + w; x++) solid[FLOORS[i]][x] = x < c0 || x >= c0 + w; // walls of the shaft stay solid
+      }
+      const minY = (FLOORS[FLOORS.length - 1] - 1) * TILE, maxY = FLOORS[0] * TILE;
+      for (const [x, h] of [[c0, 4], [c0 + w - 1, 6]]) {
+        const span = maxY - minY - h * TILE;
+        lifts.push({ x, h: h * TILE, y: minY + 2 * Math.floor(rnd() * span / 2), dir: rnd() < 0.5 ? -1 : 1, minY, maxY });
+      }
+    }
+
     // Ladders join each floor to the one above. Never stack two ladders in one
     // column, and keep ladders in the same span apart.
     const ladders = [];
@@ -82,20 +133,139 @@
       }
     }
 
+    // Long ladders run through a floor; you can step off at the middle floor.
+    for (let n = 0; n < d.longLadders; n++) {
+      for (let tries = 0; tries < 200; tries++) {
+        const i = ri(0, FLOORS.length - 3);
+        const bottom = FLOORS[i], mid = FLOORS[i + 1], top = FLOORS[i + 2];
+        const c = ri(2, W - 3);
+        if (![bottom, mid, top].every((r) => solid[r][c] && solid[r][c - 1] && solid[r][c + 1])) continue;
+        if ([...usedCols].some((u) => Math.abs(u - c) < 3)) continue;
+        ladders.push({ x: c, top, bottom });
+        usedCols.add(c);
+        break;
+      }
+    }
+
+    const nearLadder = (c, r) => ladders.some((l) => Math.abs(l.x - c) <= 1 && r >= l.top - 3 && r <= l.bottom);
+
+    // Ledges: short girders 2-3 rows above a floor, reached by jumping up into them.
+    const ledges = [];
+    for (let n = 0; n < d.ledges; n++) {
+      for (let tries = 0; tries < 200; tries++) {
+        const i = ri(0, FLOORS.length - 2);           // not above the top floor (the score lives there)
+        const r = FLOORS[i] - ri(2, 3);
+        const w = ri(3, 6);
+        const x0 = ri(1, W - 1 - w);
+        let ok = true;
+        for (let x = x0 - 1; x <= x0 + w; x++) {
+          for (let rr = r - 2; rr <= r + 1; rr++) if (solid[rr] && solid[rr][x] && rr !== FLOORS[i]) ok = false;
+          if (nearLadder(x, r)) ok = false;
+          if (shaft && x >= shaft.from - 1 && x <= shaft.to + 1) ok = false;
+        }
+        if (!ok) continue;
+        for (let x = x0; x < x0 + w; x++) solid[r][x] = true;
+        ledges.push({ row: r, from: x0, to: x0 + w - 1 });
+        break;
+      }
+    }
+
+    // Chains hang under a girder and stop short of the floor below.
+    for (let n = 0; n < d.chains; n++) {
+      for (let tries = 0; tries < 200; tries++) {
+        const i = ri(1, FLOORS.length - 1);
+        const top = FLOORS[i];
+        const c = ri(2, W - 3);
+        if (!solid[top][c] || !solid[top][c - 1] || !solid[top][c + 1]) continue;
+        if ([...usedCols].some((u) => Math.abs(u - c) < 3)) continue;
+        let clear = true;
+        for (let rr = top + 1; rr < top + 5; rr++) if (solid[rr][c] || solid[rr][c - 1] || solid[rr][c + 1]) clear = false;
+        // the floor under its end must be there, so you can reach up or jump to it
+        if (!solid[top + 5] || !solid[top + 5][c] || !solid[top + 5][c - 1] || !solid[top + 5][c + 1]) clear = false;
+        if (!clear) continue;
+        ladders.push({ x: c, top, bottom: top + ri(3, 4), rope: true });
+        usedCols.add(c);
+        break;
+      }
+    }
+
+    // Poles drop from one floor to the one below; you can only slide down them.
+    for (let n = 0; n < d.poles; n++) {
+      for (let tries = 0; tries < 200; tries++) {
+        const i = ri(0, FLOORS.length - 2);
+        const bottom = FLOORS[i], top = FLOORS[i + 1];
+        const c = ri(2, W - 3);
+        if (!solid[bottom][c] || !solid[top][c] || !solid[top][c - 1] || !solid[top][c + 1]) continue;
+        if ([...usedCols].some((u) => Math.abs(u - c) < 3)) continue;
+        let clear = true;
+        for (let rr = top + 1; rr < bottom; rr++) if (solid[rr][c]) clear = false;
+        if (!clear) continue;
+        ladders.push({ x: c, top, bottom, pole: true });
+        usedCols.add(c);
+        break;
+      }
+    }
+
     const start = { x: rnd() < 0.5 ? 2 : W - 3, row: FLOORS[0] };
 
-    // Bolts sit one tile above a solid girder tile.
+    // Bolts sit one tile above a solid girder tile: on floors or ledges.
+    const standRows = [...new Set([...FLOORS, ...ledges.map((l) => l.row)])];
     const bolts = [];
     const taken = new Set();
-    for (let tries = 0; tries < 2000 && bolts.length < d.bolts; tries++) {
-      const r = FLOORS[ri(0, FLOORS.length - 1)];
+    for (let tries = 0; tries < 3000 && bolts.length < d.bolts; tries++) {
+      const r = standRows[ri(0, standRows.length - 1)];
       const c = ri(1, W - 2);
       const key = r * W + c;
-      if (!solid[r][c] || taken.has(key)) continue;
+      if (!solid[r][c] || taken.has(key) || (solid[r - 1] && solid[r - 1][c])) continue;
       if (ladders.some((l) => l.x === c && r >= l.top && r <= l.bottom)) continue;
       if (r === start.row && Math.abs(c - start.x) < 4) continue;
       taken.add(key);
       bolts.push({ x: c, row: r - 1, floor: r });
+    }
+
+    // Booby traps: collecting the bolt drops a nearby stretch of girder (as in the
+    // old games); bridges: collecting it fills a gap somewhere.
+    const effects = [];
+    const runAt = (r, c) => {
+      if (!solid[r][c]) return null;
+      let a = c, b = c;
+      while (a > 0 && solid[r][a - 1]) a--;
+      while (b < W - 1 && solid[r][b + 1]) b++;
+      return [a, b];
+    };
+    const shuffled = bolts.map((_, i) => i).sort(() => rnd() - 0.5);
+    for (const bi of shuffled) {
+      if (effects.filter((e) => e.type === 'vanish').length >= d.traps) break;
+      const b = bolts[bi];
+      if (b.floor === FLOORS[0]) continue; // the bottom floor never vanishes
+      const dir = rnd() < 0.5 ? -1 : 1;
+      const len = ri(2, 4);
+      const from = dir > 0 ? b.x + 2 : b.x - 1 - len;
+      const to = from + len - 1;
+      if (from < 1 || to > W - 2) continue;
+      const run = runAt(b.floor, from);
+      if (!run || to > run[1] || from < run[0]) continue;
+      let ok = true;
+      for (let x = from - 1; x <= to + 1; x++) {
+        if (bolts.some((o) => o.floor === b.floor && o.x === x)) ok = false;
+        if (ladders.some((l) => Math.abs(l.x - x) <= 1 && b.floor >= l.top && b.floor <= l.bottom)) ok = false;
+      }
+      if (ok) effects.push({ bolt: bi, type: 'vanish', row: b.floor, from, to });
+    }
+    for (let n = 0; n < d.bridges; n++) {
+      // find a gap in an upper floor and tie it to a bolt without an effect
+      for (let tries = 0; tries < 100; tries++) {
+        const r = FLOORS[ri(1, FLOORS.length - 1)];
+        const c = ri(2, W - 3);
+        if (solid[r][c]) continue;
+        let a = c, b = c;
+        while (a > 0 && !solid[r][a - 1]) a--;
+        while (b < W - 1 && !solid[r][b + 1]) b++;
+        const free = bolts.map((_, i) => i).filter((i) => !effects.some((e) => e.bolt === i));
+        if (!free.length) break;
+        effects.push({ bolt: free[ri(0, free.length - 1)], type: 'bridge', row: r, from: a, to: b });
+        break;
+      }
     }
 
     // Crawlers patrol solid runs on the upper floors.
@@ -122,59 +292,120 @@
     }
 
     return {
-      level, seed, W, H, TILE, FLOORS,
-      solid, ladders, bolts, crawlers, start,
+      level, seed, W, H, TILE, FLOORS, style: d.style, name: levelName(level, seed, d.style),
+      solid, ladders, ledges, effects, lifts, bolts, crawlers, start,
       sparkInterval: d.sparkInterval,
       sparkSpeed: d.sparkSpeed,
+      maxSparks: d.maxSparks,
     };
   }
 
-  // Breadth-first search over (row, column) standing spots: walk, hop gaps of
-  // up to MAX_GAP tiles, climb ladders, and drop one floor through a gap.
-  // Returns the set of reachable spots as "row,col" strings.
-  function reachable(lv) {
-    const { solid, ladders, start } = lv;
-    const seen = new Set();
-    const q = [[start.row, start.x]];
-    const visit = (r, c) => {
-      const k = r + ',' + c;
-      if (c < 0 || c >= W || !solid[r][c] || seen.has(k)) return;
-      seen.add(k); q.push([r, c]);
+  // Apply a bolt's effect to a solid map: 'vanish' removes girder, 'bridge' adds it.
+  function applyEffect(solid, e) {
+    for (let x = e.from; x <= e.to; x++) solid[e.row][x] = e.type === 'bridge';
+  }
+
+  // First girder row at or below `r` in column c, or -1.
+  function landingRow(solid, r, c) {
+    for (let rr = r; rr < H; rr++) if (solid[rr][c]) return rr;
+    return -1;
+  }
+
+  // Every move from a standing spot (r, c), as [row, col] targets: walk, hop gaps of
+  // up to MAX_GAP tiles, drop off edges (at most one floor), jump up onto girders up
+  // to 3 rows higher, ladders (both ways), chains (up only), poles (down only), lifts.
+  function moves(lv, solid, r, c) {
+    const out = [];
+    const add = (rr, cc) => { if (rr >= 0 && rr < H && cc >= 0 && cc < W && solid[rr][cc]) out.push([rr, cc]); };
+    const drop = (rr, cc) => {
+      if (cc < 0 || cc >= W) return;
+      const land = landingRow(solid, rr + 1, cc);
+      if (land >= 0 && land - rr <= 5) add(land, cc);
     };
-    seen.add(start.row + ',' + start.x);
-    while (q.length) {
-      const [r, c] = q.shift();
-      for (let dx = -(MAX_GAP + 1); dx <= MAX_GAP + 1; dx++) {
-        if (dx === 0) continue;
-        const step = Math.sign(dx);
-        let gap = true;
-        for (let x = c + step; x !== c + dx; x += step) if (x < 0 || x >= W || solid[r][x]) gap = false;
-        if (Math.abs(dx) === 1 || gap) visit(r, c + dx);
-      }
-      for (const l of ladders) {
-        if (l.x !== c) continue;
-        if (l.bottom === r) visit(l.top, c);
-        if (l.top === r) visit(l.bottom, c);
-      }
-      // Walk off an edge into a gap and land on the floor below.
-      const fi = FLOORS.indexOf(r);
-      if (fi > 0) {
-        for (const dx of [-1, 1]) {
-          const x = c + dx;
-          if (x >= 0 && x < W && !solid[r][x]) visit(FLOORS[fi - 1], x);
-        }
+    for (let dx = -(MAX_GAP + 1); dx <= MAX_GAP + 1; dx++) {
+      if (dx === 0) continue;
+      const step = Math.sign(dx);
+      let gap = true;
+      for (let x = c + step; x !== c + dx; x += step) if (x < 0 || x >= W || solid[r][x]) gap = false;
+      if (Math.abs(dx) === 1 || gap) add(r, c + dx);
+    }
+    for (const dx of [-1, 1]) if (c + dx >= 0 && c + dx < W && !solid[r][c + dx]) drop(r, c + dx);
+    for (let up = 1; up <= 3; up++) for (let dx = -5; dx <= 5; dx++) if (dx) add(r - up, c + dx);
+    for (const lf of lv.lifts || []) {
+      if (Math.abs(lf.x - c) > 1) continue;
+      const lo = Math.floor(lf.minY / TILE), hi = Math.floor(lf.maxY / TILE);
+      if (r < lo || r > hi) continue;
+      for (let rr = lo; rr <= hi; rr++) for (const dx of [-1, 0, 1]) add(rr, lf.x + dx);
+    }
+    for (const l of lv.ladders) {
+      if (Math.abs(l.x - c) > 1) continue;
+      const onIt = r >= l.top && r <= l.bottom;
+      if (l.rope) {
+        const reach = r > l.bottom && r - l.bottom <= 2 && solid[r][l.x];
+        if (onIt || reach) for (let rr = l.top; rr <= Math.min(r, l.bottom); rr++) for (const dx of [-1, 0, 1]) add(rr, l.x + dx);
+      } else if (l.pole) {
+        if (onIt) for (let rr = r; rr <= l.bottom; rr++) for (const dx of [-1, 0, 1]) add(rr, l.x + dx);
+      } else if (onIt) {
+        for (let rr = l.top; rr <= l.bottom; rr++) for (const dx of [-1, 0, 1]) add(rr, l.x + dx);
       }
     }
-    return seen;
+    return out;
+  }
+
+  // Standing spots reachable from the start, as "row,col" strings. With `back`, also
+  // the spots from which the start can be reached again (to rule out dead ends).
+  function reachable(lv, solid = lv.solid, back = false) {
+    const key = (r, c) => r + ',' + c;
+    const seen = new Set([key(lv.start.row, lv.start.x)]);
+    const q = [[lv.start.row, lv.start.x]];
+    const rev = new Map(); // target -> sources
+    while (q.length) {
+      const [r, c] = q.shift();
+      for (const [r2, c2] of moves(lv, solid, r, c)) {
+        const k = key(r2, c2);
+        if (back) { if (!rev.has(k)) rev.set(k, []); rev.get(k).push([r, c]); }
+        if (!seen.has(k)) { seen.add(k); q.push([r2, c2]); }
+      }
+    }
+    if (!back) return seen;
+    const home = new Set([key(lv.start.row, lv.start.x)]);
+    const q2 = [lv.start.row + ',' + lv.start.x];
+    while (q2.length) {
+      for (const [r, c] of rev.get(q2.shift()) || []) {
+        const k = key(r, c);
+        if (!home.has(k)) { home.add(k); q2.push(k); }
+      }
+    }
+    return { seen, home };
   }
 
   function validate(lv) {
-    const seen = reachable(lv);
-    if (lv.ladders.length < FLOORS.length - 1) return false;
+    const plain = lv.ladders.filter((l) => !l.rope && !l.pole);
     for (let i = 0; i < FLOORS.length - 1; i++) {
-      if (!lv.ladders.some((l) => l.bottom === FLOORS[i])) return false;
+      if (!plain.some((l) => l.bottom === FLOORS[i])) return false;
     }
-    return lv.bolts.length > 0 && lv.bolts.every((b) => seen.has(b.floor + ',' + b.x));
+    // Worst case: every booby trap has gone off, and no bridge has appeared.
+    const worst = lv.solid.map((row) => row.slice());
+    for (const e of lv.effects || []) if (e.type === 'vanish') applyEffect(worst, e);
+    const { seen, home } = reachable(lv, worst, true);
+    if (!lv.bolts.length || !lv.bolts.every((b) => seen.has(b.floor + ',' + b.x))) return false;
+    // No dead ends: from anywhere you can get to, you can get back to the start.
+    for (const k of seen) if (!home.has(k)) return false;
+    // Nothing out of reach: every ladder, chain, pole and lift can be got onto.
+    const at = (r, c) => seen.has(r + ',' + c);
+    for (const l of lv.ladders) {
+      const near = (r) => [-1, 0, 1].some((dx) => at(r, l.x + dx));
+      if (l.rope && ![1, 2].some((d) => near(l.bottom + d))) return false;
+      if (l.pole && !near(l.top)) return false;
+      if (!l.rope && !l.pole && !near(l.top) && !near(l.bottom)) return false;
+    }
+    for (const lf of lv.lifts || []) {
+      const lo = Math.floor(lf.minY / TILE), hi = Math.floor(lf.maxY / TILE);
+      let ok = false;
+      for (let r = lo; r <= hi && !ok; r++) ok = [-1, 0, 1].some((dx) => at(r, lf.x + dx));
+      if (!ok) return false;
+    }
+    return true;
   }
 
   function generateLevel(level, seed) {
@@ -187,7 +418,7 @@
     throw new Error('Could not generate a valid level ' + level);
   }
 
-  const api = { W, H, TILE, FLOORS, MAX_GAP, seedFor, difficulty, generateLevel, validate, reachable };
+  const api = { W, H, TILE, FLOORS, MAX_GAP, STYLES, levelName, seedFor, difficulty, generateLevel, validate, reachable, applyEffect };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Level = api;
 })(typeof window !== 'undefined' ? window : globalThis);

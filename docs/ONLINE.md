@@ -1,0 +1,75 @@
+# Putting Botman Infinite online
+
+Two parts, both free:
+
+1. **The website**, on GitHub Pages, published from this repository.
+2. **The world leaderboard**, on Google Firebase (Cloud Firestore, free "Spark" plan).
+
+The game works without either. Until the leaderboard is set up it keeps scores and
+replays on each player's device, as it does now.
+
+## 1. The website (GitHub Pages)
+
+The workflow in `.github/workflows/pages.yml` runs the tests on every pull request.
+On every push to `main` it also publishes the game.
+
+1. Merge the pull request with the game into `main`.
+2. In the repository, open **Settings → Pages**.
+3. Under **Build and deployment → Source**, choose **GitHub Actions**.
+4. Open **Actions → Test and publish → Run workflow** (or push anything to `main`).
+
+The game appears at `https://wiegerthefarmer.github.io/jumpman-infinate/`.
+
+If you rename the repository (**Settings → General → Repository name**), for
+example to `botman-infinite`, the address changes to match.
+
+## 2. The world leaderboard (Firebase)
+
+You need a Google account. The free Spark plan is plenty: it allows 50,000 reads
+and 20,000 writes a day, and a free project is never paused for being quiet.
+Don't add billing.
+
+1. Go to <https://console.firebase.google.com> and choose **Create a project**.
+   Name it, for example, `botman-infinite`. Google Analytics isn't needed.
+2. In the project, open **Build → Firestore Database → Create database**. Pick the
+   location nearest your players, and start in **production mode**.
+3. On the database's **Rules** tab, replace everything with the contents of
+   [`firestore.rules`](firestore.rules) and choose **Publish**. The rules:
+   - let anyone read the tables and post a run;
+   - let nobody change or delete a run;
+   - refuse anything that doesn't look like a real run (bad initials, impossible
+     scores, a daily-table entry with another day's code, and so on).
+4. Open **Project settings** (the gear) **→ General → Your apps → Add app → Web**
+   (the `</>` icon). Register it with any nickname; you don't need Firebase Hosting.
+5. From the config it shows, copy two values, **projectId** and **apiKey**, into
+   [`src/online-config.js`](../src/online-config.js), or send them to Claude to
+   commit.
+
+The web API key isn't a secret. It only says which project to talk to, and the
+security rules decide what anyone may do. It belongs in the page.
+
+To stop other websites from using your key, you can restrict it. In the
+[Google Cloud console](https://console.cloud.google.com/apis/credentials), open
+the browser key for the project, and under **Application restrictions** choose
+**Websites** and add `https://wiegerthefarmer.github.io/*`.
+
+## How it works
+
+- When a run ends, the game stores it under its 12-digit replay code
+  (`runs/<code>`), with its recording and, for one-player runs, the robot's path
+  for ghosts. Its score goes on the all-time table (`scores`), and a daily run's
+  also on that day's table (`daily-YYYY-MM-DD`); each table row names the replay
+  code. Sharing a saved run (S on the replays screen) stores it too.
+- Anyone can then type the replay code under **Challenge a replay** to race that
+  run (ghost on or off) or watch it.
+- The first time you post, the game asks for your three initials. After that it
+  remembers them.
+- The high-score screen has three tables: **YOURS** (this device), **WORLD**
+  (all-time) and **TODAY** (the daily run). On the world tables, pick a run and
+  press fire to watch it, or R to challenge it.
+- Replays are what keep the table honest. Every posted score comes with the
+  inputs that earned it, so anyone can watch exactly how it was done. The rules
+  can't prove a score is real, though: someone determined could post a fake one
+  with a made-up replay. If that ever happens, the fake can be deleted in the
+  Firebase console. Automatic checking (re-playing each posted run to confirm its
+  score) could be added later.

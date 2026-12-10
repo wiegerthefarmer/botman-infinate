@@ -1,0 +1,274 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const P = require('../src/player.js');
+
+// A flat world: floors on rows 10 and 15 (40px apart), optional gaps and ladders.
+function world({ gaps = [], ladders = [], speed = 4 } = {}) {
+  const W = 40, H = 25, TILE = 8;
+  const floors = { 10: true, 15: true, 24: true };
+  return {
+    TILE, W, H, speed, ladders,
+    solid: (c, r) => !!floors[r] && c >= 0 && c < W && !gaps.some(([row, a, b]) => row === r && c >= a && c <= b),
+  };
+}
+const NONE = {};
+function run(p, env, inp, frames) {
+  const events = [];
+  for (let i = 0; i < frames; i++) events.push(...P.update(p, typeof inp === 'function' ? inp(i) : inp, env));
+  return events;
+}
+
+test('walking moves 4px per step, one step every <speed> frames, alternating two poses', () => {
+  const env = world({ speed: 4 });
+  const p = P.create(100, 80, 1);
+  const poses = [];
+  for (let i = 0; i < 16; i++) { P.update(p, { right: true }, env); poses.push(P.pose(p).name); }
+  assert.strictEqual(p.x, 116); // 4 steps in 16 frames
+  const stepPoses = poses.filter((_, i) => i % 4 === 3);
+  assert.deepStrictEqual(stepPoses, ['walk1', 'walk2', 'walk1', 'walk2']);
+  run(p, env, NONE, 4);
+  assert.strictEqual(P.pose(p).name, 'stand');
+});
+
+test('speed setting changes the step interval', () => {
+  for (const speed of [1, 4, 8]) {
+    const env = world({ speed });
+    const p = P.create(100, 80, 1);
+    run(p, env, { right: true }, 24);
+    assert.strictEqual(p.x, 100 + 4 * Math.floor(24 / speed), 'speed ' + speed);
+  }
+});
+
+test('running jump follows the fixed arc: 12px high, 44px long, 15 steps, lands where it started', () => {
+  const env = world();
+  const p = P.create(100, 80, 1);
+  let minY = 80;
+  const ys = [];
+  run(p, env, (i) => { minY = Math.min(minY, p.y); ys.push(p.y); return i < 4 ? { right: true, fire: true } : NONE; }, 4 * 16);
+  assert.strictEqual(80 - minY, 12);
+  assert.strictEqual(p.x, 144);
+  assert.strictEqual(p.y, 80);
+  assert.strictEqual(p.state, 'stand');
+});
+
+test('no steering in the air', () => {
+  const env = world();
+  const a = P.create(100, 80, 1), b = P.create(100, 80, 1);
+  run(a, env, (i) => (i < 4 ? { right: true, fire: true } : NONE), 60);
+  run(b, env, (i) => (i < 4 ? { right: true, fire: true } : { left: true }), 60);
+  assert.strictEqual(a.x, b.x);
+});
+
+test('fire alone jumps straight up', () => {
+  const env = world();
+  const p = P.create(100, 80, 1);
+  run(p, env, (i) => (i < 4 ? { fire: true } : NONE), 4 * 16);
+  assert.strictEqual(p.x, 100);
+  assert.strictEqual(p.y, 80);
+});
+
+test('walking off an edge drops straight down; one floor is survivable', () => {
+  const env = world({ gaps: [[10, 14, 16]] });
+  const p = P.create(108, 80, 1); // edge of the gap that starts at x=112
+  const ev = run(p, env, () => (p.state === 'stand' || p.state === 'walk') && p.y === 80 ? { right: true } : NONE, 200);
+  assert.ok(ev.includes('land'));
+  assert.ok(!ev.includes('died'));
+  assert.strictEqual(p.y, 120);
+  assert.strictEqual(p.x, 116); // fell straight down from where support ran out
+});
+
+test('a two-floor fall is fatal: tumble, then lie down, then done', () => {
+  const env = world({ gaps: [[10, 14, 16], [15, 13, 17]] });
+  const p = P.create(108, 80, 1);
+  const ev = run(p, env, () => (p.state === 'stand' || p.state === 'walk') && p.y === 80 ? { right: true } : NONE, 700);
+  assert.ok(ev.includes('died'));
+  assert.ok(ev.includes('done'));
+  assert.strictEqual(p.state, 'dead');
+  assert.strictEqual(p.y, 192);
+});
+
+test('climbing moves 2px a step through four poses and stops at the floors', () => {
+  const ladder = { x: 12, top: 10, bottom: 15 };
+  const env = world({ ladders: [ladder] });
+  const p = P.create(100, 120, 1);
+  const seen = new Set();
+  run(p, env, (i) => { seen.add(P.pose(p).name + P.pose(p).flip); return { up: true }; }, 4 * 30);
+  assert.strictEqual(p.y, 80);
+  assert.strictEqual(p.x, 100);
+  assert.ok(seen.size >= 4);
+  run(p, env, { right: true }, 4);
+  assert.strictEqual(p.state, 'walk');
+  assert.strictEqual(p.x, 104);
+});
+
+test('a fatal landing on a middle floor still plunges to the bottom before lying dazed', () => {
+  const env = world({ gaps: [[10, 14, 16]] }); // two floors of drop is impossible here, so start higher
+  const p = P.create(116, 40, 1);
+  p.state = 'fall'; p.fallDist = 0;
+  const ev = run(p, env, NONE, 900);
+  assert.ok(ev.includes('died'));
+  assert.ok(ev.includes('dazed'));
+  assert.strictEqual(p.y, 192); // bottom of the screen, not the floor it hit
+});
+
+test('being shot: bounces off each girder it falls onto, falls through, lies dazed at the bottom', () => {
+  const env = world();               // floors on rows 10, 15 and 24
+  const p = P.create(100, 80, 1);
+  assert.ok(P.kill(p, 'shot'));
+  assert.ok(!P.alive(p));
+  const ev = [];
+  const rotations = new Set();
+  for (let i = 0; i < 1200; i++) { ev.push(...P.update(p, NONE, env)); rotations.add(P.pose(p).rot); }
+  assert.strictEqual(ev.filter((e) => e === 'bounce').length, 2); // the girder on row 15, then the bottom
+  assert.deepStrictEqual(ev.filter((e) => e === 'dazed' || e === 'done'), ['dazed', 'done']);
+  assert.strictEqual(p.y, 192);
+  assert.strictEqual(rotations.size, 4); // spun through all four tumble frames
+  assert.ok(P.pose(p).name.startsWith('lie'));
+});
+
+test('a tumble falls straight through gaps without bouncing', () => {
+  const env = world({ gaps: [[15, 10, 16]] }); // nothing to hit on row 15 under x=100
+  const p = P.create(100, 80, 1);
+  P.kill(p, 'shot');
+  const ev = run(p, env, NONE, 1200);
+  assert.strictEqual(ev.filter((e) => e === 'bounce').length, 1); // only the bottom
+});
+
+test('jumping off a ladder part-way up', () => {
+  const ladder = { x: 12, top: 10, bottom: 15 };
+  const env = world({ ladders: [ladder] });
+  const p = P.create(100, 120, 1);
+  run(p, env, { up: true }, 4 * 4);               // 8px up the ladder
+  assert.strictEqual(p.state, 'climb');
+  assert.strictEqual(p.y, 112);
+  const ev = run(p, env, (i) => (i < 4 ? { right: true, fire: true } : NONE), 4 * 40);
+  assert.ok(ev.includes('jump'));
+  assert.ok(ev.includes('land'));
+  assert.strictEqual(p.y, 120);                    // peaked 20px under the floor above, sank and landed below
+  assert.ok(p.x > 100);
+  // fire alone does nothing on a ladder; up + fire hops straight up
+  const q = P.create(100, 120, 1);
+  run(q, env, { up: true }, 4 * 8);
+  run(q, env, { fire: true }, 8);
+  assert.strictEqual(q.state, 'climb');
+  run(q, env, (i) => (i < 4 ? { up: true, fire: true } : NONE), 8);
+  assert.strictEqual(q.state, 'jump');
+  assert.strictEqual(q.x, 100);
+});
+
+test('a sideways jump that gets the feet within 12px under a floor climbs up onto it', () => {
+  const ladder = { x: 12, top: 10, bottom: 15 };
+  const env = world({ ladders: [ladder] });
+  const p = P.create(100, 120, 1);
+  run(p, env, { up: true }, 4 * 8);               // 16px up: the jump peaks 12px under the floor at y=80
+  const ev = run(p, env, (i) => (i < 4 ? { right: true, fire: true } : NONE), 4 * 40);
+  assert.ok(ev.includes('catch'));
+  assert.strictEqual(p.y, 80);
+  assert.strictEqual(p.state, 'stand');
+});
+
+test('on a ladder just under a floor, left or right steps off and climbs up through it', () => {
+  const ladder = { x: 12, top: 10, bottom: 15 };
+  const env = world({ ladders: [ladder] });
+  for (const below of [2, 6, 12]) {
+    const p = P.create(100, 120, 1);
+    run(p, env, { up: true }, 4 * ((40 - below) / 2)); // stop `below` px under the floor at y=80
+    assert.strictEqual(p.y, 80 + below);
+    run(p, env, { right: true }, 4 * (below / 2 + 2));
+    assert.strictEqual(p.y, 80, 'from ' + below + 'px below');
+    assert.ok(p.x > 100);
+  }
+  // further down, left/right does nothing on a ladder
+  const q = P.create(100, 120, 1);
+  run(q, env, { up: true }, 4 * 10);              // 20px under the floor
+  run(q, env, { right: true }, 16);
+  assert.strictEqual(q.state, 'climb');
+  assert.strictEqual(q.x, 100);
+});
+
+test('a tap shorter than one step still moves one step', () => {
+  const env = world({ speed: 8 });
+  const p = P.create(100, 80, 1);
+  P.update(p, { right: true, tapX: 1 }, env); // pressed and released within one frame
+  run(p, env, NONE, 16);
+  assert.strictEqual(p.x, 104);
+});
+
+test('a new life assembles and cheers before it can move', () => {
+  const env = world();
+  const p = P.create(100, 80, 1, true);
+  run(p, env, { right: true }, P.ARRIVE_FRAMES - 1);
+  assert.strictEqual(p.x, 100);
+  assert.strictEqual(P.pose(p).name, 'cheer');
+  run(p, env, { right: true }, 12);
+  assert.ok(p.x > 100);
+});
+
+test('a chain climbs you up on its own and ignores down; it sets you on the girder above', () => {
+  const chain = { x: 12, top: 10, bottom: 13, rope: true }; // hangs from the floor at y=80 down to y=104
+  const env = world({ ladders: [chain] });
+  const p = P.create(100, 120, 1);                  // floor 16px below the chain's end
+  run(p, env, { up: true }, 4);                     // reach up and grab it
+  assert.strictEqual(p.state, 'climb');
+  const y0 = p.y;
+  run(p, env, { down: true }, 8);                   // down does nothing: it keeps climbing
+  assert.ok(p.y < y0);
+  assert.ok(P.pose(p).name.startsWith('rope'));
+  run(p, env, NONE, 4 * 20);
+  assert.strictEqual(p.state, 'stand');
+  assert.strictEqual(p.y, 80);
+  // a chain can't be climbed down from the top: down just lies flat on the girder
+  run(p, env, { down: true }, 8);
+  assert.strictEqual(p.state, 'crouch');
+  assert.strictEqual(p.y, 80);
+});
+
+test('down on a bare girder lies flat for as long as it is held, two pixels high', () => {
+  const env = world({});
+  const p = P.create(100, 120, 1);
+  run(p, env, { down: true }, 8);
+  assert.strictEqual(p.state, 'crouch');
+  assert.strictEqual(P.height(p), 2);
+  assert.strictEqual(P.pose(p).name, 'lie1');
+  run(p, env, { down: true, right: true }, 4);       // can't crawl: walking gets it up
+  assert.notStrictEqual(p.state, 'crouch');
+  run(p, env, { down: true }, 8);
+  run(p, env, NONE, 4);                              // letting go gets it up
+  assert.strictEqual(p.state, 'stand');
+  assert.strictEqual(P.height(p), P.PH);
+});
+
+test('a pole slides you down on its own, cannot be climbed up, and is no fall', () => {
+  const pole = { x: 12, top: 10, bottom: 15, pole: true };
+  const env = world({ ladders: [pole] });
+  const p = P.create(100, 80, 1);
+  const ev = run(p, env, (i) => (i < 4 ? { down: true } : NONE), 4 * 30);
+  assert.ok(ev.includes('pole'));
+  assert.ok(!ev.includes('died'));
+  assert.strictEqual(p.y, 120);
+  assert.strictEqual(p.state, 'stand');
+  run(p, env, { up: true }, 16);                    // no climbing back up
+  assert.strictEqual(p.y, 120);
+});
+
+test('jumping at a chain catches it, sideways or straight up, even when its end is 16px up', () => {
+  const chain = { x: 12, top: 10, bottom: 13, rope: true }; // end at y=104; the floor is at y=120
+  const env = world({ ladders: [chain] });
+  const up = P.create(100, 120, 1);
+  const ev = run(up, env, (i) => (i < 4 ? { fire: true } : NONE), 4 * 6);
+  assert.ok(ev.includes('catch'));
+  assert.strictEqual(up.state, 'climb');
+  const side = P.create(84, 120, 1);
+  const ev2 = run(side, env, (i) => (i < 4 ? { right: true, fire: true } : NONE), 4 * 8);
+  assert.ok(ev2.includes('catch'));
+  assert.strictEqual(side.x, 100);
+});
+
+test('a moving ladder can be grabbed from the girder tile beside it', () => {
+  const lift = { x: 12, top: 12, bottom: 16, lift: true }; // spans y 96..128
+  const env = world({ ladders: [lift] });
+  const p = P.create(92, 120, 1);                    // 8px left of its centre
+  run(p, env, { up: true }, 4);
+  assert.strictEqual(p.state, 'climb');
+  assert.strictEqual(p.x, 100);
+});

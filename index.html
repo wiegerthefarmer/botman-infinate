@@ -3,24 +3,58 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
-  <title>Boltwalker</title>
+  <title>Botman Infinite</title>
   <meta name="claude:search" content="A retro platform game in the style of 1980s Commodore 64 games. Guide a small robot up ladders and across girders to collect every bolt while dodging sparks and crawlers, with endless generated levels. Chunky 16-colour pixel art, a C64-style border and chiptune music from an emulated SID sound chip.">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main>
-    <canvas id="game" width="384" height="272" aria-label="Boltwalker game screen"></canvas>
-    <div class="pad" aria-label="Touch controls">
-      <div class="dpad">
-        <button data-key="ArrowUp" class="up" aria-label="Climb up">&#9650;</button>
-        <button data-key="ArrowLeft" class="left" aria-label="Left">&#9664;</button>
-        <button data-key="ArrowRight" class="right" aria-label="Right">&#9654;</button>
-        <button data-key="ArrowDown" class="down" aria-label="Climb down">&#9660;</button>
+    <canvas id="game" width="384" height="272" aria-label="Botman Infinite game screen"></canvas>
+    <div class="playbtns">
+      <button class="pausebtn" id="pausebtn" aria-label="Pause (P or Esc)">II</button>
+      <button class="bossbtn" id="bossbtn" aria-label="Boss key: hide the game (B)">BOSS</button>
+    </div>
+    <div class="boss" id="boss" hidden>
+      <div class="sheet-bar"><span>File</span><span>Edit</span><span>View</span><span>Insert</span><span>Format</span><span>Data</span><span>Help</span></div>
+      <div class="sheet-formula"><span class="cell">E14</span><span>=SUM(E2:E13)</span></div>
+      <table class="sheet">
+        <thead><tr><th></th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th></tr></thead>
+        <tbody>
+          <tr><th>1</th><td><b>Month</b></td><td><b>Forecast</b></td><td><b>Actual</b></td><td><b>Variance</b></td><td><b>Running total</b></td></tr>
+          <tr><th>2</th><td>January</td><td>12,400</td><td>11,980</td><td>-420</td><td>11,980</td></tr>
+          <tr><th>3</th><td>February</td><td>12,400</td><td>12,615</td><td>215</td><td>24,595</td></tr>
+          <tr><th>4</th><td>March</td><td>13,100</td><td>12,870</td><td>-230</td><td>37,465</td></tr>
+          <tr><th>5</th><td>April</td><td>13,100</td><td>13,402</td><td>302</td><td>50,867</td></tr>
+          <tr><th>6</th><td>May</td><td>13,550</td><td>13,190</td><td>-360</td><td>64,057</td></tr>
+          <tr><th>7</th><td>June</td><td>13,550</td><td>13,780</td><td>230</td><td>77,837</td></tr>
+          <tr><th>8</th><td>July</td><td>14,000</td><td>13,655</td><td>-345</td><td>91,492</td></tr>
+          <tr><th>9</th><td>August</td><td>14,000</td><td>14,120</td><td>120</td><td>105,612</td></tr>
+          <tr><th>10</th><td>September</td><td>14,250</td><td>14,005</td><td>-245</td><td>119,617</td></tr>
+          <tr><th>11</th><td>October</td><td>14,250</td><td>14,390</td><td>140</td><td>134,007</td></tr>
+          <tr><th>12</th><td>November</td><td>14,600</td><td>14,410</td><td>-190</td><td>148,417</td></tr>
+          <tr><th>13</th><td>December</td><td>14,600</td><td>14,760</td><td>160</td><td>163,177</td></tr>
+          <tr><th>14</th><td><b>Total</b></td><td>163,800</td><td>163,177</td><td>-623</td><td class="sel">163,177</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="modal" id="modal" hidden>
+      <div class="modal-box" role="dialog" aria-labelledby="modal-title">
+        <p id="modal-title">SHARE THIS REPLAY</p>
+        <p id="modal-msg"></p>
+        <textarea id="modal-text" rows="6" spellcheck="false" autocomplete="off"></textarea>
+        <div class="modal-row"><button id="modal-ok">COPY</button><button id="modal-close">CLOSE</button></div>
       </div>
-      <button data-key="Space" class="jump" aria-label="Jump">JUMP</button>
+    </div>
+    <div class="controls" aria-label="Touch controls">
+      <div class="stick" id="stick" aria-label="Joystick: drag to move and climb"><div class="knob" id="knob"></div></div>
+      <button class="fire" id="fire" aria-label="Jump">JUMP</button>
     </div>
   </main>
   <script src="src/level.js"></script>
+  <script src="src/runs.js"></script>
+  <script src="src/online-config.js"></script>
+  <script src="src/online.js"></script>
+  <script src="src/player.js"></script>
   <script src="src/sid.js"></script>
   <script src="src/gfx.js"></script>
   <script src="src/game.js"></script>

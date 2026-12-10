@@ -1,6 +1,7 @@
-# Boltwalker
+# Botman Infinite
 
-An endless girder-climbing platformer, made as a love letter to the Commodore 64.
+An endless girder-climbing platformer in the style of the Commodore 64 platform
+games of the early 1980s.
 
 Climb ladders, hop gaps and collect every bolt on the screen while dodging sparks
 and crawlers. Each level is built from a seed, so level 12 is always the same
@@ -9,14 +10,184 @@ level 12, and the levels never run out.
 The look and sound follow real C64 hardware limits. All the art, music and level
 designs are original.
 
-- **Screen:** 320×200 inside a PAL border (384×272), using only the C64's 16 colours.
+- **Screen:** 320×200 (inside a PAL border, 384×272, on the demo and menus), using only the C64's 16 colours.
 - **Sprites and tiles:** sprites are multicolor (double-wide pixels, two shared
   colours), and girders and ladders are 8×8 character tiles.
 - **Sound:** a software SID chip (`src/sid.js`) with triangle, sawtooth, pulse and
   noise waveforms, ADSR envelopes, ring modulation, sync and a resonant filter.
   A 50 Hz driver plays the music and sound effects, the way C64 music players did.
-- **Music:** an original title theme, with jingles for level start, level clear and
-  game over.
+- **Music:** endless, upbeat title themes.
+  - Tune 0 is a hand-written fanfare in C major. Every later tune number is generated
+    from its seed, mostly in major keys with fanfare rhythms and melodies that climb:
+    a key, a chord progression, a bassline, drums, arpeggios and a two-part melody.
+  - Each tune opens the old cartridge way: its home chord built one slow,
+    held note at a time (do... mi... so...), ringing right up to the downbeat,
+    where the tune comes straight in on the high "do" over the same chord.
+  - The title moves on to the next tune each time you come back to it, and T skips
+    to the next tune.
+  - There are also jingles for level start, level clear and game over.
+  - While the robot lies dazed, the opening of Chopin's funeral march (public
+    domain) plays, slow and plain: the tune on its own, a low toll, and the
+    march's dark rocking between two notes. The robot lies still until the march
+    is done; only then is it rebuilt, or the game ends, or the turn passes.
+- **Switching on:** the page starts like a C64 being switched on: the blue screen,
+  `LOAD"*",8,1` typed out, SEARCHING FOR *, LOADING, READY., RUN. Any key or tap
+  skips it.
+- **Demo scene:** then a crack intro, as if a crew had cracked the game, with its
+  own fast SID tune: raster bars, a starfield, the WTF CREW logo bouncing, release
+  notes typed out line by line, a machine-code monitor dumping memory, dancing
+  robots and a sine scroller full of greetings.
+  - Its music starts as soon as the demo does, where the browser allows it.
+    Browsers often block sound until the visitor has clicked, tapped or pressed
+    something; then a tap or click on the demo starts the music.
+  - Any key stops the demo music and goes on to the title.
+- **Title robot:** the robot rises out of the rainbow bar on the title screen and
+  shows off its moves along the top of it, over and over: it walks, blinks, takes
+  a running jump, cheers, hops, trips into a spinning tumble, lies dazed under its
+  circling stars and birds, springs back up and walks home.
+- **Screen:** the C64 border frames the demo and the menus. During play it goes,
+  and the game screen fills the window.
+
+## Movement
+
+The robot moves in fixed steps on a frame counter, as early-80s C64 platform
+games did, not with smooth physics. The step sizes, timing and poses were
+measured from a 1983 C64 game of this genre:
+
+- **Walk:** 4 pixels a step, two alternating leg poses.
+- **Climb:** 2 pixels a step through a four-pose limb cycle.
+- **Jump:** a fixed arc, 12 pixels high and 44 long, with no steering once airborne.
+  Fire alone jumps straight up.
+- **Ladders:** a jump that passes a ladder catches it. You can jump off a ladder
+  at any height: a direction and fire leaps off, up and fire hops straight up.
+  At a floor, or up to 12 pixels under one, left or right steps off the ladder and
+  climbs up through the floor.
+- **Ledges:** a sideways jump that brings the feet within 12 pixels under a girder
+  climbs up onto it.
+- **Chains (up only):** they hang under girders and stop short of the floor. Reach
+  up to grab one, or catch it mid-jump. It then climbs you up hand over hand,
+  automatically, onto the girder above. A direction and fire jumps off.
+- **Poles (down only):** press down at the top and the robot slides to the floor
+  below. There's no fall damage, and you can't climb back up.
+- **Lifts:** moving ladders ride up and down a shaft. Climb on to be carried, and
+  step off at any floor.
+- **Fall:** straight down. One floor is survivable; two are fatal.
+- **Death:** each girder the robot falls onto knocks it into a spinning bounce,
+  in place or sideways. Between girders it plummets, falling through everything to
+  the bottom of the screen, where it bounces once more and falls to pieces, its
+  parts scattered along the girder while stars and little birds circle its head.
+- **Lying flat:** down on a girder with no ladder or pole below drops the robot
+  flat for as long as down is held. It's only two pixels high then, so shots
+  along the floor fly over it; walking or letting go gets it up.
+- **Jumping straight up:** a jumping jack, arms and legs spread.
+- **New life:** the robot assembles itself. Its parts fly in from all around,
+  feet first, clank into place, its eyes power up, and it raises its arms.
+- **Death sounds:** each bounce makes a "boing", each girder hit adds a crash and a
+  clang, and a whistle falls in pitch as the robot falls.
+- **Sparks:** a warning arrow shows where one will come in; it drifts across. The
+  moment it and the robot line up, whether it crosses the robot's row or column
+  or the robot steps into its line, it fires along that line at the robot at
+  once, with a bang and a flash, and glows red. A shot never arrives sooner than
+  leaves time to react (a moment plus a few of your own steps), shots along a
+  row fly at leg height so a jump always clears them, and shots down a column
+  miss if you step aside.
+- **Level cleared:** the robot cheers, then comes apart, its parts clanking off
+  one by one, and is built afresh on the next level.
+- **Speed (1–8):** chosen per player on the title screen. It is the number of
+  video frames between steps (60 a second, as on a North American C64), so 1 is
+  fastest. Sparks and crawlers keep pace.
+
+## Level styles
+
+Every level has a name, picked from its seed to suit its style (like GOING UP for
+a lifts level). It shows on the level's intro and on the status line.
+
+Levels rotate through five styles, and later levels mix them:
+- **classic:** evenly spaced floors.
+- **ledges:** short girders between the floors.
+- **chains:** chains, poles, and ladders that run through a floor.
+- **lifts:** a shaft with moving ladders.
+- **traps:** some bolts are booby-trapped, so collecting one drops a nearby stretch
+  of girder, and others build a bridge across a gap.
+
+Every level is checked so that all bolts can be reached even after every trap has
+gone off, and so that from anywhere you can reach you can always get back. One-way
+chains and poles never leave you stranded.
+
+## Runs, the daily run and replays
+
+Every run has a code, like `K7QF-2M9X`, that decides all of its levels and sparks.
+The title screen offers five choices:
+1. **New run:** a fresh random code.
+2. **Daily run:** today's code (by UTC date). Everyone gets the same levels.
+3. **Enter a run code:** play a friend's run.
+4. **Challenge a replay:** type a replay code (below) and race that run.
+5. **Replays:** every run you play is recorded as your joystick input, frame by
+   frame, and saved when it ends (the last 12 are kept).
+
+**Replay codes.** Every saved run gets a 12-digit replay code, like a friend code
+(`1974-4974-2679`). It's shown after the game, on the replays screen, and on the
+tables. When the world database is switched on, runs are stored there under their
+codes, so a friend only needs the code: they pick **Challenge a replay** and type
+it. The challenge screen shows whose run it is and lets you:
+- **race it** (fire): the same run code at the same speed, with its **ghost** on
+  or off (left/right);
+- **watch it** (W).
+
+R on any table row or saved replay opens its challenge. Until the world database
+is switched on, codes find runs on this device only.
+
+On the replays screen you can also **watch** a run (hold fire to speed it up),
+**share** it (S shows its code; I lets you type one, or paste an old long replay
+text) and **delete** it.
+
+## Title screen and players
+
+After choosing a run, the title screen asks two questions, in the manner of
+early-80s C64 games:
+- **NUMBER OF PLAYERS (1–4):** players take turns. When one loses a life, the next
+  player plays their own level with their own score.
+- **PLAYER #n SPEED (1–8):** one for each player.
+
+Each player's robot has its own colour: player 1 mint green, player 2 ice blue,
+player 3 cherry red, player 4 sky blue. The speed questions show each player's
+robot, and the name, lives and robot on screen are in the colours of whoever is
+playing. The colours come from a list of robot looks in `src/gfx.js`, which also
+holds looks for rewards to unlock later. None of them is yellow, purple or orange,
+so a robot never looks like a spark, a crawler or a bolt.
+
+Answer with a number key, or with left/right and fire, which also works on a
+joystick or a touch screen.
+
+## World leaderboard and website
+
+The game can be published as a website with GitHub Pages, with a world
+leaderboard on a free Firebase project:
+- an all-time table and a table for each day's daily run;
+- every posted score comes with its replay, so anyone can watch how it was earned.
+
+The setup steps are in [`docs/ONLINE.md`](docs/ONLINE.md). Until it's set up, scores
+and replays stay on each player's device.
+
+## High scores
+
+The top 8 scores are kept in your browser. If you make the table, you enter three
+initials: up/down changes a letter, left/right moves between letters, and fire
+finishes; typing works too. Your initials are remembered after the first time
+and also sign your saved runs. Left alone, the title screen shows the table now and
+then.
+
+Each score keeps its run code and its recording. On the table (yours and the world
+tables alike), pick a score with up/down and press fire, or click it, to watch that
+run; press R to play the same run yourself from the start, at the same speeds.
+Scores saved before this was added show no code and can't be watched.
+
+**Ghost:** when you play a run code again on your own (one player), a see-through
+grey robot races you: your best run so far on that code, where it was at that same
+moment of play on each level (it starts every level when you do), shown whenever
+it's on the same level as you. The level intro says
+"GHOST: YOUR BEST" and its score. Your best run on each of your eight most recent
+codes is kept, and a better run replaces it.
 
 ## Play
 
@@ -29,13 +200,19 @@ npm start        # then visit http://localhost:8000
 
 | Key | Action |
 | --- | --- |
-| ← → or A D | walk |
+| ← → or A D | walk (on the title screen: change speed) |
 | ↑ ↓ or W S | climb ladders |
 | Z, X or Space | jump |
-| P / Esc | pause |
+| P / Esc | pause (then Resume, Restart run or Quit to title, by keys or by clicking; R restarts and Q quits at once) |
+| B | boss key: hides the game behind a dull spreadsheet, paused and silent; B again to come back |
 | M | sound on/off |
+| T | next title tune (on the title screen) |
 
-On phones and tablets, touch buttons appear under the screen.
+Gamepads and USB joysticks work too: stick or d-pad to move, any face button to
+jump, Start to start or pause. On phones and tablets a thumb joystick and a jump
+button appear: under the picture in portrait, beside it in landscape. Pause and
+boss buttons sit in the top corner during play (with a mouse, they appear when you
+move it).
 
 Falling one floor is fine, but falling two will scrap your robot.
 
@@ -44,6 +221,9 @@ Falling one floor is fine, but falling two will scrap your robot.
 | File | What it does |
 | --- | --- |
 | `src/level.js` | Seeded level generator, plus a reachability check that every level must pass |
+| `src/online.js` | World leaderboard (Firestore REST); off until `src/online-config.js` names a project |
+| `src/runs.js` | Run codes, the daily code, per-level seeds, and replay packing and sharing |
+| `src/player.js` | Step-based movement: walking, climbing, jumping, falling, dying, assembling |
 | `src/sid.js` | SID chip emulation, music/sfx driver, instruments and songs |
 | `src/gfx.js` | C64 palette, 8×8 font, sprite and tile artwork |
 | `src/game.js` | Game loop, physics, enemies, screens |
@@ -55,5 +235,6 @@ npm test
 ```
 
 The tests generate levels 1–1000 and check that every bolt can be reached. They
+check the movement against the measured step sizes, jump arc and fall rules. They
 also render the music and every sound effect to check that each makes sound and
 never clips.

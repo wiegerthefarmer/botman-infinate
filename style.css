@@ -24,36 +24,166 @@ main {
   touch-action: none;
 }
 
-/* Touch controls only show on touch screens. */
-.pad { display: none; }
-
-@media (pointer: coarse) {
-  #game { width: min(100vw, 1152px); }
-  .pad {
-    display: flex;
-    width: min(100vw, 520px);
-    justify-content: space-between;
-    align-items: center;
-    padding: 0 16px 16px;
-    box-sizing: border-box;
-    user-select: none;
-    -webkit-user-select: none;
-  }
-  .dpad {
-    display: grid;
-    grid-template-columns: repeat(3, 56px);
-    grid-template-rows: repeat(3, 56px);
-  }
-  .pad button {
-    background: #333;
-    color: #bbb;
-    border: 2px solid #777;
-    font: bold 18px monospace;
-    touch-action: none;
-  }
-  .up { grid-column: 2; grid-row: 1; }
-  .left { grid-column: 1; grid-row: 2; }
-  .right { grid-column: 3; grid-row: 2; }
-  .down { grid-column: 2; grid-row: 3; }
-  .jump { width: 96px; height: 96px; border-radius: 50%; }
+/* During play the border goes and the 320x200 screen fills the space. */
+body.playing #game {
+  width: min(100vw, calc(100vh * 320 / 200), 1280px);
+  aspect-ratio: 320 / 200;
 }
+
+/* Touch controls appear after the first touch, so mouse and keyboard players never see them. */
+.controls { display: none; }
+
+body.touch main { gap: 8px; }
+body.touch #game { width: min(100vw, 1152px); }
+body.touch.playing #game { width: min(100vw, 1280px); }
+body.touch .controls {
+  display: flex;
+  width: 100%;
+  max-width: 640px;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 24px 24px;
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.stick {
+  position: relative;
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #333 0 55%, #222 56% 100%);
+  border: 3px solid #555;
+  touch-action: none;
+}
+.knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  border-radius: 50%;
+  background: #880000; /* a red ball-top, like an old joystick */
+  border: 3px solid #ff7777;
+  pointer-events: none;
+}
+
+.fire {
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  background: #880000;
+  border: 4px solid #ff7777;
+  color: #fff;
+  font: bold 20px monospace;
+  touch-action: none;
+}
+.fire.down { background: #ff7777; color: #000; }
+
+/* Pause and boss buttons in the corner during play (keys: P or Esc, and B). */
+.playbtns { display: none; }
+body.playing .playbtns, body.touch .playbtns {
+  display: flex;
+  gap: 6px;
+  position: fixed;
+  top: max(8px, env(safe-area-inset-top));
+  right: max(8px, env(safe-area-inset-right));
+  z-index: 2;
+}
+body.touch:not(.playing) .playbtns { display: none; }
+.playbtns button {
+  min-width: 48px;
+  height: 44px;
+  border-radius: 8px;
+  background: #333;
+  border: 2px solid #777;
+  color: #fff;
+  font: bold 14px monospace;
+  opacity: 0.75;
+  touch-action: none;
+}
+.playbtns button:hover, .playbtns button:focus-visible { opacity: 1; }
+/* With a mouse they show only while it moves, so they don't sit over the score. */
+body.playing:not(.touch) .playbtns { opacity: 0; pointer-events: none; transition: opacity 0.4s; }
+body.playing.mousemoved:not(.touch) .playbtns { opacity: 1; pointer-events: auto; }
+
+/* The boss screen: a plain spreadsheet over everything. */
+.boss[hidden] { display: none; }
+.boss {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  background: #fff;
+  color: #222;
+  font: 13px Arial, Helvetica, sans-serif;
+  overflow: auto;
+}
+body.boss #game, body.boss .controls, body.boss .playbtns { visibility: hidden; }
+.sheet-bar { display: flex; gap: 18px; padding: 8px 12px; background: #f1f1f1; border-bottom: 1px solid #ccc; }
+.sheet-formula { display: flex; gap: 12px; padding: 6px 12px; border-bottom: 1px solid #ccc; font-family: Consolas, monospace; }
+.sheet-formula .cell { min-width: 48px; color: #555; border-right: 1px solid #ccc; }
+.sheet { border-collapse: collapse; margin: 0; }
+.sheet th, .sheet td { border: 1px solid #d4d4d4; padding: 3px 10px; min-width: 90px; text-align: right; white-space: nowrap; }
+.sheet td:first-of-type { text-align: left; }
+.sheet thead th, .sheet tbody th { background: #f1f1f1; color: #555; font-weight: normal; min-width: 30px; text-align: center; }
+.sheet td.sel { outline: 2px solid #1a73e8; outline-offset: -2px; }
+
+/* Landscape phones: the controls float over the black space beside the picture. */
+@media (orientation: landscape) and (max-height: 600px) {
+  body.touch #game { width: auto; height: 100vh; }
+  body.touch .controls {
+    position: fixed;
+    inset: auto 0 0 0;
+    max-width: none;
+    padding: 0 12px 12px;
+    pointer-events: none;
+  }
+  body.touch .stick, body.touch .fire { pointer-events: auto; opacity: 0.85; }
+  body.touch .stick { width: 112px; height: 112px; }
+  body.touch .knob { width: 48px; height: 48px; margin: -24px 0 0 -24px; }
+  body.touch .fire { width: 96px; height: 96px; font-size: 16px; }
+}
+
+/* Replays screen buttons (mouse and touch) and the share/import box. */
+.modal[hidden] { display: none; }
+.modal button {
+  background: #0000aa;
+  color: #fff;
+  border: 2px solid #0088ff;
+  font: bold 16px monospace;
+  min-height: 44px;
+  padding: 0 14px;
+}
+.modal button:focus-visible, .modal textarea:focus-visible { outline: 3px solid #eeee77; }
+.modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 3;
+}
+.modal-box {
+  width: min(92vw, 560px);
+  background: #0000aa;
+  border: 8px solid #0088ff;
+  padding: 16px;
+  color: #fff;
+  font: 16px monospace;
+}
+.modal-box p { margin: 0 0 10px; }
+#modal-title { font-weight: bold; color: #eeee77; }
+.modal textarea {
+  width: 100%;
+  box-sizing: border-box;
+  background: #000;
+  color: #aaffee;
+  border: 2px solid #0088ff;
+  font: 14px monospace;
+  word-break: break-all;
+}
+.modal-row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }

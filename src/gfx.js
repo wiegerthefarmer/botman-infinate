@@ -1,5 +1,5 @@
 // C64-style graphics: the 16-colour palette, an 8x8 font, multicolor sprites and
-// character tiles. All artwork here is original to Boltwalker.
+// character tiles. All artwork here is original to Botman Infinite.
 (function (root) {
   'use strict';
 
@@ -61,11 +61,15 @@
     '(': ['...#.', '..#..', '.#...', '.#...', '.#...', '..#..', '...#.'],
     ')': ['.#...', '..#..', '...#.', '...#.', '...#.', '..#..', '.#...'],
     "'": ['..#..', '..#..', '.....', '.....', '.....', '.....', '.....'],
+    '"': ['.#.#.', '.#.#.', '.....', '.....', '.....', '.....', '.....'],
     '&': ['.##..', '#..#.', '.##..', '.#...', '#.#.#', '#..#.', '.##.#'],
     '=': ['.....', '.....', '#####', '.....', '#####', '.....', '.....'],
     '>': ['.#...', '..#..', '...#.', '....#', '...#.', '..#..', '.#...'],
     '<': ['...#.', '..#..', '.#...', '#....', '.#...', '..#..', '...#.'],
     '*': ['.....', '#.#.#', '.###.', '#####', '.###.', '#.#.#', '.....'],
+    '+': ['.....', '..#..', '..#..', '#####', '..#..', '..#..', '.....'],
+    '$': ['..#..', '.####', '#.#..', '.###.', '..#.#', '####.', '..#..'],
+    "'": ['..#..', '..#..', '.#...', '.....', '.....', '.....', '.....'],
     '#': ['.#.#.', '#####', '.#.#.', '.#.#.', '.#.#.', '#####', '.#.#.'],
   };
 
@@ -121,40 +125,106 @@
   // ---------------------------------------------------------------- sprites
   // Multicolor sprites: each character is one double-wide pixel.
   // '.' transparent, '1' shared multicolor 1, '2' sprite colour, '3' shared multicolor 2.
+  // Robot poses, 8 double-wide pixels by 12 rows. Right-facing; mirrored for left.
   const ART = {
     stand: [
-      '..3...', '..1...', '.2222.', '.2133.', '.2222.', '..11..', '.2222.', '2.22.2',
-      '2.22.2', '1.22.1', '.1111.', '.2..2.', '.2..2.', '.2..2.', '11..11',
+      '...33...', '...11...', '..2222..', '..3223..', '..2222..', '...11...',
+      '.222222.', '.2.22.2.', '.1.22.1.', '..1111..', '..2..2..', '.11..11.',
     ],
-    walk1: [
-      '..3...', '..1...', '.2222.', '.2133.', '.2222.', '..11..', '.2222.', '2.22.2',
-      '2.22.2', '1.22.1', '.1111.', '.2..2.', '2....2', '2....2', '1....1',
+    walk1: [ // stride: legs apart, arms swinging
+      '...3....', '...1....', '..2222..', '..2233..', '..2222..', '...11...',
+      '..2222..', '.2.22.2.', '1..22..1', '..1111..', '.2....2.', '11....11',
     ],
-    walk2: [
-      '..3...', '..1...', '.2222.', '.2133.', '.2222.', '..11..', '.2222.', '.2222.',
-      '..22..', '..11..', '.1111.', '..22..', '..22..', '..22..', '..111.',
+    walk2: [ // passing: legs together, arms in
+      '...3....', '...1....', '..2222..', '..2233..', '..2222..', '...11...',
+      '..2222..', '..2222..', '...22...', '..1111..', '...22...', '...111..',
     ],
-    jump: [
-      '..3...', '..1...', '.2222.', '.2133.', '.2222.', '2.11.2', '2222.2', '..22..',
-      '..22..', '..22..', '.1111.', '2....2', '1....1', '......', '......',
+    climbA: [ // back view, left arm reaching up, right arm down, legs apart
+      '1..33...', '.2.11...', '..2222..', '..2222..', '..2222..', '...11...',
+      '.222222.', '..2222.2', '..2222.1', '..1111..', '.2....2.', '11.....1',
     ],
-    climb: [
-      '2.3...', '2.1...', '22222.', '.2222.', '.2222.', '..11..', '.22222', '.22222',
-      '.22221', '.2222.', '.1111.', '.2..2.', '.2..2.', '.2....', '.1....',
+    climbB: [ // back view, arms straight out, legs together (also the falling pose)
+      '...33...', '...11...', '..2222..', '..2222..', '..2222..', '...11...',
+      '22222222', '1.2222.1', '..2222..', '..1111..', '..2..2..', '.11..11.',
     ],
+    climbC: [ // back view, arms out, legs wide
+      '...33...', '...11...', '..2222..', '..2222..', '..2222..', '...11...',
+      '22222222', '1.2222.1', '..2222..', '..1111..', '.2....2.', '11....11',
+    ],
+    leap: [ // mid-jump: leaning forward, front arm reaching, legs tucked
+      '....3...', '....1...', '...2222.', '...2233.', '...2222.', '2...11..',
+      '.2222222', '..2222.1', '..2222..', '..1111..', '.22..22.', '.1....1.',
+    ],
+    lie1: [ // flat on its back, head at the left, legs twitching (two frames);
+      '32222221', '.2.11.21', // the stars and birds circling its head are drawn by the game
+    ],
+    lie2: [
+      '32222221', '.21112.1',
+    ],
+    rope1: [ // hand over hand up a chain (also used climbing onto a ledge)
+      '...2....', '...21...', '..2222..', '..2222..', '..2222..', '...112..',
+      '.222222.', '..2222..', '..2222..', '..1111..', '..2..2..', '..1221..',
+    ],
+    rope2: [
+      '....2...', '...12...', '..2222..', '..2222..', '..2222..', '..211...',
+      '.222222.', '..2222..', '..2222..', '..1111..', '.2....2.', '..1221..',
+    ],
+    pole: [ // sliding down a pole: hands gripping above, legs wrapped round it
+      '...22...', '...11...', '..2222..', '..2222..', '..2222..', '...11...',
+      '..2222..', '..2222..', '..2222..', '..1111..', '.2.11.2.', '.1....1.',
+    ],
+    cheer: [ // freshly assembled: both arms raised
+      '1..33..1', '2..11..2', '2.2222.2', '2.3223.2', '2.2222.2', '.2.11.2.',
+      '..2222..', '..2222..', '...22...', '..1111..', '..2..2..', '.11..11.',
+    ],
+    arrive: [ // arms and legs flung wide (the title screen uses it)
+      '2..33..2', '.2.11.2.', '..2222..', '..3223..', '..2222..', '...11...',
+      '..2222..', '..2222..', '..1111..', '.2....2.', '2......2', '1......1',
+    ],
+    arrow: ['.....2..', '......2.', '22222222', '......2.', '.....2..'],
     crawler1: ['..22..', '.2332.', '222222', '211112', '1.1.1.'],
     crawler2: ['..22..', '.2332.', '222222', '211112', '.1.1.1'],
     bolt: ['.33.', '3223', '2112', '2112', '2112', '2222', '.22.'],
     spark1: ['.3.', '323', '.3.'],
     spark2: ['3.3', '.2.', '3.3'],
-    life: ['.2222.', '.2133.', '.2222.'],
+    life: ['.2222.', '.3223.', '.2222.'],
   };
 
   // Shared colours: [multicolor 1, multicolor 2].
   const SHARED = { player: [DGREY, WHITE], crawler: [DGREY, WHITE], bolt: [ORANGE, WHITE], spark: [YELLOW, WHITE] };
 
+  // Robot looks: the paint a robot wears. As on the C64, a sprite has its own
+  // colour while the two trim colours are shared, so a look is mostly its body
+  // colour. Each player starts in their own seat's look; the looks after those
+  // four are for rewards to unlock later. None of them is yellow (sparks),
+  // purple (crawlers) or orange (bolts), so the robot never looks like a hazard.
+  const LOOKS = [
+    { id: 'mint', name: 'MINT', body: LGREEN },
+    { id: 'ice', name: 'ICE', body: CYAN },
+    { id: 'cherry', name: 'CHERRY', body: LRED },
+    { id: 'sky', name: 'SKY', body: LBLUE },
+    { id: 'chrome', name: 'CHROME', body: LGREY, reward: true },
+    { id: 'forest', name: 'FOREST', body: GREEN, reward: true },
+    { id: 'navy', name: 'NAVY', body: BLUE, reward: true },
+    { id: 'ghost', name: 'GHOST', body: WHITE, trim: [GREY, DGREY], reward: true },
+  ].map((l) => ({ trim: SHARED.player, ...l }));
+
   const spriteCache = new Map();
-  function sprite(name, colour, shared, flip = false) {
+  function sprite(name, colour, shared, flip = false, rot = 0) {
+    if (rot) {
+      const key = name + ':' + colour + ':' + shared.join(',') + ':' + flip + ':r' + rot;
+      let r = spriteCache.get(key);
+      if (r) return r;
+      const src = sprite(name, colour, shared, flip);
+      const odd = rot % 2;
+      r = makeCanvas(odd ? src.height : src.width, odd ? src.width : src.height);
+      const g = r.getContext('2d');
+      g.translate(r.width / 2, r.height / 2);
+      g.rotate((rot * Math.PI) / 2);
+      g.drawImage(src, -src.width / 2, -src.height / 2);
+      spriteCache.set(key, r);
+      return r;
+    }
     const key = name + ':' + colour + ':' + shared.join(',') + ':' + flip;
     let c = spriteCache.get(key);
     if (c) return c;
@@ -179,6 +249,9 @@
   const TILES = {
     girder: ['3333', '2222', '1..1', '.11.', '.11.', '1..1', '2222', '1111'],
     ladder: ['1..1', '1331', '1..1', '1..1', '1..1', '1331', '1..1', '1..1'],
+    chain: ['.2..', '.3..', '.2..', '..2.', '..3.', '..2.', '.2..', '.3..'],
+    pole: ['.31.', '.31.', '.31.', '.31.', '.31.', '.31.', '.31.', '.31.'],
+    poleTop: ['3333', '.31.', '.31.', '.31.', '.31.', '.31.', '.31.', '.31.'],
   };
 
   // Girder colours change from level to level: [char colour, mc1, mc2].
@@ -211,7 +284,7 @@
   }
 
   root.Gfx = {
-    C64, FONT, ART, SHARED, SCHEMES, text, sprite, tile,
+    C64, FONT, ART, SHARED, SCHEMES, LOOKS, text, sprite, tile,
     colour: { BLACK, WHITE, RED, CYAN, PURPLE, GREEN, BLUE, YELLOW, ORANGE, BROWN, LRED, DGREY, GREY, LGREEN, LBLUE, LGREY },
   };
 })(window);
