@@ -55,7 +55,8 @@
   function supported(env, x, y) {
     if (y % env.TILE) return false;
     const r = y / env.TILE;
-    return env.solid(Math.floor((x - PW / 2 + 1) / env.TILE), r) || env.solid(Math.floor((x + PW / 2 - 1) / env.TILE), r);
+    const col = (px) => { const c = Math.floor(px / env.TILE); return ((c % env.W) + env.W) % env.W; }; // the edges join up
+    return env.solid(col(x - PW / 2 + 1), r) || env.solid(col(x + PW / 2 - 1), r);
   }
 
   // A ladder the player can get onto from here going up (dir -1) or down (dir 1).
@@ -87,6 +88,13 @@
     return null;
   }
 
+  // The left and right edges of the screen join up, like a tunnel: walking (or
+  // jumping) off one side brings the robot in at the other. Only a tumbling robot
+  // still bounces off the sides (clampX).
+  function wrapX(env, x) {
+    const w = env.W * env.TILE;
+    return ((x % w) + w) % w;
+  }
   function clampX(env, x) {
     return Math.max(PW / 2, Math.min(env.W * env.TILE - PW / 2, x));
   }
@@ -216,7 +224,7 @@
         const arc = k < JUMP_DY.length;
         // After the arc it keeps sinking 2px a step in the leap pose, then free falls.
         const dx = arc ? JUMP_DX[k] : 0, dy = arc ? JUMP_DY[k] : 2;
-        p.x = clampX(env, p.x + dx * p.jumpDir);
+        p.x = wrapX(env, p.x + dx * p.jumpDir);
         const y0 = p.y;
         p.y += dy;
         p.jumpStep++;
@@ -354,7 +362,7 @@
 
   // Climbing up onto a floor: 2px up a step (and 4px sideways when stepping off a ladder).
   function ledgeStep(p, dx, env, ev) {
-    if (dx) { p.face = dx; p.x = clampX(env, p.x + STEP_X * dx); }
+    if (dx) { p.face = dx; p.x = wrapX(env, p.x + STEP_X * dx); }
     p.y = Math.max(p.ledgeTop, p.y - CLIMB_Y);
     p.walkPhase ^= 1;
     ev.push('step');
@@ -363,7 +371,7 @@
 
   function walkStep(p, dir, env, ev) {
     p.face = dir;
-    p.x = clampX(env, p.x + STEP_X * dir);
+    p.x = wrapX(env, p.x + STEP_X * dir);
     p.walkPhase ^= 1;
     p.state = 'walk';
     ev.push('step');

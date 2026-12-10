@@ -2256,8 +2256,14 @@
     drawLevel();
     drawBolts();
     drawCrawlers();
-    drawGhost();
-    drawPlayer();
+    // the screen's edges join up: near one, the robot (and its ghost) also shows
+    // coming in at the other
+    for (const dx of [-SCREEN_W, 0, SCREEN_W]) {
+      ctx.save(); ctx.translate(dx, 0);
+      drawGhost();
+      drawPlayer();
+      ctx.restore();
+    }
     drawSparks();
     drawParticles();
     drawHud();

@@ -81,6 +81,9 @@ measured from a 1983 C64 game of this genre:
   below. There's no fall damage, and you can't climb back up.
 - **Lifts:** moving ladders ride up and down a shaft. Climb on to be carried, and
   step off at any floor.
+- **Tunnel:** the left and right edges of the screen join up, like a maze game's
+  tunnel: walk or jump off one side and the robot comes in at the other (where a
+  girder runs off the edge on both sides).
 - **Fall:** straight down. One floor is survivable; two are fatal.
 - **Death:** each girder the robot falls onto knocks it into a spinning bounce,
   in place or sideways. Between girders it plummets, falling through everything to
