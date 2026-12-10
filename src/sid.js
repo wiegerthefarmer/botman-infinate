@@ -177,6 +177,7 @@
       },
       whistle: { ad: 0x00, sr: 0x40, pw: 0x800, table: [{ w: PULSE }] },
       thud: { ad: 0x00, sr: 0x50, gate: 30, pw: 0x800, table: [...Array(14).fill({ w: PULSE, f: 2144 }), { w: PULSE, f: 1604 }] },
+      slide: { ad: 0x00, sr: 0x90, table: [{ w: NOISE }], slide: -0.35 },
       twinkle: { ad: 0x00, sr: 0x99, gate: 30, table: [{ w: TRI }], arp: [0, 7, 12, 19, 24, 19, 12, 7] },
       die: {
         ad: 0x00, sr: 0xfa, gate: 48,
@@ -195,6 +196,7 @@
       die: { inst: 'die', note: note('c5'), len: 80, voice: 2 },
       dazed: { inst: 'thud', note: 0, len: 40, voice: 1 },
       boing: { inst: 'boing', note: 0, len: 26, voice: 0 },
+      slide: { inst: 'slide', note: note('c7'), len: 60, voice: 2 },
       crash: { inst: 'crash', note: 0, len: 40, voice: 1 },
       clang: { inst: 'clang', note: 0, len: 30, voice: 2 },
       whistle: { inst: 'whistle', note: 0, len: 600, voice: 2 },
@@ -321,7 +323,7 @@
         if (!d) return;
         const inst = INST[d.inst];
         this.sfx[d.voice] = {
-          inst, n: n === undefined ? d.note : n, frame: 0, len: d.len, gate: true, retrig: true, pw: inst.pw || 0x800, pwDir: 1,
+          inst, n: n === undefined ? d.note : n, frame: 0, len: (opts && opts.len) || d.len, gate: true, retrig: true, pw: inst.pw || 0x800, pwDir: 1,
           freq: opts && opts.freq, fslide: opts && opts.fslide,
         };
       }

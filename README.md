@@ -34,8 +34,11 @@ measured from a 1983 C64 game of this genre:
   climbs up through the floor.
 - **Ledges:** a sideways jump that brings the feet within 12 pixels under a girder
   climbs up onto it.
-- **Chains:** they hang under girders and stop short of the floor. Reach up to
-  grab one, and press down at its end to let go.
+- **Chains (up only):** they hang under girders and stop short of the floor. Reach
+  up to grab one, or catch it mid-jump. It then climbs you up hand over hand,
+  automatically, onto the girder above. A direction and fire jumps off.
+- **Poles (down only):** press down at the top and the robot slides to the floor
+  below. There's no fall damage, and you can't climb back up.
 - **Lifts:** moving ladders ride up and down a shaft. Climb on to be carried, and
   step off at any floor.
 - **Fall:** straight down. One floor is survivable; two are fatal.
@@ -58,13 +61,14 @@ measured from a 1983 C64 game of this genre:
 Levels rotate through five styles, and later levels mix them:
 - **classic:** evenly spaced floors.
 - **ledges:** short girders between the floors.
-- **chains:** chains, and ladders that run through a floor.
+- **chains:** chains, poles, and ladders that run through a floor.
 - **lifts:** a shaft with moving ladders.
 - **traps:** some bolts are booby-trapped, so collecting one drops a nearby stretch
   of girder, and others build a bridge across a gap.
 
 Every level is checked so that all bolts can be reached even after every trap has
-gone off.
+gone off, and so that from anywhere you can reach you can always get back. One-way
+chains and poles never leave you stranded.
 
 ## Title screen and players
 

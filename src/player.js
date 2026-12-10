@@ -6,6 +6,7 @@
 //   jump   fixed arc, 2px up for 6 steps, hang 3, 2px down for 6; no steering in the air
 //   fall   straight down, 2px every half step, no sideways drift
 //   jump   catches any ladder it passes
+//   chains catch you and climb you up on their own (hand over hand); poles only go down (slide)
 //   ladder jump off at any height: direction + fire leaps, up + fire hops straight up;
 //          within 12px under a floor, left/right steps off and climbs up through it
 //   ledge  a sideways jump that brings the feet within 12px under a floor climbs onto it
@@ -58,11 +59,13 @@
   }
 
   // A ladder the player can get onto from here going up (dir -1) or down (dir 1).
-  // A chain ends in mid-air, so it can be reached from up to 16px below its end.
+  // Chains only go up: they end in mid-air and can be reached from up to 16px
+  // below their end. Poles only go down: you get on at the top.
   function ladderFor(env, x, y, dir) {
     for (const l of env.ladders) {
       const cx = l.x * env.TILE + env.TILE / 2;
       if (Math.abs(x - cx) > STEP_X) continue;
+      if ((l.rope && dir > 0) || (l.pole && dir < 0)) continue;
       const top = l.top * env.TILE, bot = l.bottom * env.TILE;
       const reach = l.rope ? 16 : 0;
       if (dir < 0 && y > top && y <= bot + reach) return l;
@@ -220,7 +223,7 @@
         // Passing a ladder mid-jump catches it.
         if (p.jumpDir && dx) {
           const l = ladderAt(env, p.x, p.y);
-          if (l) { p.state = 'climb'; p.ladder = l; p.fireLatch = false; ev.push('catch'); break; }
+          if (l) { p.state = 'climb'; p.ladder = l; p.fireLatch = false; ev.push(l.pole ? 'pole' : 'catch'); break; }
         }
         if (dy > 0) {
           const land = landing(env, p.x, y0, p.y);
@@ -236,9 +239,17 @@
         break;
 
       case 'climb': {
-        if (!step) break;
         const l = p.ladder;
         const top = l.top * env.TILE, bot = l.bottom * env.TILE;
+        // Poles slide you down on their own, at falling speed; you stop at the bottom.
+        if (l.pole) {
+          if (!fallTick) break;
+          p.y = Math.min(bot, p.y + FALL_Y);
+          p.climbPhase = (p.climbPhase + 1) % 2;
+          if (p.y >= bot) { p.state = 'stand'; p.ladder = null; ev.push('land'); }
+          break;
+        }
+        if (!step) break;
         const atFloor = !l.lift && (p.y === top || p.y === bot); // a lift's ends are in mid-air
         const fire = inp.fire || p.fireLatch;
         p.fireLatch = false;
@@ -255,8 +266,17 @@
             break;
           }
         }
-        // At the bottom of a chain, down lets go.
-        if (l.rope && dirY > 0 && p.y >= bot) { startFall(p); break; }
+        // Chains climb you up on their own, hand over hand, and set you on the girder above.
+        if (l.rope) {
+          const fire = inp.fire || p.fireLatch;
+          p.fireLatch = false;
+          if (fire && dirX) { startJump(p, dirX); ev.push('jump'); break; }
+          p.y = Math.max(top, p.y - CLIMB_Y);
+          p.climbPhase = (p.climbPhase + 1) % 2;
+          ev.push('rope');
+          if (p.y <= top) { p.state = 'stand'; p.ladder = null; }
+          break;
+        }
         if (dirY) {
           const ny = Math.max(top, Math.min(bot, p.y + dirY * CLIMB_Y));
           if (ny !== p.y) { p.y = ny; p.climbPhase = (p.climbPhase + 1) % 4; ev.push('climb'); }
@@ -272,6 +292,7 @@
         if (dirY) {
           const l = ladderFor(env, p.x, p.y, dirY);
           if (l) {
+            if (l.pole) ev.push('pole');
             p.state = 'climb'; p.ladder = l; p.x = l.x * env.TILE + env.TILE / 2;
             p.y = Math.min(p.y, l.bottom * env.TILE) + dirY * CLIMB_Y; // reaching up to a chain snaps onto its end
             p.climbPhase = (p.climbPhase + 1) % 4; ev.push('climb');
@@ -332,8 +353,11 @@
   function pose(p) {
     switch (p.state) {
       case 'walk': return { name: p.walkPhase ? 'walk1' : 'walk2', flip: p.face < 0, rot: 0 };
-      case 'ledge': return { name: p.walkPhase ? 'walk1' : 'climbB', flip: p.face < 0, rot: 0 };
-      case 'climb': return { name: ['climbA', 'climbB', 'climbA', 'climbC'][p.climbPhase], flip: p.climbPhase === 2, rot: 0 };
+      case 'ledge': return { name: p.walkPhase ? 'rope2' : 'rope1', flip: false, rot: 0 }; // same hand-over-hand climb as a chain
+      case 'climb':
+        if (p.ladder && p.ladder.rope) return { name: p.climbPhase ? 'rope2' : 'rope1', flip: false, rot: 0 };
+        if (p.ladder && p.ladder.pole) return { name: 'pole', flip: false, rot: 0 };
+        return { name: ['climbA', 'climbB', 'climbA', 'climbC'][p.climbPhase], flip: p.climbPhase === 2, rot: 0 };
       case 'jump': return { name: 'leap', flip: p.face < 0, rot: 0 };
       case 'fall': return { name: 'climbB', flip: false, rot: 0 };
       case 'tumble': return { name: 'climbB', flip: false, rot: p.phase === 'plunge' ? 1 : p.rot };

@@ -364,6 +364,12 @@
       else if (e === 'jump') sound.sfx('jump');
       else if (e === 'land') sound.sfx('land');
       else if (e === 'catch') sound.sfx('land');
+      else if (e === 'rope') { player.climbNote ^= 1; sound.sfx('climb', player.climbNote ? 64 : 69); }
+      else if (e === 'pole') {
+        const l = player.ladder, halfStep = Math.max(1, Math.round(game.speed / 2));
+        const frames = l ? ((l.bottom * TILE - player.y) / Player.FALL_Y) * halfStep : 30;
+        sound.sfx('slide', undefined, { len: Math.max(8, frames) });
+      }
       else if (e === 'died' && game.state === 'play') startDying();
       else if (e === 'dazed') sound.sfx('dazed');
       else if (e === 'bounce') { sound.sfx('boing'); sound.sfx('crash'); sound.sfx('clang'); }
@@ -570,12 +576,18 @@
     }
     const ladder = tile('ladder', [K.GREY, K.GREY, K.LGREY]);
     const chain = tile('chain', [g[0], K.DGREY, g[2]]);
+    const pole = tile('pole', [K.GREY, K.DGREY, K.WHITE]);
+    const poleTop = tile('poleTop', [K.GREY, K.DGREY, K.WHITE]);
     const liftTile = tile('ladder', [K.CYAN, K.LBLUE, K.WHITE]);
     for (const l of game.lifts || []) {
       for (let y = l.y - 6; y < l.y + l.h; y += TILE) ctx.drawImage(liftTile, OX + l.x * TILE, OY + y);
     }
     for (const l of lv.ladders) {
       if (l.rope) { for (let r = l.top + 1; r <= l.bottom; r++) ctx.drawImage(chain, OX + l.x * TILE, OY + r * TILE - 4); continue; }
+      if (l.pole) {
+        for (let r = l.top - 1; r < l.bottom; r++) ctx.drawImage(r === l.top - 1 ? poleTop : pole, OX + l.x * TILE, OY + r * TILE);
+        continue;
+      }
       for (let r = l.top - 1; r < l.bottom; r++) ctx.drawImage(ladder, OX + l.x * TILE, OY + r * TILE);
     }
   }

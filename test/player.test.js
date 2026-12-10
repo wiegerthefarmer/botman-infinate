@@ -203,3 +203,34 @@ test('a new life assembles and cheers before it can move', () => {
   run(p, env, { right: true }, 12);
   assert.ok(p.x > 100);
 });
+
+test('a chain climbs you up on its own and ignores down; it sets you on the girder above', () => {
+  const chain = { x: 12, top: 10, bottom: 13, rope: true }; // hangs from the floor at y=80 down to y=104
+  const env = world({ ladders: [chain] });
+  const p = P.create(100, 120, 1);                  // floor 16px below the chain's end
+  run(p, env, { up: true }, 4);                     // reach up and grab it
+  assert.strictEqual(p.state, 'climb');
+  const y0 = p.y;
+  run(p, env, { down: true }, 8);                   // down does nothing: it keeps climbing
+  assert.ok(p.y < y0);
+  assert.ok(P.pose(p).name.startsWith('rope'));
+  run(p, env, NONE, 4 * 20);
+  assert.strictEqual(p.state, 'stand');
+  assert.strictEqual(p.y, 80);
+  // a chain can't be climbed down from the top
+  run(p, env, { down: true }, 8);
+  assert.strictEqual(p.state, 'stand');
+});
+
+test('a pole slides you down on its own, cannot be climbed up, and is no fall', () => {
+  const pole = { x: 12, top: 10, bottom: 15, pole: true };
+  const env = world({ ladders: [pole] });
+  const p = P.create(100, 80, 1);
+  const ev = run(p, env, (i) => (i < 4 ? { down: true } : NONE), 4 * 30);
+  assert.ok(ev.includes('pole'));
+  assert.ok(!ev.includes('died'));
+  assert.strictEqual(p.y, 120);
+  assert.strictEqual(p.state, 'stand');
+  run(p, env, { up: true }, 16);                    // no climbing back up
+  assert.strictEqual(p.y, 120);
+});

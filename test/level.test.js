@@ -60,3 +60,17 @@ test('booby traps never cut off a bolt, even if they all go off', () => {
     for (const b of lv.bolts) assert.ok(seen.has(b.floor + ',' + b.x), 'level ' + n);
   }
 });
+
+test('no dead ends: from every reachable spot you can get back to the start', () => {
+  let poles = 0, chains = 0;
+  for (let n = 1; n <= 200; n++) {
+    const lv = L.generateLevel(n);
+    poles += lv.ladders.filter((l) => l.pole).length;
+    chains += lv.ladders.filter((l) => l.rope).length;
+    const worst = lv.solid.map((row) => row.slice());
+    for (const e of lv.effects) if (e.type === 'vanish') L.applyEffect(worst, e);
+    const { seen, home } = L.reachable(lv, worst, true);
+    for (const k of seen) assert.ok(home.has(k), `level ${n}: stuck at ${k}`);
+  }
+  assert.ok(poles > 0 && chains > 0);
+});
