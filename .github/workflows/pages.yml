@@ -42,6 +42,8 @@ jobs:
           mkdir -p _site
           cp index.html style.css _site/
           cp -r src _site/src
+          # stamp the build: when it was made and from which commit
+          echo "window.BOTMAN_BUILD = '$(date -u '+%Y-%m-%d %H:%M') UTC ${GITHUB_SHA::7}';" > _site/src/build.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

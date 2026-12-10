@@ -295,3 +295,14 @@ test('jumping straight up off a moving ladder catches it again on the way down',
   assert.strictEqual(p.state, 'climb');
   assert.strictEqual(p.ladder, lift);
 });
+
+test('jumping straight up at a ladder grabs it', () => {
+  const ladder = { x: 12, top: 10, bottom: 15 };   // from the floor at y=80 down to y=120
+  const env = world({ ladders: [ladder] });
+  const p = P.create(98, 120, 1);                  // a little off its middle
+  const ev = run(p, env, (i) => (i < 4 ? { fire: true } : NONE), 4 * 20);
+  assert.ok(ev.includes('jump'));
+  assert.ok(ev.includes('catch'));
+  assert.strictEqual(p.state, 'climb');
+  assert.strictEqual(p.x, 100);                    // pulled onto the ladder
+});

@@ -2010,6 +2010,9 @@
     // click or tap on the scene quietly starts its music.
     const touch = document.body.classList.contains('touch');
     if (blink) centre(touch ? 'PRESS JUMP TO START' : 'PRESS ANY KEY TO START', 23, K.YELLOW);
+    // which build this is, so you can tell what version you're playing
+    const build = String(window.BOTMAN_BUILD || 'DEV').toUpperCase().replace(/[^A-Z0-9 :.\-]/g, '').slice(0, 38);
+    centre('BUILD ' + build, 24, K.DGREY);
   }
 
   // The title, laid out like a C64 text screen: 40 columns by 25 rows.

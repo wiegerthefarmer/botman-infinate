@@ -44,6 +44,8 @@ designs are original.
     Browsers often block sound until the visitor has clicked, tapped or pressed
     something; then a tap or click on the demo starts the music.
   - Any key stops the demo music and goes on to the title.
+  - Along the bottom it shows which build you're playing: the date and time it was
+    published and its commit (DEV when played from the files directly).
 - **Title robot:** the robot rises out of the rainbow bar in time with the tune's
   opening, a third at a time on do, mi and so, holds its arms wide while the chord
   rings, and sets off when the tune starts. Its routine is made up as it goes from
