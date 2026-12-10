@@ -31,8 +31,11 @@ designs are original.
     march's dark rocking between two notes. The robot lies still until the march
     is done; only then is it rebuilt, or the game ends, or the turn passes.
 - **Switching on:** the page starts like a C64 being switched on: the blue screen,
-  `LOAD"*",8,1` typed out, SEARCHING FOR *, LOADING, READY., RUN. Any key or tap
-  skips it.
+  with `LOAD"*",8,1` typed out, waiting for you to press RETURN (or tap). That one
+  press is also what lets the browser play sound, which browsers block until the
+  visitor does something. Then the drive searches and loads (you hear its head
+  rattle), READY., RUN is typed for you, and the demo starts with its music.
+  Another key skips the loading.
 - **Demo scene:** then a crack intro, as if a crew had cracked the game, with its
   own fast SID tune: raster bars, a starfield, the WTF CREW logo bouncing, release
   notes typed out line by line, a machine-code monitor dumping memory, dancing
@@ -117,13 +120,14 @@ chains and poles never leave you stranded.
 ## Runs, the daily run and replays
 
 Every run has a code, like `K7QF-2M9X`, that decides all of its levels and sparks.
-The title screen offers five choices:
+The title screen offers six choices:
 1. **New run:** a fresh random code.
 2. **Daily run:** today's code (by UTC date). Everyone gets the same levels.
 3. **Enter a run code:** play a friend's run.
 4. **Challenge a replay:** type a replay code (below) and race that run.
 5. **Replays:** every run you play is recorded as your joystick input, frame by
    frame, and saved when it ends (the last 12 are kept).
+6. **Reset the C64:** back to the power-on screen, as if switched off and on.
 
 **Replay codes.** Every saved run gets a 12-digit replay code, like a friend code
 (`1974-4974-2679`). It's shown after the game, on the replays screen, and on the
