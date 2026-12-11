@@ -138,7 +138,9 @@ of girder that drops when its bolt is taken) turn up from the first level:
 - **pieces:** ladders in pieces: up a short ladder to a little girder part way, a
   few steps along, then up the next.
 - **roomy:** fewer girders and bolts and more open space, with hills: stretches of
-  floor that rise a row or two, which the robot walks up and down.
+  floor that rise a row or two, with slanted sides, which the robot walks up and
+  down. Most other styles get a hill or two as well.
+- **ropes:** not a ladder in sight: up by the chains, down by the poles.
 - **traps:** some bolts are booby-trapped, so collecting one drops a nearby stretch
   of girder, and others build a bridge across a gap.
 
@@ -221,13 +223,16 @@ text) and **delete** it.
   (though two can be about at once), and a
   level with moving ladders or stones is calmer in other ways.
 - **Bonus stages:** after every fifth level, a bonus stage: no dangers, sixteen
-  bolts and 30 seconds. Every bolt in time: a big bonus and an extra life. Falling
+  bolts and 30 seconds, rainbow girders, and Rimsky-Korsakov's *Flight of the
+  Bumblebee* (public domain) buzzing along. Four kinds take turns: ROPE GARDEN
+  (chains and poles), HILL RUN, LIFT RIDE and STEP BY STEP (ladders in pieces). Every bolt in time: a big bonus and an extra life. Falling
   or running out of time just ends it; no life is lost.
 - **Rules versions:** every run remembers which version of the game's rules it was
   played under, so a run recorded before a change (and its replay and ghost) still
   plays back exactly, and racing it uses its rules. Runs from before versions were
   kept count as rules 1; rules 2 brought the calmer sparks; new runs are rules 3
-  (the danger budget, the new styles and bonus stages). Daily runs use rules 3 from 2026-12-11.
+  (the danger budget, the new styles and bonus stages). Daily runs use rules 3 on 2026-12-11 and rules 4 (ropes levels, hills in most
+  styles, four kinds of bonus stage) from 2026-12-12; new random runs use rules 4.
 - **Sparks:** they ease in (one at a time to level 5, two to level 10, about seven
   seconds apart at first, closing to two and a half by level 15), never
   appear right beside the robot, and always fire when the robot crosses their line,

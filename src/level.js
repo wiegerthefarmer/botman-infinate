@@ -36,10 +36,13 @@
   //   2: styles from the seed, break-away floors from level 1, sparks spaced out.
   //   3: a danger budget shared by every hazard, new styles (falling stones,
   //      ladders in pieces, roomy levels with hills), bonus stages.
-  const RULES = 3;
+  //   4: levels of only ropes and poles, hills in most styles (drawn slanted),
+  //      four kinds of bonus stage.
+  const RULES = 4;
   function difficulty(level, seed = seedFor(level), rules = RULES, kind) {
-    if (kind === 'bonus') return difficultyBonus(level);
+    if (kind === 'bonus') return rules >= 4 ? difficultyBonus4(level) : difficultyBonus(level);
     if (rules < 2) return difficultyV1(level);
+    if (rules >= 4) return difficultyV4(level, seed);
     if (rules >= 3) return difficultyV3(level, seed);
     const pickRnd = mulberry32(seed ^ 0x5717e);
     const style = level === 1 ? 'classic' : STYLES[Math.floor(pickRnd() * STYLES.length)];
@@ -112,6 +115,57 @@
       stoneSpeed: Math.min(30 + level * 1.5, 55),
     };
   }
+  // Rules 4: as 3, plus a ropes-and-poles style (up by the chains, down by the
+  // poles, not a ladder in sight) and hills turning up in most styles.
+  const STYLES4 = ['classic', 'ledges', 'chains', 'lifts', 'traps', 'stones', 'pieces', 'roomy', 'ropes', 'roomy'];
+  const GENTLE4 = ['classic', 'ledges', 'traps', 'pieces', 'roomy', 'ropes'];
+  function difficultyV4(level, seed) {
+    const rnd = mulberry32(seed ^ 0x4a11e);
+    const pool = level === 1 ? ['classic'] : level <= 3 ? GENTLE4 : STYLES4;
+    const style = pool[Math.floor(rnd() * pool.length)];
+    const d = difficultyV3(level, seed);
+    // spend the budget again for this style (ropes cost like chains)
+    const budget = 2 + level * 0.8;
+    const cost = { lifts: 2, stones: 1.5, chains: 1, ropes: 1, traps: 1 }[style] || 0;
+    let left = Math.max(0, budget - cost);
+    let crawlers = Math.min(4, Math.max(0, Math.floor((left - 2.5) / 2.5)));
+    if (style === 'roomy' || style === 'ropes') crawlers = Math.min(crawlers, 1);
+    left -= crawlers * 1.5;
+    const hazard = Math.max(0, left);
+    const ropes = style === 'ropes';
+    return {
+      ...d, style, rules: 4, budget,
+      ledges: style === 'ledges' ? 5 : ropes ? 2 : level >= 2 && style !== 'roomy' ? 1 : 0,
+      chains: ropes ? 8 : style === 'chains' ? 3 : level >= 4 && style !== 'roomy' ? 1 : 0,
+      poles: ropes ? 5 : style === 'chains' ? 2 : level >= 7 ? 1 : 0,
+      longLadders: ropes ? 0 : style === 'chains' || level >= 6 ? 1 : 0,
+      traps: (style === 'traps' ? 4 : 2) + Math.min(2, Math.floor(level / 8)),
+      bridges: style === 'traps' ? 1 : 0,
+      lifts: style === 'lifts',
+      pieces: style === 'pieces' ? 3 : !ropes && level >= 6 && rnd() < 0.3 ? 1 : 0,
+      // hills: the roomy levels are full of them, and most others get one or two
+      hills: style === 'roomy' ? 4 : ['lifts', 'stones', 'ropes'].includes(style) || level < 2 ? 0 : rnd() < 0.6 ? 1 + Math.floor(rnd() * 2) : 0,
+      ropesOnly: ropes,
+      laddersPerFloor: ropes ? 0 : style === 'roomy' || level > 3 ? 1 : 2,
+      crawlers,
+      stones: style === 'stones',
+      sparkInterval: Math.max(2.5, 7.5 - hazard * 0.45),
+      maxSparks: style === 'stones' ? 0 : Math.min(4, 2 + Math.floor(hazard / 6)),
+      stoneInterval: Math.max(1.4, 4.2 - hazard * 0.25),
+    };
+  }
+  // Rules 4 bonus stages: four kinds, taking turns.
+  const BONUS_KINDS = [
+    { name: 'BONUS: ROPE GARDEN', ropesOnly: true, chains: 9, poles: 5, ledges: 3, hills: 0, pieces: 0, laddersPerFloor: 0, longLadders: 0 },
+    { name: 'BONUS: HILL RUN', hills: 6, ledges: 2, chains: 1, poles: 1, pieces: 0, laddersPerFloor: 1, longLadders: 1 },
+    { name: 'BONUS: LIFT RIDE', lifts: true, hills: 0, ledges: 4, chains: 1, poles: 1, pieces: 0, laddersPerFloor: 1, longLadders: 0 },
+    { name: 'BONUS: STEP BY STEP', pieces: 5, ledges: 6, hills: 1, chains: 0, poles: 1, laddersPerFloor: 1, longLadders: 0 },
+  ];
+  function difficultyBonus4(level) {
+    const k = BONUS_KINDS[(Math.max(1, Math.floor(level / 5)) - 1) % BONUS_KINDS.length];
+    return { ...difficultyBonus(level), rules: 4, lifts: false, ropesOnly: false, ...k, bonusName: k.name };
+  }
+
   // A bonus stage: no dangers, lots of bolts, against the clock.
   function difficultyBonus(level) {
     return {
@@ -156,11 +210,12 @@
     lifts: ['GOING UP', 'UPS AND DOWNS', 'LIFT OFF', 'ELEVATOR PITCH', 'RUSH HOUR', 'MIND THE DOORS', 'FLOOR SHOW', 'HIGH RISE'],
     stones: ['ROCK AND ROLL', 'STONE ME', 'ROCKFALL', 'HARD HAT ZONE', 'FALLING BITS', 'PLINK PLONK', 'LOOK UP!', 'LOOSE GRAVEL'],
     pieces: ['PIECEWORK', 'BIT BY BIT', 'HALFWAY HOUSE', 'MIX AND MATCH', 'ODDS AND ENDS', 'STEP BY STEP', 'ZIG ZAG', 'PATCHWORK'],
+    ropes: ['LEARN THE ROPES', 'ROPE A DOPE', 'HANG ON', 'NO LADDERS', 'POLE VAULT', 'FIREMAN', 'KNOTTY', 'TIGHTROPE'],
     roomy: ['OPEN PLAN', 'ROOM TO BREATHE', 'UPHILL', 'HILL STREET', 'ROLLING HILLS', 'SLOPES', 'FRESH AIR', 'WIDE OPEN'],
     traps: ['MIND THE GAP', 'NOW YOU SEE IT', 'BOOBY TRAPS', 'TRAPDOOR TANGO', 'LOOSE BOLTS', 'FALSE FLOOR', 'SPRUNG!', 'WATCH YOUR STEP'],
   };
-  function levelName(level, seed, style) {
-    if (style === 'bonus') return 'BONUS STAGE';
+  function levelName(level, seed, style, bonusName) {
+    if (style === 'bonus') return bonusName || 'BONUS STAGE';
     if (level === 1) return 'FIRST SHIFT';
     const rnd = mulberry32(seed ^ 0x4e414d45);
     const pick = (a) => a[Math.floor(rnd() * a.length)];
@@ -227,7 +282,8 @@
           const x = x0 + k, up = Math.min(k + 1, h, w - k);
           solid[r][x] = false;
           solid[r - up][x] = true;
-          hillTiles.push({ r: r - up, c: x });
+          // (rules 4 draws the sides as slopes: rising to the right on the left side)
+          hillTiles.push({ r: r - up, c: x, slope: k < h ? 1 : k >= w - h ? -1 : 0 });
         }
         break;
       }
@@ -319,7 +375,8 @@
     // Chains hang under a girder and stop short of the floor below.
     for (let n = 0; n < d.chains; n++) {
       for (let tries = 0; tries < 200; tries++) {
-        const i = ri(1, FLOORS.length - 1);
+        // (a ropes-only level spreads them so every floor has a way up)
+        const i = d.ropesOnly && tries < 100 ? 1 + (n % (FLOORS.length - 1)) : ri(1, FLOORS.length - 1);
         const top = FLOORS[i];
         const c = ri(2, W - 3);
         if (!solid[top][c] || !solid[top][c - 1] || !solid[top][c + 1]) continue;
@@ -338,7 +395,7 @@
     // Poles drop from one floor to the one below; you can only slide down them.
     for (let n = 0; n < d.poles; n++) {
       for (let tries = 0; tries < 200; tries++) {
-        const i = ri(0, FLOORS.length - 2);
+        const i = d.ropesOnly && tries < 100 ? n % (FLOORS.length - 1) : ri(0, FLOORS.length - 2);
         const bottom = FLOORS[i], top = FLOORS[i + 1];
         const c = ri(2, W - 3);
         if (!solid[bottom][c] || !solid[top][c] || !solid[top][c - 1] || !solid[top][c + 1]) continue;
@@ -447,12 +504,13 @@
     }
 
     return {
-      level, seed, W, H, TILE, FLOORS, style: d.style, name: levelName(level, seed, d.style),
+      level, seed, W, H, TILE, FLOORS, style: d.style, name: levelName(level, seed, d.style, d.bonusName),
       solid, ladders, ledges, effects, lifts, bolts, crawlers, start,
       sparkInterval: d.sparkInterval,
       sparkSpeed: d.sparkSpeed,
       maxSparks: d.maxSparks,
       ...(d.rules >= 3 ? { rules: 3, stones: d.stones, stoneInterval: d.stoneInterval, stoneSpeed: d.stoneSpeed, bonus: d.style === 'bonus' } : {}),
+      ...(d.rules >= 4 ? { rules: 4, ropesOnly: !!d.ropesOnly, ramps: hillTiles.filter((t) => t.slope) } : {}),
     };
   }
 
@@ -537,7 +595,8 @@
 
   function validate(lv) {
     const plain = lv.ladders.filter((l) => !l.rope && !l.pole);
-    for (let i = 0; i < FLOORS.length - 1; i++) {
+    // (a ropes-only level has no ladders: the reachability checks below decide)
+    for (let i = 0; i < FLOORS.length - 1 && !lv.ropesOnly; i++) {
       if (!plain.some((l) => l.bottom === FLOORS[i])) return false;
     }
     // Worst case: every booby trap has gone off, and no bridge has appeared.

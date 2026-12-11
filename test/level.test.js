@@ -151,3 +151,22 @@ test('rules 3: a danger budget eases the game in, and the new styles all appear'
   const b = L.generateLevel(5, 99, 3, 'bonus');
   assert.ok(b.bonus && b.bolts.length >= 12 && !b.crawlers.length && !b.lifts.length && b.maxSparks === 0);
 });
+
+test('rules 4: levels of only ropes and poles, hills in most styles, four kinds of bonus stage', () => {
+  let ropes = 0, hillLevels = 0;
+  for (let n = 1; n <= 30; n++) for (let k = 0; k < 10; k++) {
+    const lv = L.generateLevel(n, (k * 7919 + n * 31) >>> 0, 4);
+    assert.ok(L.validate(lv), 'level ' + n);
+    if (lv.ropesOnly) { ropes++; assert.ok(lv.ladders.every((l) => l.rope || l.pole), 'only ropes and poles'); }
+    if (lv.ramps.length) hillLevels++;
+  }
+  assert.ok(ropes >= 10, 'ropes-only levels: ' + ropes);
+  assert.ok(hillLevels >= 80, 'levels with hills: ' + hillLevels + ' of 300');
+  const names = new Set();
+  for (let n = 5; n <= 20; n += 5) {
+    const b = L.generateLevel(n, 99, 4, 'bonus');
+    assert.ok(b.bonus && L.validate(b) && !b.crawlers.length && b.maxSparks === 0);
+    names.add(b.name);
+  }
+  assert.strictEqual(names.size, 4, [...names].join(', '));
+});

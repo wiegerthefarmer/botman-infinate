@@ -473,6 +473,7 @@
     lv.ladders.push(...src.ladders.map((l) => ({ ...l, top: l.top + off, bottom: l.bottom + off })));
     const base = game.bolts.length;
     game.bolts.push(...src.bolts.map((b) => ({ ...b, row: b.row + off, floor: b.floor + off, got: false })));
+    lv.ramps.push(...(src.ramps || []).map((t) => ({ ...t, r: t.r + off })));
     lv.effects.push(...(src.effects || []).map((x) => ({ ...x, row: x.row + off, bolt: x.bolt + base })));
     game.crawlers.push(...src.crawlers.map((c) => ({ ...c, row: c.row + off })));
     const dy = off * TILE;
@@ -481,7 +482,7 @@
   }
   function startEndless() {
     game.lv = {
-      solid: Array.from({ length: H }, () => new Array(W).fill(false)), ladders: [], effects: [], bolts: [], crawlers: [], lifts: [],
+      solid: Array.from({ length: H }, () => new Array(W).fill(false)), ladders: [], effects: [], bolts: [], crawlers: [], lifts: [], ramps: [],
       start: { x: 0, row: H - 1 }, seed: endlessSeed(1), name: '', sparkInterval: 5, sparkSpeed: 33, maxSparks: 1,
     };
     game.bolts = []; game.crawlers = []; game.lifts = []; game.liftClock = 0;
@@ -507,6 +508,7 @@
     e.above = e.above.slice(d);
     lv.ladders = lv.ladders.map((l) => ({ ...l, top: l.top + d, bottom: l.bottom + d })).filter((l) => l.top < H);
     lv.effects = lv.effects.map((x) => ({ ...x, row: x.row + d }));
+    lv.ramps = lv.ramps.map((t) => ({ ...t, r: t.r + d })).filter((t) => t.r < H);
     for (const b of game.bolts) { b.row += d; b.floor += d; }
     game.crawlers = game.crawlers.map((c) => ({ ...c, row: c.row + d })).filter((c) => c.row < H);
     game.lifts = game.lifts.map((l) => ({ ...l, y: l.y + px, minY: l.minY + px, maxY: l.maxY + px, top: l.top + d, bottom: l.bottom + d })).filter((l) => l.minY < H * TILE);
@@ -717,7 +719,7 @@
   // and ghost being chased don't change under you; anything new gets the latest.
   // The first day each rules version was used for the daily runs: a day's daily
   // keeps one version all day, so a score and ghost being chased never change.
-  const DAILY_RULES = [['2026-12-11', 3]];
+  const DAILY_RULES = [['2026-12-11', 3], ['2026-12-12', 4]];
   function rulesFor(code, replay, given) {
     if (replay) return replay.rules || 1;
     if (given) return given;
@@ -1982,7 +1984,10 @@
         break;
       case 'intro':
         game.timer -= dt;
-        if (game.timer <= 0) game.state = 'play';
+        if (game.timer <= 0) {
+          game.state = 'play';
+          if (game.bonusStage) sound.song('bumblebee'); // the bonus stage buzzes along
+        }
         break;
       case 'play': {
         let inp;
@@ -2160,14 +2165,38 @@
     for (const L of e.levels) if (r <= L.off + H - 1) s = L.scheme;
     return s;
   }
+  // A hill's side, drawn as a slanted girder: a three-colour band from the lower
+  // floor up to the top of the tile (slope 1 rises to the right, -1 to the left).
+  function drawRamp(c, r, slope, colours) {
+    for (let i = 0; i < TILE; i++) {
+      const y = r * TILE + (slope > 0 ? TILE - 1 - i : i);
+      for (let k = 0; k < 3; k++) {
+        ctx.fillStyle = C64[colours[k]];
+        ctx.fillRect(OX + c * TILE + i, OY + y + k, 1, 1);
+      }
+    }
+  }
+  // Girder colours: the level's, or on a bonus stage a rainbow rolling up the rows.
+  const RAINBOW = [[K.RED, K.LRED, K.ORANGE], [K.ORANGE, K.YELLOW, K.WHITE], [K.GREEN, K.LGREEN, K.WHITE], [K.BLUE, K.LBLUE, K.CYAN], [K.PURPLE, K.LRED, K.WHITE]];
+  function girderColours(r) {
+    if (game.lv && game.lv.bonus) return RAINBOW[((r + Math.floor(game.time * 4)) % RAINBOW.length + RAINBOW.length) % RAINBOW.length];
+    return schemeAt(r).girder;
+  }
+
   function drawLevel(lv = game.lv, lifts = game.lifts) {
     const g = game.scheme.girder;
+    const ramps = new Map((lv.ramps || []).map((t) => [t.r * W + t.c, t.slope]));
     const top = game.endless ? -FLOOR_ROWS : 2; // endless: the row coming in from above shows as it glides down
     for (let r = top; r < H; r++) {
       const row = r >= 0 ? lv.solid[r] : game.endless.above[-1 - r];
       if (!row) continue;
-      const girder = tile('girder', schemeAt(r).girder);
-      for (let c = 0; c < W; c++) if (row[c]) ctx.drawImage(girder, OX + c * TILE, OY + r * TILE);
+      const colours = girderColours(r);
+      const girder = tile('girder', colours);
+      for (let c = 0; c < W; c++) {
+        if (!row[c]) continue;
+        const slope = ramps.get(r * W + c);
+        if (slope) drawRamp(c, r, slope, colours); else ctx.drawImage(girder, OX + c * TILE, OY + r * TILE);
+      }
     }
     const ladder = tile('ladder', [K.GREY, K.GREY, K.LGREY]);
     const chain = tile('chain', [g[0], K.DGREY, g[2]]);
