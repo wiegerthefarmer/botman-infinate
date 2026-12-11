@@ -519,11 +519,19 @@
     if (player.ladder && player.ladder.lift) player.ladder = game.lifts.find((l) => l.x === player.ladder.x && l.h === player.ladder.h) || null;
     else if (player.ladder) player.ladder = lv.ladders.find((l) => l.x === player.ladder.x && l.top === player.ladder.top + d) || player.ladder;
     e.lavaY += px;                      // the lava keeps its place in the tower
+    if (e.safe) e.safe.row += d;
     e.scroll -= px;                     // drawn where it was, then glides down into place
     e.risen += d;
     // keep the next level ready above
     const top = e.levels[e.levels.length - 1];
     if (top.off > -LEVEL_ROWS) endlessAdd(top.k + 1, top.off - LEVEL_ROWS);
+  }
+  // A new life in endless: on the last girder stood on (followed down the screen
+  // as it scrolled), with the hazard held back at least a floor and a half below.
+  function endlessRespawn() {
+    const e = game.endless, s = e.safe;
+    if (s && s.row >= 2 && s.row < H && solidAt(s.x, s.row)) game.lv.start = { x: s.x, row: s.row };
+    e.lavaY = Math.max(e.lavaY, game.lv.start.row * TILE + 60);
   }
   function updateEndless(dt) {
     const e = game.endless;
@@ -533,6 +541,7 @@
     else e.lavaY -= Math.min(4 + e.climbed * 0.35, 14) * dt;
     if (Player.alive(player) && (player.state === 'stand' || player.state === 'walk') && player.y % TILE === 0) {
       const row = player.y / TILE;
+      if (solidAt(Math.floor(player.x / TILE), row)) e.safe = { x: Math.floor(player.x / TILE), row }; // a new life starts here
       if ((row - Level.FLOORS[0]) % FLOOR_ROWS === 0) {
         // 100 points for each floor higher than you've been
         const height = (Level.FLOORS[0] - row + e.risen) / FLOOR_ROWS;
@@ -558,7 +567,8 @@
     }
     if (caught) {
       sound.sfx(e.hazard.die);
-      if (Player.kill(player, 'lava')) { game.shake = 0.5; game.flash = { colour: K.RED, t: 0.3 }; startDying(); }
+      // whatever rises from below takes every life at once
+      if (Player.kill(player, 'lava')) { game.lives = 0; game.shake = 0.5; game.flash = { colour: K.RED, t: 0.3 }; startDying(); }
     }
   }
   // What rises from below, drawn in 4-pixel strips like the C64's wide pixels.
@@ -675,14 +685,14 @@
 
   // A run is its code plus each player's speed. Live runs are recorded (one input
   // mask per frame of play); a replay feeds a recording back in instead.
-  // mode: 'lava' for endless lava (one player, one life), else a normal run.
+  // mode: 'lava' for endless (one player), else a normal run.
   function beginRun(code, speeds, replay, mode) {
     const lava = (replay ? replay.mode : mode) === 'lava';
     game.run = { code, seed: Runs.runSeed(code), daily: code.startsWith('DAILY-'), mode: lava ? 'lava' : '' };
     if (!replay) fetchWorldCut(game.run.daily, lava);
     // how many runs this browser has started: the first few show the controls
     try { game.runsPlayed = Number(localStorage.getItem('botman.runs')) || 0; if (!replay) localStorage.setItem('botman.runs', String(++game.runsPlayed)); } catch (e) { game.runsPlayed = 99; }
-    game.players = speeds.slice(0, lava ? 1 : 4).map((speed) => ({ score: 0, lives: lava ? 0 : 3, level: 1, speed, got: null }));
+    game.players = speeds.slice(0, lava ? 1 : 4).map((speed) => ({ score: 0, lives: 3, level: 1, speed, got: null }));
     game.replay = replay ? { frames: Runs.unpackFrames(replay.frames), i: 0, rep: replay, resume: !!replay.resume } : null;
     game.record = replay ? null : { code, speeds: speeds.slice(0, lava ? 1 : 4), frames: [], track: speeds.length === 1 && !lava ? [] : null, when: Date.now(), mode: game.run.mode };
     // the best score anyone has posted on this run code: shown as HI, and beating it
@@ -1474,7 +1484,7 @@
         if (m.lava) { m.run = Runs.dailyCode(); afterRunPicked(m); } else { m.step = 'which'; m.value = 1; }
         return;
       }
-      // which run: endless is one player, one life, so it goes straight to speed
+      // which run: then the speed
       if (pick === 3) { m.step = 'code'; m.code = { letters: Array(8).fill(' '), pos: 0 }; return; }
       m.run = pick === 2 ? Runs.dailyCode() : Runs.newCode();
       afterRunPicked(m);
@@ -1606,7 +1616,7 @@
   // Extra lives: one for every EXTRA_LIFE points, and one for clearing every fifth level.
   const EXTRA_LIFE = 3000, LEVEL_LIFE = 5, MAX_LIVES = 6;
   function giveLife() {
-    if (game.lives >= MAX_LIVES || game.endless) return; // endless lava: one life, no more
+    if (game.lives >= MAX_LIVES) return;
     game.lives += 1;
     game.lifeFlash = 3;
     game.flash = { colour: K.LGREEN, t: 0.5 };
@@ -1883,7 +1893,10 @@
             game.timer = 1;
             sound.song('over');
           } else if (next === game.cur) {
-            spawnPlayer(true); // same player again: the new life assembles where the level starts
+            // same player again: the new life assembles where the level starts (in
+            // endless, on the last girder the robot stood on, with room below it)
+            if (game.endless) endlessRespawn();
+            spawnPlayer(true);
             game.state = 'play';
           } else {
             loadTurn(next); // next player's turn, on their own level with their own bolts
@@ -2434,7 +2447,7 @@
     if (game.tuneShown > 0 || game.titleTime < 4) textAt('TUNE ' + pad(game.tune, 3), 31, 10, K.GREY);
     const news = game.bestNews && game.time - game.bestNews.at < 12 ? game.bestNews : null;
     if (news && !m.run) centre('NEW CHALLENGER! ' + news.name + ' ' + pad(news.score, 6), 11, BANNER[Math.floor(game.time * 10) % BANNER.length]);
-    else centre(m.run ? (m.lava ? 'ENDLESS ' + m.run.slice(6) + '  ' + hazardFor(m.run).name : runLabel(m.run)) : m.step !== 'mode' && m.lava ? 'ENDLESS: ONE LIFE, CLIMB!' : 'AN ENDLESS GIRDER CLIMB', 11, m.run ? K.YELLOW : K.CYAN);
+    else centre(m.run ? (m.lava ? 'ENDLESS ' + m.run.slice(6) + '  ' + hazardFor(m.run).name : runLabel(m.run)) : m.step !== 'mode' && m.lava ? 'ENDLESS: CLIMB, NEVER FALL IN!' : 'AN ENDLESS GIRDER CLIMB', 11, m.run ? K.YELLOW : K.CYAN);
     // the best scores: the world's all-time, today's daily run and today's endless
     const bestLine = (label, r, y, colour) => textAt(label.padEnd(9) + (r ? pad(r.score, 6) + ' ' + r.name : '   ---'), 11, y, colour);
     if (Online.on) {
