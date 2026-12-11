@@ -414,17 +414,16 @@
     };
   }
 
-  // ---------- endless lava ----------
-  // One tall level that goes on for ever. The screen shows five floors; when the
-  // robot reaches the second floor from the top, everything moves down a floor and
-  // a new one is made above (from the run code and its height, so replays match),
-  // and the view glides up to follow. Lava rises from below, faster the higher you
-  // get. One life; the score is 100 a floor, plus bolts.
-  // Endless: the normal levels, stacked. Reaching a level's top floor, the next
-  // level is built on top of it (that floor becomes its bottom one) and the view
-  // glides up; the old level slides away below.
+  // ---------- endless ----------
+  // The normal levels, stacked into one tower: each level stands on the top floor
+  // of the one below (that floor is its bottom one). The screen shows five floors;
+  // once the robot stands on the second floor from the top, everything moves down
+  // a floor and the view glides up to follow, the lava with it. Each level keeps
+  // its own colours, so the styles meet at the floor they share.
+  // Rows above the screen wait in `above` (above[0] is the row just over the top).
   const endlessSeed = (k) => Runs.levelSeed(game.run.seed, 1000 + k);
-  const LEVEL_RISE = (Level.FLOORS[0] - Level.FLOORS[Level.FLOORS.length - 1]) * TILE;
+  const LEVEL_ROWS = Level.FLOORS[0] - Level.FLOORS[Level.FLOORS.length - 1]; // 20: one level's climb
+  const FLOOR_ROWS = Level.FLOORS[0] - Level.FLOORS[1];                       // 5: one floor
   function loadLevel(n, seed, got) {
     game.level = n;
     game.lv = generateLevel(n, seed);
@@ -436,37 +435,83 @@
     game.lifts = (game.lv.lifts || []).map((l) => ({ ...l, lift: true, top: l.y / TILE, bottom: (l.y + l.h) / TILE }));
     game.liftClock = 0;
   }
-  function startEndless() {
-    loadLevel(1, endlessSeed(1));
-    game.endless = { climbed: 0, lavaY: SCREEN_H + 24, scroll: 0, wait: 3, prev: null };
+  // Put level k into the tower with its row 0 on screen row `off` (negative: above).
+  function endlessAdd(k, off) {
+    const e = game.endless, lv = game.lv, src = generateLevel(k, endlessSeed(k));
+    const setRow = (w, row) => { if (w >= 0) lv.solid[w] = row; else e.above[-1 - w] = row; };
+    for (let r = Level.FLOORS[Level.FLOORS.length - 1]; r < H; r++) setRow(off + r, src.solid[r].slice());
+    lv.ladders.push(...src.ladders.map((l) => ({ ...l, top: l.top + off, bottom: l.bottom + off })));
+    const base = game.bolts.length;
+    game.bolts.push(...src.bolts.map((b) => ({ ...b, row: b.row + off, floor: b.floor + off, got: false })));
+    lv.effects.push(...(src.effects || []).map((x) => ({ ...x, row: x.row + off, bolt: x.bolt + base })));
+    game.crawlers.push(...src.crawlers.map((c) => ({ ...c, row: c.row + off })));
+    const dy = off * TILE;
+    game.lifts.push(...(src.lifts || []).map((l) => ({ ...l, y: l.y + dy, minY: l.minY + dy, maxY: l.maxY + dy, lift: true, top: (l.y + dy) / TILE, bottom: (l.y + dy + l.h) / TILE })));
+    e.levels.push({ k, off, lv: src, scheme: SCHEMES[(k - 1) % SCHEMES.length] });
   }
+  function startEndless() {
+    game.lv = {
+      solid: Array.from({ length: H }, () => new Array(W).fill(false)), ladders: [], effects: [], bolts: [], crawlers: [], lifts: [],
+      start: { x: 0, row: H - 1 }, seed: endlessSeed(1), name: '', sparkInterval: 5, sparkSpeed: 33, maxSparks: 1,
+    };
+    game.bolts = []; game.crawlers = []; game.lifts = []; game.liftClock = 0;
+    game.endless = { climbed: 0, risen: 0, lavaY: SCREEN_H + 24, scroll: 0, wait: 3, above: [], levels: [] };
+    endlessAdd(1, 0);
+    endlessAdd(2, -LEVEL_ROWS);
+    game.lv.start = game.endless.levels[0].lv.start;
+    endlessHere();
+  }
+  // The level the robot is in: its name, colours and sparks.
+  function endlessHere() {
+    const e = game.endless, row = Math.round(player.y / TILE) || H - 1;
+    const here = e.levels.filter((L) => row <= L.off + H - 1).pop() || e.levels[0];
+    if (game.level === here.k && game.lv.name) return;
+    game.level = here.k;
+    game.scheme = here.scheme;
+    Object.assign(game.lv, { name: here.lv.name, seed: here.lv.seed, sparkInterval: here.lv.sparkInterval, sparkSpeed: here.lv.sparkSpeed, maxSparks: here.lv.maxSparks });
+  }
+  // Everything moves down a floor; the rows above come in at the top.
   function shiftEndless() {
-    const e = game.endless, px = LEVEL_RISE;
-    e.prev = { lv: game.lv, scheme: game.scheme, lifts: game.lifts };
-    loadLevel(game.level + 1, endlessSeed(game.level + 1));
-    game.sparks = []; game.warnings = [];
-    game.sparkTimer = game.lv.sparkInterval;
+    const e = game.endless, lv = game.lv, d = FLOOR_ROWS, px = d * TILE;
+    for (let w = H - 1; w >= 0; w--) lv.solid[w] = w >= d ? lv.solid[w - d] : (e.above[d - 1 - w] || new Array(W).fill(false));
+    e.above = e.above.slice(d);
+    lv.ladders = lv.ladders.map((l) => ({ ...l, top: l.top + d, bottom: l.bottom + d })).filter((l) => l.top < H);
+    lv.effects = lv.effects.map((x) => ({ ...x, row: x.row + d }));
+    for (const b of game.bolts) { b.row += d; b.floor += d; }
+    game.crawlers = game.crawlers.map((c) => ({ ...c, row: c.row + d })).filter((c) => c.row < H);
+    game.lifts = game.lifts.map((l) => ({ ...l, y: l.y + px, minY: l.minY + px, maxY: l.maxY + px, top: l.top + d, bottom: l.bottom + d })).filter((l) => l.minY < H * TILE);
+    for (const L of e.levels) L.off += d;
+    e.levels = e.levels.filter((L) => L.off + Level.FLOORS[Level.FLOORS.length - 1] < H); // gone below
+    for (const q of game.sparks) q.y += px;
+    for (const q of game.warnings) q.y += px;
     for (const q of game.particles) q.y += px;
     player.y += px;
     if (player.ledgeTop !== undefined) player.ledgeTop += px;
-    e.lavaY = Math.min(e.lavaY + px, SCREEN_H + 8); // the lava doesn't fall behind far
+    if (player.ladder && player.ladder.lift) player.ladder = game.lifts.find((l) => l.x === player.ladder.x && l.h === player.ladder.h) || null;
+    else if (player.ladder) player.ladder = lv.ladders.find((l) => l.x === player.ladder.x && l.top === player.ladder.top + d) || player.ladder;
+    e.lavaY += px;                      // the lava keeps its place in the tower
     e.scroll -= px;                     // drawn where it was, then glides down into place
+    e.risen += d;
+    // keep the next level ready above
+    const top = e.levels[e.levels.length - 1];
+    if (top.off > -LEVEL_ROWS) endlessAdd(top.k + 1, top.off - LEVEL_ROWS);
   }
   function updateEndless(dt) {
     const e = game.endless;
-    e.scroll *= Math.max(0, 1 - dt * 5);
-    if (Math.abs(e.scroll) < 0.5) { e.scroll = 0; e.prev = null; }
+    e.scroll *= Math.max(0, 1 - dt * 6);
+    if (Math.abs(e.scroll) < 0.5) e.scroll = 0;
     if (e.wait > 0) e.wait -= dt;       // a moment's grace before the lava starts to rise
     else e.lavaY -= Math.min(4 + e.climbed * 0.35, 14) * dt;
-    if (Player.alive(player) && (player.state === 'stand' || player.state === 'walk')) {
-      // 100 points for each floor higher than you've been
-      const F = Level.FLOORS, i = F.indexOf(Math.round(player.y / TILE));
-      if (i >= 0 && player.y % TILE === 0) {
-        const height = (game.level - 1) * (F.length - 1) + i;
+    if (Player.alive(player) && (player.state === 'stand' || player.state === 'walk') && player.y % TILE === 0) {
+      const row = player.y / TILE;
+      if ((row - Level.FLOORS[0]) % FLOOR_ROWS === 0) {
+        // 100 points for each floor higher than you've been
+        const height = (Level.FLOORS[0] - row + e.risen) / FLOOR_ROWS;
         if (height > e.climbed) { addScore(100 * (height - e.climbed)); e.climbed = height; }
-        if (i === F.length - 1) shiftEndless();
+        if (row <= Level.FLOORS[3]) shiftEndless();
       }
     }
+    endlessHere();
     // touching the lava is the end
     if (Player.alive(player) && player.y - 2 > e.lavaY) { sound.sfx('crash'); if (Player.kill(player, 'lava')) startDying(); }
   }
@@ -1387,7 +1432,10 @@
   function triggerEffects(boltIndex, show) {
     for (const e of game.lv.effects || []) {
       if (e.bolt !== boltIndex) continue;
-      Level.applyEffect(game.lv.solid, e);
+      // (endless: the row may still be above the screen)
+      const rows = game.endless ? { [e.row]: e.row >= 0 ? game.lv.solid[e.row] : game.endless.above[-1 - e.row] } : game.lv.solid;
+      if (!rows[e.row]) continue;
+      Level.applyEffect(rows, e);
       if (!show) continue;
       const g = game.scheme.girder;
       for (let x = e.from; x <= e.to; x++) burst(x * TILE + 4, e.row * TILE + 2, e.type === 'bridge' ? [K.WHITE, g[2]] : [g[0], g[1], g[2]], 6);
@@ -1819,11 +1867,22 @@
     ctx.fillRect(OX, OY, SCREEN_W, SCREEN_H);
   }
 
-  function drawLevel(lv = game.lv, scheme = game.scheme, lifts = game.lifts, fromRow = 2) {
-    const g = scheme.girder;
-    const girder = tile('girder', g);
-    for (let r = fromRow; r < H; r++) {
-      for (let c = 0; c < W; c++) if (lv.solid[r][c]) ctx.drawImage(girder, OX + c * TILE, OY + r * TILE);
+  // Endless: each row in the colours of the level it belongs to.
+  function schemeAt(r) {
+    const e = game.endless;
+    if (!e) return game.scheme;
+    let s = e.levels[0].scheme;
+    for (const L of e.levels) if (r <= L.off + H - 1) s = L.scheme;
+    return s;
+  }
+  function drawLevel(lv = game.lv, lifts = game.lifts) {
+    const g = game.scheme.girder;
+    const top = game.endless ? -FLOOR_ROWS : 2; // endless: the row coming in from above shows as it glides down
+    for (let r = top; r < H; r++) {
+      const row = r >= 0 ? lv.solid[r] : game.endless.above[-1 - r];
+      if (!row) continue;
+      const girder = tile('girder', schemeAt(r).girder);
+      for (let c = 0; c < W; c++) if (row[c]) ctx.drawImage(girder, OX + c * TILE, OY + r * TILE);
     }
     const ladder = tile('ladder', [K.GREY, K.GREY, K.LGREY]);
     const chain = tile('chain', [g[0], K.DGREY, g[2]]);
@@ -2509,14 +2568,11 @@
     }
 
     const scroll = game.endless ? Math.round(game.endless.scroll) : 0;
-    ctx.save(); ctx.translate(0, scroll); // endless lava: the view glides up as you climb
+    ctx.save();
+    // endless: the tower shows below the two HUD lines, gliding up as you climb
+    if (game.endless) { ctx.beginPath(); ctx.rect(OX, OY + 16, SCREEN_W, SCREEN_H - 16); ctx.clip(); }
+    ctx.translate(0, scroll);
     drawLevel();
-    const prev = game.endless && game.endless.prev;
-    if (prev) { // the level below, sliding away (its top floor is the new level's bottom)
-      ctx.save(); ctx.translate(0, LEVEL_RISE);
-      drawLevel(prev.lv, prev.scheme, prev.lifts, Level.FLOORS[Level.FLOORS.length - 1] + 1);
-      ctx.restore();
-    }
     drawBolts();
     drawCrawlers();
     // the screen's edges join up: near one, the robot (and its ghost) also shows

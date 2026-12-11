@@ -191,7 +191,7 @@
   };
 
   // Shared colours: [multicolor 1, multicolor 2].
-  const SHARED = { player: [DGREY, WHITE], crawler: [DGREY, WHITE], bolt: [ORANGE, WHITE], spark: [YELLOW, WHITE] };
+  const SHARED = { player: [GREY, WHITE], crawler: [DGREY, WHITE], bolt: [ORANGE, WHITE], spark: [YELLOW, WHITE] };
 
   // Robot looks: the paint a robot wears. As on the C64, a sprite has its own
   // colour while the two trim colours are shared, so a look is mostly its body
@@ -199,7 +199,7 @@
   // four are for rewards to unlock later. None of them is yellow (sparks),
   // purple (crawlers) or orange (bolts), so the robot never looks like a hazard.
   const LOOKS = [
-    { id: 'mint', name: 'MINT', body: LGREEN },
+    { id: 'mint', name: 'MINT', body: LGREEN, trim: [GREEN, WHITE] }, // the default: two-tone green
     { id: 'ice', name: 'ICE', body: CYAN },
     { id: 'cherry', name: 'CHERRY', body: LRED },
     { id: 'sky', name: 'SKY', body: LBLUE },

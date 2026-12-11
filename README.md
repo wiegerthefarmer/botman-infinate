@@ -148,8 +148,9 @@ The title screen asks one short question at a time:
    Every run is one player; you only pick a speed. **Endless** is always
    today's tower, the same for everyone, so it skips the run question: one player
    and one life on a never-ending tower made of the normal levels stacked one on
-   another: reach a level's top floor and the view glides up as the next level is
-   built on it. Climb as high as you can while the hazard rises from below (lava
+   another, each standing on the top floor of the one below and keeping its own
+   colours. Once you stand on the second floor from the top, the view glides up a
+   floor, lava and all. Climb as high as you can while the hazard rises from below (lava
    for now; it could as well be water or a black hole), faster the higher you get.
    100 points a floor, plus bolts. Endless runs have
    their own world tables: ENDLESS (today's) and TOP CLIMB (the best on any day).
