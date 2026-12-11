@@ -16,9 +16,9 @@ test('levels 1-1000 are valid: every bolt reachable, every floor joined by a lad
 
 test('no gap is wider than the player can jump, and the bottom floor is whole', () => {
   for (let n = 1; n <= 300; n++) {
-    const lv = L.generateLevel(n);
+    const lv = L.generateLevel(n, undefined, 7);
     assert.ok(lv.solid[L.FLOORS[0]].every(Boolean));
-    if (lv.bent || lv.style === 'open') continue; // mirrored and open levels have wide spaces by design
+    if (lv.bent || lv.style === 'open' || lv.style === 'bridge') continue; // these styles have deliberate wide spaces
     for (const r of L.FLOORS) {
       let run = 0;
       const lifts = lv.lifts || [];
@@ -43,7 +43,7 @@ test('styles vary from run to run, and every feature shows up', () => {
   // the same level number gets different styles in different runs
   const fourth = new Set(), shafts = new Set();
   for (let k = 0; k < 160; k++) {
-    const lv = L.generateLevel(4, 1000 + k * 7919);
+    const lv = L.generateLevel(4, 1000 + k * 7919, 7);
     fourth.add(lv.style);
     if (lv.lifts.length) shafts.add(lv.lifts[0].x);
   }
@@ -73,6 +73,7 @@ test('booby traps never cut off a bolt, even if they all go off', () => {
     const lv = L.generateLevel(n);
     const worst = lv.solid.map((row) => row.slice());
     for (const e of lv.effects) if (e.type === 'vanish') L.applyEffect(worst, e);
+    if (lv.style === 'bridge') L.applyEffect(worst, lv.effects[0]);
     const seen = L.reachable(lv, worst);
     for (const b of lv.bolts) assert.ok(seen.has(b.floor + ',' + b.x), 'level ' + n);
   }
@@ -118,7 +119,7 @@ test('endless mode: levels stack, each standing on a whole bottom floor', () => 
   // endless puts each level on top of the last one's top floor, made whole; that
   // only works because every level's bottom floor is whole already
   for (let n = 1; n <= 60; n++) {
-    const lv = L.generateLevel(n, 1234 + n * 7919);
+    const lv = L.generateLevel(n, 1234 + n * 7919, L.RULES, 'endless');
     assert.ok(lv.solid[L.FLOORS[0]].every(Boolean), 'level ' + n + ': bottom floor whole');
     assert.ok(L.validate(lv), 'level ' + n + ' can be climbed');
     for (let r = 0; r < L.FLOORS[L.FLOORS.length - 1]; r++) assert.ok(!lv.solid[r].some(Boolean), 'level ' + n + ': nothing above the top floor');
@@ -202,4 +203,81 @@ test('rules 5: towers, open and busy levels, all valid', () => {
     if (lv.style === 'open') for (const r of L.FLOORS.slice(1)) assert.ok(lv.solid[r].filter(Boolean).length < L.W - 8, 'room between platforms');
   }
   for (const st of ['towers', 'open', 'busy']) assert.ok(seen[st] >= 10, st + ': ' + seen[st]);
+});
+
+
+test('rules 7: Bridge Shift has a reachable switch and a deck gated by its bridge', () => {
+  const layouts = new Set();
+  for (let i = 0; i < 100; i++) {
+    const level = 2 + (i % 5) * 6, seed = i * 7919;
+    const lv = L.generateLevel(level, seed, 7);
+    const bridge = lv.effects[0], trigger = lv.bolts[bridge.bolt];
+    const key = (b) => b.floor + ',' + b.x;
+    layouts.add(JSON.stringify(lv.ladders));
+    assert.strictEqual(lv.style, 'bridge');
+    assert.ok(bridge.to - bridge.from + 1 > L.MAX_GAP);
+    const closed = L.reachable(lv);
+    assert.ok(closed.has(key(trigger)));
+    assert.strictEqual(lv.bolts.filter((b) => !closed.has(key(b))).length, 3);
+    const open = lv.solid.map((row) => row.slice());
+    L.applyEffect(open, bridge);
+    const { seen, home } = L.reachable(lv, open, true);
+    assert.ok(lv.bolts.every((b) => seen.has(key(b)) && home.has(key(b))));
+    assert.notStrictEqual(L.generateLevel(level, seed, 6).style, 'bridge');
+    assert.notStrictEqual(L.generateLevel(level, seed, 7, 'endless').style, 'bridge');
+  }
+  assert.ok(layouts.size > 20);
+});
+
+
+test('rules 8: every practice style is repeatable and the feature slots are paced', () => {
+  assert.deepStrictEqual([2, 3, 4, 10].map((n) => L.generateLevel(n, 1234, 8).style),
+    ['bridge', 'lifts', 'stones', 'bridge']);
+  assert.ok(['towers', 'open', 'busy'].includes(L.generateLevel(6, 1234, 8).style));
+  for (const style of L.PRACTICE_STYLES) {
+    for (const seed of [0, 42, 4294967295]) {
+      const layout = L.generateLevel(8, seed, 8, undefined, style);
+      assert.strictEqual(layout.style, style);
+      assert.deepStrictEqual(layout, L.generateLevel(8, seed, 8, undefined, style));
+      assert.ok(L.validate(layout));
+      if (['towers', 'open', 'busy'].includes(style)) {
+        assert.ok(!layout.stones && !layout.ropesOnly && !layout.lifts.length && layout.maxSparks > 0);
+      }
+    }
+  }
+});
+
+test('rules 8: a player can board, ride and disembark Transfer Shift in both directions', () => {
+  const P = require('../src/player.js');
+  for (let seed = 0; seed < 32; seed++) {
+    const lv = L.generateLevel(3, seed * 104729, 8);
+    const raw = lv.lifts[0];
+    const lift = { ...raw, lift: true, top: raw.y / L.TILE, bottom: (raw.y + raw.h) / L.TILE };
+    const lower = lv.bolts[0].floor * L.TILE, upper = lv.bolts[2].floor * L.TILE;
+    const sign = Math.sign(lv.bolts[2].x - lift.x);
+    const center = lift.x * L.TILE + L.TILE / 2;
+    const env = { ...L, bottom: L.FLOORS[0], solid: (c, r) => !!lv.solid[r]?.[c], ladders: [lift], speed: 1, rules: 8 };
+    const player = P.create(center - sign * L.TILE, lower, sign);
+    function ride(height, direction, stepOff) {
+      const reached = () => player.y === height && Math.sign(player.x - center) === direction
+        && player.state !== 'climb' && P.supported(env, player.x, player.y);
+      const side = direction > 0 ? 'right' : 'left';
+      for (let frame = 0; frame < 250 && !reached(); frame++) {
+        const vertical = height === upper ? 'up' : 'down';
+        const aboard = player.state === 'climb';
+        const board = P.ladderFor(env, player.x, player.y, vertical === 'up' ? -1 : 1);
+        P.update(player, { [vertical]: aboard || !!board, [side]: aboard && stepOff(player.y) }, env);
+        P.moveLift(lift, player, L.TILE);
+      }
+      assert.ok(reached(), 'lift can reach row ' + height / L.TILE + ', seed ' + seed);
+    }
+    ride(upper, sign, (y) => y <= upper + 12);
+    const lip = center + sign * L.TILE;
+    for (let i = 0; i < 12 && player.x !== lip; i++) {
+      P.update(player, { [player.x > lip ? 'left' : 'right']: true }, env);
+      P.moveLift(lift, player, L.TILE);
+    }
+    assert.strictEqual(player.x, lip);
+    ride(lower, -sign, (y) => y >= lower);
+  }
 });

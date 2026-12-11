@@ -16,7 +16,8 @@
     const cfg = config || {};
     const doFetch = fetchImpl || (root.fetch && root.fetch.bind(root));
     const on = !!(cfg.projectId && cfg.apiKey && doFetch);
-    const base = on ? `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents` : '';
+    const database = on ? `projects/${encodeURIComponent(cfg.projectId)}/databases/(default)` : '';
+    const base = on ? `https://firestore.googleapis.com/v1/${database}/documents` : '';
     const key = on ? `key=${encodeURIComponent(cfg.apiKey)}` : '';
 
     async function call(url, options) {
@@ -67,18 +68,44 @@
         code: str(run.code), speeds: str(run.speeds.join(',')),
         created: { timestampValue: new Date().toISOString() }, v: int(2),
       };
-      const post = (path, fields) => call(`${base}/${path}${path.includes('?') ? '&' : '?'}${key}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields }),
-      });
       const target = Number.isInteger(run.target) && run.target > 0 ? { target: int(run.target) } : {};
       const lava = run.mode === 'lava';
       // the rules the run was played under (runs without it are from rules 1)
       const rules = Number.isInteger(run.rules) && run.rules > 1 ? { rules: int(run.rules) } : {};
-      await post(`runs?documentId=${run.id}`, { ...head, replay: str(run.replay), track: str(run.track || ''), ...target, ...rules, ...(lava ? { mode: str('lava') } : {}) });
       const row = { ...head, run: str(run.id) };
-      // endless runs have their own tables
-      await post(lava ? 'endless' : 'scores', row);
-      if (run.code.startsWith('DAILY-')) await post(collectionFor(lava ? 'endless-daily' : 'daily', run.code.slice(6)), row);
+      const documents = [
+        [`runs/${run.id}`, { ...head, replay: str(run.replay), track: str(run.track || ''), ...target, ...rules, ...(lava ? { mode: str('lava') } : {}) }],
+        [`${lava ? 'endless' : 'scores'}/${run.id}`, row],
+      ];
+      if (run.code.startsWith('DAILY-')) {
+        const board = collectionFor(lava ? 'endless-daily' : 'daily', run.code.slice(6));
+        documents.push([`${board}/${run.id}`, row]);
+      }
+      const writes = documents.map(([path, fields]) => ({
+        update: { name: `${database}/documents/${path}`, fields },
+        currentDocument: { exists: false },
+      }));
+      try {
+        await call(`${base}:commit?${key}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ writes }),
+        });
+      } catch (error) {
+        // The commit can succeed even if the response is lost. Verify every
+        // document so a replay-code collision cannot be mistaken for success.
+        const matches = await Promise.all(documents.map(async ([path, fields]) => {
+          try {
+            const stored = plain((await call(`${base}/${path}?${key}`, { method: 'GET' })).fields);
+            const expected = plain(fields);
+            delete stored.created;
+            delete expected.created;
+            return Object.keys(stored).length === Object.keys(expected).length
+              && Object.entries(expected).every(([field, value]) => stored[field] === value);
+          } catch (e) {
+            return false;
+          }
+        }));
+        if (!matches.every(Boolean)) throw error;
+      }
       return true;
     }
 

@@ -41,6 +41,7 @@
   let anyPressed = false;
   const GAME_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'];
   addEventListener('keydown', (e) => {
+    if ((practiceDialog.open || patchNotes.open)) return;
     if (typeof modal !== 'undefined' && modal.open) { if (e.code === 'Escape') modal.hide(); return; }
     if (boss.on) { if (['KeyB', 'Escape', 'Space', 'Enter'].includes(e.code)) boss.toggle(); e.preventDefault(); return; }
     if (e.code === 'KeyB' && !typing()) { boss.toggle(); e.preventDefault(); return; }
@@ -229,17 +230,17 @@
     try {
       const t = JSON.parse(localStorage.getItem('boltwalker.scores') || 'null');
       if (Array.isArray(t)) {
-        return t.filter((e) => e && typeof e.name === 'string' && Number.isFinite(e.score))
+        const scores = t.filter((e) => e && typeof e.name === 'string' && Number.isFinite(e.score))
           .map((e) => ({
             name: e.name.slice(0, 3).toUpperCase(), score: e.score, level: Number(e.level) || 1,
-            // the run it came from, and its recording, so it can be watched or played again
             ...(typeof e.code === 'string' && Runs.normaliseCode(e.code) ? { code: e.code } : {}),
             ...(Array.isArray(e.speeds) ? { speeds: e.speeds } : {}),
-            ...(typeof e.frames === 'string' ? { frames: e.frames } : {}),
-            ...(typeof e.run === 'string' && /^[0-9]{12}$/.test(e.run) ? { run: e.run } : {}),
-            ...(Number.isInteger(e.rules) ? { rules: e.rules } : {}),
           }))
           .sort((a, b) => b.score - a.score).slice(0, TABLE_SIZE);
+        if (t.some((row) => row && typeof row.frames === 'string')) {
+          try { localStorage.setItem('boltwalker.scores', JSON.stringify(scores)); } catch (e) { /* storage unavailable */ }
+        }
+        return scores;
       }
     } catch (e) { /* storage unavailable or bad data */ }
     const hi = loadHi(); // carry over the old single best score
@@ -268,19 +269,7 @@
   // Your initials, remembered from the first time you make the table.
   function loadName() { try { return (localStorage.getItem('botman.name') || '').slice(0, 3); } catch (e) { return ''; } }
   function saveName(n) { try { localStorage.setItem('botman.name', n); } catch (e) { /* storage unavailable */ } }
-  // Saved runs, newest first. Each is a run code, speeds, and the packed inputs.
-  const MAX_REPLAYS = 12;
-  function loadReplays() {
-    try {
-      const t = JSON.parse(localStorage.getItem('botman.replays') || '[]');
-      return Array.isArray(t) ? t.filter((r) => r && Runs.normaliseCode(r.code) && typeof r.frames === 'string') : [];
-    } catch (e) { return []; }
-  }
-  function saveReplays(list) {
-    for (let n = list.length; n > 0; n--) {
-      try { localStorage.setItem('botman.replays', JSON.stringify(list.slice(0, n))); return; } catch (e) { /* too big: drop the oldest */ }
-    }
-  }
+  try { localStorage.removeItem('botman.replays'); } catch (e) { /* storage unavailable */ }
   // Ghosts: for each run code, the path of your best single-player run on it, one
   // sample per frame of play (level, position, pose), so a later attempt at the
   // same code can race it. A few codes are kept, the most recent first.
@@ -328,17 +317,10 @@
     } catch (e) { return null; }
   }
 
-  // Replay codes: every saved run gets a 12-digit number, like a friend code, that
-  // finds it again (on this device, and in the world database once that is on).
+  // World replay codes are 12-digit numbers, like friend codes.
   const newReplayCode = () => Array.from({ length: 12 }, (_, i) => (i === 0 ? 1 + Math.floor(Math.random() * 9) : Math.floor(Math.random() * 10))).join('');
   const isReplayCode = (c) => /^[0-9]{12}$/.test(c || '');
   const showReplayCode = (c) => (isReplayCode(c) ? c.replace(/^(\d{4})(\d{4})(\d{4})$/, '$1-$2-$3') : '----');
-  // Find a run by its replay code: here first, then in the world database.
-  function findRun(id) {
-    const local = loadReplays().find((r) => r.id === id);
-    if (local) return Promise.resolve({ id, name: local.name, score: local.score, level: local.level, code: local.code, speeds: local.speeds, replay: local.frames, track: local.track || '', target: local.target || 0, mode: local.mode || '', rules: local.rules || 1 });
-    return Online.on ? Online.fetchRun(id) : Promise.resolve(null);
-  }
 
   const qualifies = (score) => score > 0 && (game.scores.length < TABLE_SIZE || score > game.scores[TABLE_SIZE - 1].score);
   const ENTRY_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.! ';
@@ -456,7 +438,7 @@
   const FLOOR_ROWS = Level.FLOORS[0] - Level.FLOORS[1];                       // 5: one floor
   function loadLevel(n, seed, got, kind) {
     game.level = n;
-    game.lv = generateLevel(n, seed, game.run.rules, kind);
+    game.lv = generateLevel(n, seed, game.run.rules, kind, game.practice && game.practice.style);
     game.scheme = SCHEMES[(n - 1) % SCHEMES.length];
     game.bolts = game.lv.bolts.map((b, i) => ({ ...b, got: !!(got && got[i]) }));
     game.bolts.forEach((b, i) => { if (b.got) triggerEffects(i, false); }); // a returning player's traps stay sprung
@@ -467,7 +449,7 @@
   }
   // Put level k into the tower with its row 0 on screen row `off` (negative: above).
   function endlessAdd(k, off) {
-    const e = game.endless, lv = game.lv, src = generateLevel(k, endlessSeed(k), game.run.rules);
+    const e = game.endless, lv = game.lv, src = generateLevel(game.practice ? game.practice.level : k, game.practice ? game.practice.seed : endlessSeed(k), game.run.rules, 'endless');
     const setRow = (w, row) => { if (w >= 0) lv.solid[w] = row; else e.above[-1 - w] = row; };
     for (let r = Level.FLOORS[Level.FLOORS.length - 1]; r < H; r++) setRow(off + r, src.solid[r].slice());
     lv.ladders.push(...src.ladders.map((l) => ({ ...l, top: l.top + off, bottom: l.bottom + off })));
@@ -486,9 +468,9 @@
       start: { x: 0, row: H - 1 }, seed: endlessSeed(1), name: '', sparkInterval: 5, sparkSpeed: 33, maxSparks: 1,
     };
     game.bolts = []; game.crawlers = []; game.lifts = []; game.liftClock = 0;
-    game.endless = { climbed: 0, risen: 0, lavaY: SCREEN_H + 24, scroll: 0, wait: 3, above: [], levels: [], tick: 0, hazard: hazardFor(game.run.code) };
+    game.endless = { climbed: 0, risen: 0, lavaY: SCREEN_H + 24, scroll: 0, wait: 3, above: [], levels: [], tick: 0, hazard: game.practice ? game.practice.hazard : hazardFor(game.run.code) };
     endlessAdd(1, 0);
-    endlessAdd(2, -LEVEL_ROWS);
+    if (!game.practice) endlessAdd(2, -LEVEL_ROWS);
     game.lv.start = game.endless.levels[0].lv.start;
     endlessHere();
   }
@@ -554,7 +536,7 @@
         // 100 points for each floor higher than you've been
         const height = (Level.FLOORS[0] - row + e.risen) / FLOOR_ROWS;
         if (height > e.climbed) { addScore(100 * (height - e.climbed)); e.climbed = height; }
-        if (row <= Level.FLOORS[3]) shiftEndless();
+        if (!game.practice && row <= Level.FLOORS[3]) shiftEndless();
       }
     }
     endlessHere();
@@ -656,7 +638,7 @@
     }
     game.endless = null;
     game.levelFrame0 = game.record ? game.record.frames.length : game.replay ? game.replay.i : 0; // for lining the ghost up
-    loadLevel(n, Runs.levelSeed(game.run.seed, n), got);
+    loadLevel(n, game.practice ? game.practice.seed : Runs.levelSeed(game.run.seed, n), got);
     game.rng = seededRandom(game.lv.seed ^ 0x5eed);
     spawnPlayer(true);
     game.state = 'intro';
@@ -724,7 +706,7 @@
   // and ghost being chased don't change under you; anything new gets the latest.
   // The first day each rules version was used for the daily runs: a day's daily
   // keeps one version all day, so a score and ghost being chased never change.
-  const DAILY_RULES = [['2026-12-11', 6]];
+  const DAILY_RULES = [['2026-12-11', 7], ['2026-12-12', 8]];
   function rulesFor(code, replay, given) {
     if (replay) return replay.rules || 1;
     if (given) return given;
@@ -735,22 +717,32 @@
     }
     return Level.RULES;
   }
-  function beginRun(code, speeds, replay, mode, rules) {
+  function beginRun(code, speeds, replay, mode, rules, practice = null) {
+    game.practice = practice;
     const lava = (replay ? replay.mode : mode) === 'lava';
     game.run = { code, seed: Runs.runSeed(code), daily: code.startsWith('DAILY-'), mode: lava ? 'lava' : '', rules: rulesFor(code, replay, rules) };
-    if (!replay) fetchWorldCut(game.run.daily, lava);
+    if (!replay && !practice) fetchWorldCut(game.run.daily, lava);
     // how many runs this browser has started: the first few show the controls
-    try { game.runsPlayed = Number(localStorage.getItem('botman.runs')) || 0; if (!replay) localStorage.setItem('botman.runs', String(++game.runsPlayed)); } catch (e) { game.runsPlayed = 99; }
+    try { game.runsPlayed = Number(localStorage.getItem('botman.runs')) || 0; if (!replay && !practice) localStorage.setItem('botman.runs', String(++game.runsPlayed)); } catch (e) { game.runsPlayed = 99; }
     game.players = speeds.slice(0, lava ? 1 : 4).map((speed) => ({ score: 0, lives: 3, level: 1, speed, got: null }));
+    game.crewBolts = 0; game.crewLastBolt = -Infinity;
     game.replay = replay ? { frames: Runs.unpackFrames(replay.frames), i: 0, rep: replay, resume: !!replay.resume } : null;
-    game.record = replay ? null : { code, speeds: speeds.slice(0, lava ? 1 : 4), frames: [], track: speeds.length === 1 && !lava ? [] : null, when: Date.now(), mode: game.run.mode, rules: game.run.rules };
+    game.record = replay || practice ? null : { code, speeds: speeds.slice(0, lava ? 1 : 4), frames: [], track: speeds.length === 1 && !lava ? [] : null, when: Date.now(), mode: game.run.mode, rules: game.run.rules };
     // the best score anyone has posted on this run code: shown as HI, and beating it
     // is celebrated with a free life. Fixed when play starts, so replays match.
-    game.codeBest = null; game.beatTarget = false; game.hiFlash = 0;
-    if (!replay && Online.on) Online.bestForCode(code, game.run.mode).then((b) => { if (game.run && game.run.code === code) game.codeBest = b; }, () => {});
+    game.beatTarget = false; game.hiFlash = 0;
+    if (game.record) {
+      const record = game.record;
+      if (Online.on) {
+        Online.bestForCode(code, game.run.mode).then(
+          (best) => { record.target = best ? best.score : 0; },
+          () => { record.target = 0; },
+        );
+      } else record.target = 0;
+    }
     // racing your best run on this code, if there is one (single player only)
     game.ghost = null;
-    if (!replay && speeds.length === 1 && !lava) {
+    if (!replay && !practice && speeds.length === 1 && !lava) {
       const g = loadGhosts().find((x) => x.code === code);
       if (g) game.ghost = makeGhost(g.track, g.score, 'YOUR BEST');
     }
@@ -759,7 +751,7 @@
     game.bonusStage = null;
     sound.stop();
     loadTurn(0);
-    startLevel(1, null);
+    startLevel(practice && !lava ? practice.level : 1, null);
   }
 
   // Store the finished (or quit) run with the others. Returns the saved replay.
@@ -779,7 +771,6 @@
       mode: rec.mode || '',
       track: rec.track && rec.track.length ? Runs.packTrack(rec.track) : '',
     };
-    saveReplays([rep, ...loadReplays()].slice(0, MAX_REPLAYS));
     keepGhost(rec, best.score, best.level);
     return rep;
   }
@@ -822,8 +813,9 @@
   // Paused: RESUME, RESTART RUN or QUIT TO TITLE, picked with up/down and fire, or
   // by clicking (R restarts and Q quits at once).
   const RUN_PAUSE = ['RESUME', 'SAVE AND QUIT', 'RESTART RUN', 'QUIT TO TITLE', 'RESET THE C64'];
+  const PRACTICE_PAUSE = ['RESUME', 'RESTART PRACTICE', 'BACK TO PRACTICE'];
   const TITLE_PAUSE = ['RESUME', 'RESET THE C64'];
-  const pauseItems = () => (game.state === 'title' ? TITLE_PAUSE : RUN_PAUSE);
+  const pauseItems = () => (game.state === 'title' ? TITLE_PAUSE : game.practice ? PRACTICE_PAUSE : RUN_PAUSE);
   function updatePauseMenu() {
     const items = pauseItems();
     let pick = -1;
@@ -838,10 +830,13 @@
     if (hit('Space', 'Enter', 'KeyZ', 'KeyX')) pick = game.pauseSel;
     if (items === RUN_PAUSE && hit('KeyQ')) pick = 3;
     if (items === RUN_PAUSE && hit('KeyR')) pick = 2;
+    if (items === PRACTICE_PAUSE && hit('KeyR')) pick = 1;
+    if (items === PRACTICE_PAUSE && hit('KeyQ')) pick = 2;
     const what = items[pick];
     if (what === 'RESUME') { game.paused = false; sound.sfx('pauseOff'); }
     if (what === 'SAVE AND QUIT') saveAndQuit();
-    if (what === 'RESTART RUN') restartRun();
+    if (what === 'RESTART RUN' || what === 'RESTART PRACTICE') restartRun();
+    if (what === 'BACK TO PRACTICE') finishPractice('Choose another level or try again.');
     if (what === 'QUIT TO TITLE') quitToTitle();
     if (what === 'RESET THE C64') { game.paused = false; resetC64(); }
   }
@@ -851,7 +846,7 @@
   function restartRun() {
     const ghost = game.startGhost;
     sound.sfx('bolt');
-    beginRun(game.run.code, game.players.map((P) => P.speed), null, game.run.mode, game.run.rules);
+    beginRun(game.run.code, game.players.map((P) => P.speed), null, game.run.mode, game.run.rules, game.practice);
     game.ghost = game.startGhost = ghost;
   }
 
@@ -937,6 +932,7 @@
   // The game is over: the run is saved, then players who made the table enter
   // their initials, best first (pre-filled with the remembered ones).
   function endGame(quit) {
+    if (game.practice) { finishPractice('Practice ended. Try the same seed again.'); return; }
     // quitters get nothing: no replay, no tables
     if (quit) { game.record = null; game.lastReplay = null; toTitle(); return; }
     game.lastReplay = saveRun(quit);
@@ -959,14 +955,20 @@
   function postRun(rep) {
     if (!Online.on) return Promise.reject(new Error('offline'));
     if (rep.posted) return Promise.resolve(true);
-    return Online.submit({ id: rep.id, name: loadName() || rep.name, score: rep.score, level: rep.level, code: rep.code, speeds: rep.speeds, replay: rep.frames, track: rep.track || '', target: rep.target || 0, mode: rep.mode || '', rules: rep.rules || 1 })
+    return Online.submit({ id: rep.id, name: rep.name, score: rep.score, level: rep.level, code: rep.code, speeds: rep.speeds, replay: rep.frames, track: rep.track || '', target: rep.target || 0, mode: rep.mode || '', rules: rep.rules || 1 })
       .then((ok) => {
         if (!ok) throw new Error('not stored');
         rep.posted = true;
-        const list = loadReplays(); const r = list.find((x) => x.id === rep.id);
-        if (r) { r.posted = true; saveReplays(list); }
         return true;
       });
+  }
+
+  function sendRun(rep) {
+    const post = (game.post = { status: 'sending' });
+    postRun(rep).then(
+      () => { post.status = 'sent'; if (game.post === post && game.state === 'scores') loadBoard(); },
+      () => { post.status = 'failed'; },
+    );
   }
 
   // Post the run to the world tables (when they're switched on), then show the scores.
@@ -974,8 +976,7 @@
     const rep = game.lastReplay;
     game.post = null;
     if (Online.on && rep && rep.score > 0) {
-      const post = (game.post = { status: 'sending' });
-      postRun(rep).then(() => { post.status = 'sent'; if (game.state === 'scores') loadBoard(); }, () => { post.status = 'failed'; });
+      sendRun(rep);
       const daily = rep.code.startsWith('DAILY-');
       showScores(5, false, rep.mode === 'lava' ? (daily ? 'endless-daily' : 'endless') : daily ? 'daily' : 'world');
       afterGameScores();
@@ -1015,16 +1016,10 @@
       if (en.pos < 2) { en.pos++; return; }
       const P = game.players[en.queue.shift()];
       const row = { name: en.letters.join(''), score: P.score, level: P.level, code: game.run.code };
-      // keep the recording with the score, so the table can replay it
-      if (game.lastReplay) Object.assign(row, { speeds: game.lastReplay.speeds, frames: game.lastReplay.frames, run: game.lastReplay.id, rules: game.lastReplay.rules });
+      row.speeds = game.players.map((player) => player.speed);
       if (en.first) {
-        // the best player's initials are remembered, and sign the saved run
         saveName(row.name);
-        if (game.lastReplay) {
-          const list = loadReplays();
-          const r = list.find((x) => x.id === game.lastReplay.id);
-          if (r) { r.name = row.name; saveReplays(list); }
-        }
+        if (game.lastReplay) game.lastReplay.name = row.name;
         en.first = false;
       }
       if (qualifies(P.score)) {
@@ -1044,37 +1039,15 @@
   function openReplays(restartMusic) {
     game.state = 'replays';
     game.lv = null;
-    const list = loadReplays();
-    // runs saved before replay codes existed get one now
-    if (list.some((r) => !isReplayCode(r.id))) { list.forEach((r) => { if (!isReplayCode(r.id)) r.id = newReplayCode(); }); saveReplays(list); }
-    // two lists when the world database is on: YOURS (this device) and WORLD (the
-    // latest runs anyone has played); a device with none of its own starts on WORLD
-    // online: the world's latest runs (yours among them); offline: this device's own
-    const tab = Online.on ? 'world' : 'yours';
-    game.rv = { list, sel: 0, tab, world: null, loading: false, error: false };
-    if (tab === 'world') loadWorldRuns();
+    const rv = (game.rv = { rows: [], sel: 0, loading: Online.on, error: false });
+    if (Online.on) {
+      Online.recentRuns(12).then(
+        (rows) => { rv.rows = rows || []; rv.loading = false; },
+        () => { rv.loading = false; rv.error = true; },
+      );
+    }
     if (restartMusic) sound.theme(game.tune);
   }
-  function loadWorldRuns() {
-    const rv = game.rv;
-    rv.loading = true; rv.error = false;
-    Online.recentRuns(12).then(
-      (rows) => { if (game.rv === rv) { rv.world = rows || []; rv.loading = false; rv.sel = Math.min(rv.sel, Math.max(0, rv.world.length - 1)); } },
-      () => { if (game.rv === rv) { rv.loading = false; rv.error = true; } },
-    );
-  }
-  const replayRows = (rv) => (rv.tab === 'world' ? rv.world || [] : rv.list);
-
-  // The replays screen's commands, as words on the screen: a key and a name, and
-  // a click (or tap) on one does it.
-  const REPLAY_ACTIONS = [
-    { key: 'FIRE', name: 'WATCH', act: 'watch', row: 21 },
-    { key: 'R', name: 'CHALLENGE', act: 'challenge', row: 21 },
-    { key: 'S', name: 'SHARE', act: 'share', row: 21 },
-    { key: 'I', name: 'TYPE A CODE', act: 'import', row: 23, always: true },
-    { key: 'DEL', name: 'DELETE', act: 'delete', row: 23 },
-    { key: 'ESC', name: 'BACK', act: 'back', row: 23, always: true },
-  ];
   // Lay out a row of actions, centred, two spaces apart; returns each one's columns.
   function layoutActions(items) {
     const rows = {};
@@ -1111,70 +1084,32 @@
     { key: 'ESC', name: 'BACK', act: 'back', row: 23, always: true },
   ];
   function replayActions(rv) {
-    const rows = replayRows(rv);
-    if (rv.tab === 'world') return WORLD_ACTIONS.filter((a) => a.always || rows.length);
-    return REPLAY_ACTIONS.filter((a) => a.always || (rows.length && (a.act !== 'delete' || rv.tab === 'yours')));
+    return WORLD_ACTIONS.filter((a) => a.always || rv.rows.length);
   }
-  function switchReplayTab(tab) {
-    const rv = game.rv;
-    return; // one list only now: the world's online, this device's offline
-    rv.tab = game.replaysTab = tab; rv.sel = 0;
-    sound.sfx('climb', 64);
-    if (tab === 'world') loadWorldRuns();
-  }
+
   function updateReplays() {
     const rv = game.rv;
-    if (modal.open || rv.fetching) return;
-    const rows = replayRows(rv);
-    // a click on a run picks it; a click on a tab or a command does it
+    if (modal.open) return;
+    const rows = rv.rows;
+    let action = null;
     if (click) {
       delete pressed.Enter;
       const row = clickRow();
-      if (row === 3 && Online.on) { switchReplayTab(click.x < SCREEN_W / 2 ? 'yours' : 'world'); return; }
-      if (row >= 6 && row < 6 + rows.length) { rv.sel = row - 6; sound.sfx('climb', 64); return; }
-      const act = actionAt(replayActions(rv));
-      if (act) { replayAction(act); return; }
+      if (row >= 6 && row < 6 + rows.length) {
+        rv.sel = row - 6; rv.onBack = false; sound.sfx('climb', 64); return;
+      }
+      action = actionAt(replayActions(rv));
     }
-    if (hit('ArrowLeft', 'KeyA')) { switchReplayTab('yours'); return; }
-    if (hit('ArrowRight', 'KeyD')) { switchReplayTab('world'); return; }
-    // down past the last run reaches BACK; up comes back to the list
-    if (hit('ArrowUp', 'KeyW')) { if (rv.onBack) rv.onBack = false; else if (rv.sel > 0) rv.sel--; sound.sfx('climb', 64); }
-    if (hit('ArrowDown', 'KeyS')) { if (rv.sel < rows.length - 1) rv.sel++; else rv.onBack = true; sound.sfx('climb', 60); }
-    if (hit('Escape') || (rv.onBack && hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX'))) { sound.sfx('back'); toTitle(true); return; }
-    if (hit('KeyI')) { replayAction('import'); return; }
-    if (!rows.length) { if (hit('Space', 'Enter', 'PadStart')) toTitle(true); return; }
-    if (hit('KeyR')) { replayAction('challenge'); return; }
-    if (hit('KeyS')) replayAction('share');
-    else if (hit('Delete') && rv.tab === 'yours') replayAction('delete');
-    else if (hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) replayAction('watch');
+    if (hit('ArrowUp', 'KeyW')) { if (rv.onBack) rv.onBack = false; else if (rv.sel > 0) rv.sel--; sound.sfx('climb', 60); }
+    if (hit('ArrowDown')) { if (rv.sel < rows.length - 1) rv.sel++; else rv.onBack = true; sound.sfx('climb', 60); }
+    const fire = hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX');
+    const rep = rows[rv.sel];
+    if (action === 'back' || hit('Escape') || (fire && (rv.onBack || !rep))) { sound.sfx('back'); toTitle(true); }
+    else if (action === 'import' || hit('KeyI')) modal.show('import', '');
+    else if (rep && (action === 'share' || hit('KeyS'))) modal.show('share', showReplayCode(rep.id));
+    else if (rep && (action === 'watch' || fire || hit('KeyR'))) openChallenge(rep.id, 'replays');
   }
 
-  function replayAction(act) {
-    if (game.state !== 'replays') return;
-    const rv = game.rv;
-    const rep = replayRows(rv)[rv.sel];
-    if (act === 'back') toTitle(true);
-    else if (rv.tab === 'world' && rep && (act === 'watch' || act === 'challenge')) openChallenge(rep.id, 'replays'); // its options: race or watch
-    else if (rv.tab === 'world' && rep && act === 'share') modal.show('share', showReplayCode(rep.id));
-    else if (act === 'watch' && rep) watchReplay(rep);
-    else if (act === 'challenge' && rep) openChallenge(rep.id, null);
-    else if (act === 'share' && rep) {
-      // older runs get a replay code the first time they're shared
-      if (!isReplayCode(rep.id)) { rep.id = newReplayCode(); saveReplays(rv.list); }
-      modal.show('share', showReplayCode(rep.id));
-      // and, when the world database is on, the run goes into it so anyone can find it
-      if (Online.on) postRun(rep).then(() => modal.note('It\'s in the world database: anyone can type it under CHALLENGE A REPLAY.'), () => modal.note("Couldn't reach the world database just now; the code works on this device."));
-    }
-    else if (act === 'import') modal.show('import', '');
-    else if (act === 'delete' && rep) {
-      rv.list.splice(rv.sel, 1);
-      saveReplays(rv.list);
-      rv.sel = Math.max(0, Math.min(rv.sel, rv.list.length - 1));
-    }
-  }
-
-  // The share/import box is plain HTML over the game, so the text can be selected,
-  // copied and pasted.
   const modal = {
     open: false,
     el: document.getElementById('modal'),
@@ -1200,7 +1135,6 @@
       this.el.hidden = true;
       for (const k in keys) keys[k] = false;
     },
-    note(text) { if (this.open && this.kind === 'share') document.getElementById('modal-msg').textContent = text; },
     ok() {
       const ta = document.getElementById('modal-text');
       const msg = document.getElementById('modal-msg');
@@ -1214,11 +1148,8 @@
       if (isReplayCode(digits) && !/[A-Za-z]/.test(ta.value)) { this.hide(); openChallenge(digits, null); return; }
       const rep = Runs.fromShare(ta.value);
       if (!rep) { msg.textContent = "That doesn't look like a replay code."; return; }
-      rep.id = newReplayCode();
-      const list = [rep, ...loadReplays()].slice(0, MAX_REPLAYS);
-      saveReplays(list);
-      game.rv = { list, sel: 0 };
       this.hide();
+      watchReplay(rep);
     },
   };
   if (modal.el) {
@@ -1275,7 +1206,12 @@
     game.timer -= dt;
     if (game.scoresFromTitle) { if (game.timer <= 0 || anyPressed) leaveScores(); return; } // attract mode
     if (game.scoresAfterGame) {
-      if (game.timer <= 0 || hit('Escape', 'Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) { game.scoresAfterGame = false; game.scoresFromMenu = true; leaveScores(); }
+      if (game.post && game.post.status === 'failed' && (hit('KeyR') || clickRow() === 21)) {
+        sendRun(game.lastReplay);
+        game.timer = 5;
+        return;
+      }
+      if (((!game.post || game.post.status === 'sent') && game.timer <= 0) || hit('Escape', 'Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) { game.scoresAfterGame = false; game.scoresFromMenu = true; leaveScores(); }
       return;
     }
     if (anyPressed) game.timer = Math.max(game.timer, 30); // someone's looking: don't rush them
@@ -1309,11 +1245,7 @@
     }
     if (hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) {
       if (!row) { leaveScores(); return; }
-      if (sb.tab === 'local') {
-        if (row.frames && row.code) watchReplay({ code: row.code, speeds: row.speeds || [4], frames: row.frames, name: row.name, score: row.score, level: row.level, rules: row.rules || 1 }, 'local');
-        else sound.sfx('warn'); // an older score, saved before recordings were kept with it
-        return;
-      }
+      if (sb.tab === 'local') return;
       // a world score: its options (race it, ghost on or off, or watch it)
       if (isReplayCode(row.run)) openChallenge(row.run, sb.tab);
       else sound.sfx('warn');
@@ -1326,7 +1258,7 @@
     game.state = 'challenge';
     game.lv = null;
     const ch = (game.ch = { id, status: 'loading', run: null, ghost: true, back: back || null });
-    findRun(id).then((run) => {
+    Online.fetchRun(id).then((run) => {
       if (game.ch !== ch) return;
       ch.run = run; ch.status = run ? 'ready' : 'missing';
       if (run && !run.track) ch.ghost = false; // runs with several players have no ghost
@@ -1435,17 +1367,76 @@
   // The title asks one short question at a time: PLAY, REPLAYS or HIGH SCORES;
   // then NORMAL or ENDLESS; then which run. A saved run shows as a banner.
   const MENU = {
-    mode: ['PLAY', 'REPLAYS', 'HIGH SCORES'],
+    mode: ['PLAY', 'REPLAYS', 'HIGH SCORES', 'PRACTICE', 'PATCH NOTES'],
     play: ['NORMAL', 'ENDLESS', 'BACK'],
     which: ['RANDOM RUN', 'DAILY RUN', 'ENTER A RUN CODE', 'BACK'],
   };
   const MENU_ROW = 17;
   const SPEED_BACK_ROW = 22;
-  const CONTINUE_ROW = 20;
+  const CONTINUE_ROW = 23;
   const menuBack = { play: 'mode', which: 'play', code: 'which', rcode: 'mode', players: 'which', speed: 'which' };
 
   // Back to the power-on screen, as if the machine had been switched off and on:
   // a moment of black, then the blue screen and LOAD"*",8,1 again.
+  const practiceDialog = document.getElementById('practice');
+  const patchNotes = document.getElementById('patch-notes');
+  const practiceForm = document.getElementById('practice-form');
+  const practiceMode = document.getElementById('practice-mode');
+  const practiceSeed = document.getElementById('practice-seed');
+  const practiceStyle = document.getElementById('practice-style');
+  const practiceHazard = document.getElementById('practice-hazard');
+  const practiceError = document.getElementById('practice-error');
+  const practiceNames = { bridge: 'Bridge Shift', lifts: 'Transfer Shift', stones: 'Under Cover', offset: 'Offset Towers' };
+
+  for (const style of Level.PRACTICE_STYLES) {
+    practiceStyle.add(new Option(practiceNames[style] || style[0].toUpperCase() + style.slice(1), style));
+  }
+  for (const hazard of HAZARDS) practiceHazard.add(new Option(hazard.name, hazard.id));
+  practiceMode.addEventListener('change', () => {
+    document.getElementById('practice-style-row').hidden = practiceMode.value === 'endless';
+    document.getElementById('practice-hazard-row').hidden = practiceMode.value !== 'endless';
+  });
+  document.getElementById('practice-random').addEventListener('click', () => { practiceSeed.value = Runs.newCode(); practiceError.hidden = true; });
+  document.getElementById('practice-close').addEventListener('click', () => practiceDialog.close());
+
+  function openPractice(message = 'Try one generated level. Scores stay in this session.') {
+    document.getElementById('practice-status').textContent = message;
+    practiceError.hidden = true;
+    if (!practiceSeed.value) practiceSeed.value = Runs.newCode();
+    practiceDialog.showModal();
+  }
+
+  function finishPractice(message) {
+    game.practice = null;
+    game.paused = false;
+    toTitle();
+    game.menu.value = 4;
+    openPractice(message);
+  }
+
+  practiceForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const level = Number(document.getElementById('practice-level').value);
+    const speed = Number(document.getElementById('practice-speed').value);
+    const raw = practiceSeed.value.trim();
+    const code = Runs.normaliseCode(raw);
+    const number = /^\d{1,10}$/.test(raw) ? Number(raw) : NaN;
+    if (!code && !(number <= 0xffffffff)) {
+      practiceError.textContent = 'Enter a valid run code or a number up to 4294967295.';
+      practiceError.hidden = false;
+      return;
+    }
+    const endless = practiceMode.value === 'endless';
+    const seed = code ? Runs.levelSeed(Runs.runSeed(code), endless ? 1000 + level : level) : number;
+    const practice = {
+      level, seed, label: raw.toUpperCase(),
+      style: endless ? undefined : practiceStyle.value,
+      hazard: endless ? HAZARDS.find((hazard) => hazard.id === practiceHazard.value) : null,
+    };
+    practiceDialog.close();
+    beginRun(code || Runs.newCode(), [speed], null, endless ? 'lava' : '', Level.RULES, practice);
+  });
+
   function resetC64() {
     sound.stop();
     game.state = 'power';
@@ -1548,6 +1539,8 @@
         if (pick === 1) { m.step = 'play'; m.value = m.lava ? 2 : 1; }
         if (pick === 2) openReplays(false);
         if (pick === 3) showScores(Infinity, false, Online.on ? 'world' : 'local', true);
+        if (pick === 4) openPractice();
+        if (pick === 5) patchNotes.showModal();
         return;
       }
       // endless is always today's tower: the same climb for everyone, one table a day
@@ -1743,6 +1736,7 @@
         : overlapsPlayer(bx, by, 3, 3);
       if (!near) continue;
       b.got = true;
+      game.crewBolts++; game.crewLastBolt = game.time;
       addScore(100);
       sound.sfx('bolt');
       // the last bolt of a level: a twinkle on top
@@ -1765,7 +1759,14 @@
 
   function updateWorld(dt) {
     const lv = game.lv;
-    if (game.endless) updateEndless(dt);
+    if (game.endless) {
+      updateEndless(dt);
+      if (game.practice && game.state === 'play' && player.y <= FLOORS[FLOORS.length - 1] * TILE
+        && ['stand', 'walk'].includes(player.state) && solidAt(Math.floor(player.x / TILE), player.y / TILE)) {
+        levelCleared();
+        return;
+      }
+    }
 
     collectBolts();
     if (game.bonusStage) {
@@ -1778,12 +1779,7 @@
     // Lifts move 2px a step and turn at the ends, carrying anyone climbing them.
     if (++game.liftClock >= game.speed) {
       game.liftClock = 0;
-      for (const l of game.lifts) {
-        if (l.y + l.dir * 2 < l.minY || l.y + l.h + l.dir * 2 > l.maxY) l.dir = -l.dir;
-        l.y += l.dir * 2;
-        l.top = l.y / TILE; l.bottom = (l.y + l.h) / TILE;
-        if (player.state === 'climb' && player.ladder === l) player.y = Math.max(l.y, Math.min(l.y + l.h, player.y + l.dir * 2));
-      }
+      for (const lift of game.lifts) Player.moveLift(lift, player, TILE);
     }
 
     for (const c of game.crawlers) {
@@ -1937,7 +1933,7 @@
   }
 
   function update(dt) {
-    if (boss.on) { pressed = {}; anyPressed = false; click = null; return; }
+    if ((practiceDialog.open || patchNotes.open) || boss.on) { pressed = {}; anyPressed = false; click = null; return; }
     pollGamepads();
     if (game.lifeFlash > 0) game.lifeFlash -= dt;
     if (game.hiFlash > 0) game.hiFlash -= dt;
@@ -1977,6 +1973,7 @@
         // The demo's music starts on its own where the browser allows it. A key
         // stops it and goes on to the title. Where sound is blocked until the
         // visitor does something, a tap or click on the demo starts its music.
+        if (hit('KeyN') || clickRow() === 5) { patchNotes.showModal(); break; }
         const tap = !!pressed.Tap;
         if ((anyPressed && !tap) || (tap && game.demo.soundWasOn)) {
           sound.stop();
@@ -2009,7 +2006,7 @@
         break;
       case 'intro':
         game.timer -= dt;
-        if (game.timer <= 0) {
+        if (game.timer <= 0 && (!game.record || game.record.target !== undefined)) {
           game.state = 'play';
           if (game.bonusStage) sound.song('bumblebee'); // the bonus stage buzzes along
         }
@@ -2027,10 +2024,7 @@
           if (input.pause()) { game.paused = !game.paused; game.pauseSel = 0; sound.sfx(game.paused ? 'pauseOn' : 'pauseOff'); }
           if (game.paused) { updatePauseMenu(); break; }
           inp = liveInput();
-          if (game.record) {
-            if (game.record.target === undefined) game.record.target = game.codeBest ? game.codeBest.score : 0;
-            game.record.frames.push(Runs.encodeInput(inp));
-          }
+          if (game.record) game.record.frames.push(Runs.encodeInput(inp));
         }
         updatePlayer(inp);
         if (game.record && game.record.track) game.record.track.push(ghostSample());
@@ -2087,6 +2081,7 @@
           if (before >= at && now < at) sound.sfx('clank');
         }
         if (game.timer <= 0) {
+          if (game.practice) { finishPractice('Practice cleared. Try another seed or style.'); break; }
           // rules 3: after every fifth level, a bonus stage before the next one
           const n = game.level;
           if (game.bonusStage) { game.bonusStage = null; startLevel(n + 1, null); }
@@ -2223,6 +2218,15 @@
         if (slope) drawRamp(c, r, slope, colours); else ctx.drawImage(girder, OX + c * TILE, OY + r * TILE);
       }
     }
+    if (lv.style === 'bridge' && !game.bolts[0].got) {
+      const gap = lv.effects[0];
+      const y = SY(gap.row * TILE + 4);
+      ctx.fillStyle = C64[K.DGREY];
+      for (let x = gap.from; x <= gap.to; x++) ctx.fillRect(S(x * TILE + 2), y, 2, 1);
+      ctx.fillStyle = C64[K.CYAN];
+      ctx.fillRect(S(gap.from * TILE - 2), y - 2, 2, 3);
+      ctx.fillRect(S((gap.to + 1) * TILE), y - 2, 2, 3);
+    }
     const ladder = tile('ladder', [K.GREY, K.GREY, K.LGREY]);
     const chain = tile('chain', [g[0], K.DGREY, g[2]]);
     const pole = tile('pole', [K.GREY, K.DGREY, K.WHITE]);
@@ -2246,7 +2250,9 @@
     for (const b of game.bolts) {
       if (b.got) continue;
       const bob = Math.floor(game.time * 4 + b.x) % 4 === 0 ? 1 : 0;
-      ctx.drawImage(sprite('bolt', flash ? K.YELLOW : K.ORANGE, SHARED.bolt), S(b.x * TILE), SY(b.row * TILE + bob));
+      const opensBridge = game.lv.style === 'bridge' && b === game.bolts[0];
+      const colour = opensBridge ? K.CYAN : flash ? K.YELLOW : K.ORANGE;
+      ctx.drawImage(sprite('bolt', colour, SHARED.bolt), S(b.x * TILE), SY(b.row * TILE + bob));
     }
   }
 
@@ -2523,7 +2529,7 @@
     if (game.players.length > 1) text(ctx, 'PLAYER ' + (game.cur + 1), OX + 16 * 8, OY, myLook().body);
     else {
       // online: the best score anyone has posted on this run code
-      const hi = Online.on ? Math.max(runTarget() || (game.codeBest ? game.codeBest.score : 0), game.score) : Math.max(game.hi, game.score);
+      const hi = Math.max(Online.on || game.replay ? runTarget() : runTarget() || game.hi, game.score);
       text(ctx, 'HI ' + pad(hi, 6), OX + 16 * 8, OY, game.beatTarget ? K.YELLOW : K.LGREY);
     }
     if (game.endless) text(ctx, 'HEIGHT ' + pad(game.endless.climbed, 3), OX + 30 * 8, OY, K.YELLOW);
@@ -2614,12 +2620,13 @@
     const post = game.post && !game.scoresFromTitle ? game.post.status : null;
     if (post === 'sending') centre('POSTING YOUR RUN...', 20, K.GREY);
     if (post === 'sent') centre('ON THE WORLD TABLE: ' + showReplayCode(game.lastReplay.id), 20, K.LGREEN);
-    if (post === 'failed') centre("COULDN'T POST YOUR RUN", 20, K.LRED);
-    if (sb.fetching) centre('FETCHING THE REPLAY...', 21, K.GREY);
-    else if (!game.scoresFromTitle && game.lastReplay && isReplayCode(game.lastReplay.id) && !post) centre('YOUR REPLAY CODE ' + showReplayCode(game.lastReplay.id), 21, K.WHITE);
+    if (post === 'failed') {
+      centre("COULDN'T POST YOUR RUN", 20, K.LRED);
+      centre('R: RETRY', 21, K.YELLOW);
+    }
     if (game.scoresFromTitle || game.scoresAfterGame) centre('PRESS FIRE', 23, Math.floor(game.time * 2) % 2 ? K.LGREEN : K.DGREY);
     else {
-      centre(sb.tab === 'local' ? 'FIRE OR CLICK: WATCH   R: CHALLENGE' : 'FIRE OR CLICK: RACE OR WATCH IT', 22, K.GREY);
+      centre(sb.tab === 'local' ? 'R: PLAY THIS RUN CODE' : 'FIRE OR CLICK: RACE OR WATCH IT', 22, K.GREY);
       const back = sb.onBack ? '> BACK <' : 'DOWN: BACK';
       centre((boards.length > 1 ? 'LEFT/RIGHT: TABLE   ' : '') + back, 23, sb.onBack ? K.YELLOW : K.GREY);
     }
@@ -2636,8 +2643,7 @@
     '  ...  GREETINGS FLY OUT TO EVERY SID CHIP STILL SINGING, EVERYONE WHO EVER TYPED SYS 64738, AND ALL THE KIDS WHO WAITED' +
     ' FOR THE DRIVE TO STOP SPINNING  ...  CALL OUR BOARD AT 300 BAUD AND ASK FOR THE ROBOT  ...  PRESS ANY KEY  ...          ';
   // The release notes the crew types up, one line at a time.
-  const NFO = ['RELEASED BY ....... THE WTF CREW', 'CRACKED BY ........ WIEGERTHEFARMER', 'TRAINER ........... +3 (SEE BELOW)',
-    'PROTECTION ........ NONE LEFT', 'DATE .............. ' + new Date().getUTCFullYear(), 'SIZE .............. 1 DISK SIDE'];
+  const NFO = [...document.querySelectorAll('#patch-notes [data-demo]')].map((note) => note.dataset.demo);
   const RASTER = [K.BLUE, K.LBLUE, K.CYAN, K.WHITE, K.CYAN, K.LBLUE, K.BLUE, K.BLACK, K.BROWN, K.ORANGE, K.YELLOW, K.WHITE, K.YELLOW, K.ORANGE, K.BROWN, K.BLACK,
     K.RED, K.LRED, K.PURPLE, K.WHITE, K.PURPLE, K.LRED, K.RED, K.BLACK];
 
@@ -2673,6 +2679,7 @@
     }
     // the release notes, typed out a line at a time
     const line = Math.floor(t / 2.4) % NFO.length;
+    centre('PATCH NOTES - N OR TAP HERE', 5, K.CYAN);
     const typed = NFO[line].slice(0, Math.floor((t % 2.4) * 30));
     text(ctx, typed, OX + Math.floor((SCREEN_W - NFO[line].length * 8) / 2), OY + 6 * 8, K.LGREEN);
     // a machine-code monitor, dumping memory as fast as it can
@@ -2833,25 +2840,18 @@
   }
 
   function runLabel(code) {
-    if (code.startsWith('DAILY-')) {
-      const best = loadReplays().filter((r) => r.code === code).reduce((a, r) => (!a || r.score > a.score ? r : a), null);
-      return 'DAILY RUN ' + code.slice(6) + (best ? '  BEST ' + pad(best.score, 6) : '');
-    }
-    return 'RUN CODE ' + code;
+    return code.startsWith('DAILY-') ? 'DAILY RUN ' + code.slice(6) : 'RUN CODE ' + code;
   }
 
   function drawReplays() {
     const rv = game.rv;
     centre('REPLAYS', 1, K.YELLOW, 2);
     if (Online.on) centre('THE LATEST RUNS, NEWEST FIRST', 3, K.GREY);
-    const rows = replayRows(rv);
-    if (rv.tab === 'world' && (rv.loading || rv.error || rv.fetching)) {
-      centre(rv.loading ? 'LOADING...' : rv.fetching ? 'FETCHING THE REPLAY...' : "COULDN'T REACH THE WORLD DATABASE", 10, rv.error ? K.LRED : K.GREY);
-      if (!rv.fetching) { drawActions(replayActions(rv), rv.onBack ? 'back' : null); return; }
-    }
+    const rows = rv.rows;
     if (!rows.length) {
-      centre(rv.tab === 'world' ? 'NO RUNS IN THE WORLD YET' : 'NO SAVED RUNS YET', 8, K.WHITE);
-      centre(rv.tab === 'world' ? 'BE THE FIRST!' : 'EVERY RUN YOU PLAY IS SAVED HERE.', 10, K.GREY);
+      if (rv.loading) centre('LOADING...', 10, K.GREY);
+      else if (rv.error) centre("COULDN'T REACH THE WORLD DATABASE", 10, K.LRED);
+      else centre(Online.on ? 'NO RUNS IN THE WORLD YET' : 'WORLD REPLAYS ARE OFFLINE', 8, K.WHITE);
       drawActions(replayActions(rv), rv.onBack ? 'back' : null);
       return;
     }
@@ -3065,7 +3065,9 @@
     switch (game.state) {
       case 'intro':
         const teach = game.level === 1 && !game.replay && game.runsPlayed <= 3; // the first few runs: the controls
-        box([10, teach ? 18 : game.ghost && !game.replay ? 16 : 15], true);
+        const bridge = game.lv.style === 'bridge' && !game.bolts[0].got;
+        const transfer = game.lv.name === 'TRANSFER SHIFT';
+        box([10, teach ? 18 : bridge || transfer ? 17 : game.ghost && !game.replay ? 16 : 15], true);
         if (teach) {
           const touch = document.body.classList.contains('touch');
           centre(touch ? 'STICK: MOVE   JUMP: JUMP' : 'ARROWS: MOVE   SPACE: JUMP', 17, K.LBLUE);
@@ -3074,8 +3076,10 @@
         if (game.players.length > 1) centre('PLAYER #' + (game.cur + 1), 10, myLook().body);
         centre(game.endless ? game.endless.hazard.intro : game.bonusStage ? 'BONUS STAGE!  ' + BONUS_TIME + ' SECONDS' : 'LEVEL ' + game.level, 11, K.YELLOW);
         centre(game.bonusStage ? 'GET EVERY BOLT FOR AN EXTRA LIFE' : game.lv.name, 12, K.ORANGE);
-        centre(game.run.daily ? 'DAILY RUN ' + game.run.code.slice(6) : 'RUN ' + game.run.code, 15, K.GREY);
-        centre('GET READY', 13, Math.floor(game.time * 4) % 2 ? K.WHITE : K.LGREY);
+        centre(game.practice ? 'PRACTICE  ' + game.practice.label : game.run.daily ? 'DAILY RUN ' + game.run.code.slice(6) : 'RUN ' + game.run.code, 15, K.GREY);
+        centre(game.timer <= 0 && game.record && game.record.target === undefined ? 'CHECKING WORLD BEST' : 'GET READY', 13, Math.floor(game.time * 4) % 2 ? K.WHITE : K.LGREY);
+        if (bridge) centre('CYAN BOLT OPENS THE BRIDGE', 17, K.CYAN);
+        if (transfer) centre('WAIT FOR THE MOVING LADDER', 17, K.CYAN);
         if (game.ghost && !game.replay) { centre('GHOST: ' + game.ghost.name + ' ' + pad(game.ghost.score, 6), 16, K.LGREY); }
         break;
       case 'clear':
@@ -3132,6 +3136,16 @@
     vctx.imageSmoothingEnabled = false;
     document.body.classList.toggle('playing', playing);
     document.body.classList.toggle('ontitle', game.state === 'title' && game.menu && game.menu.step === 'mode');
+    window.Crew.draw(view, playing ? {
+      clock: game.time,
+      state: game.state,
+      onlineNames: game.onlineNames,
+      bolts: game.crewBolts,
+      sinceBolt: game.time - game.crewLastBolt,
+      rebuilding: (game.state === 'dying' && game.lives > 0) || player.state === 'arrive',
+      x: player.x,
+      height: SCREEN_H - player.y + (game.endless ? game.endless.risen * TILE : (game.level - 1) * SCREEN_H),
+    } : null);
     if (playing) vctx.drawImage(canvas, OX, OY, SCREEN_W, SCREEN_H, 0, 0, w * k, h * k);
     else vctx.drawImage(canvas, 0, 0, w * k, h * k);
   }

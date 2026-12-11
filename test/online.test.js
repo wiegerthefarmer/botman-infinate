@@ -2,11 +2,11 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { create } = require('../src/online.js');
 
-// A tiny stand-in for Firestore's REST API: create, runQuery and get.
+// A tiny stand-in for the Firestore REST operations used by the game.
 function fakeFirestore() {
   const store = {}; // collection -> [{ name, fields }]
   const calls = [];
-  let n = 0;
+  const failures = { beforeCommit: false, afterCommit: false };
   async function fetch(url, opts) {
     calls.push({ url, method: opts.method });
     const u = new URL(url);
@@ -44,18 +44,25 @@ function fakeFirestore() {
       const keep = q.select.fields.map((f) => f.fieldPath);
       return json(docs.map((d) => ({ document: { name: d.name, fields: Object.fromEntries(Object.entries(d.fields).filter(([k]) => keep.includes(k))) } })));
     }
-    if (opts.method === 'POST') {
-      const coll = path.split('/').pop();
-      const id = u.searchParams.get('documentId') || 'id' + (++n);
-      const doc = { name: `projects/demo/databases/(default)/documents/${coll}/${id}`, fields: JSON.parse(opts.body).fields };
-      (store[coll] = store[coll] || []).push(doc);
-      return json(doc);
+    if (opts.method === 'POST' && path.endsWith(':commit')) {
+      if (failures.beforeCommit) throw new Error('commit request lost');
+      const { writes } = JSON.parse(opts.body);
+      const pending = writes.map(({ update, currentDocument }) => {
+        assert.deepStrictEqual(currentDocument, { exists: false });
+        return { coll: update.name.split('/').at(-2), doc: update };
+      });
+      if (pending.some(({ coll, doc }) => store[coll]?.some((existing) => existing.name === doc.name))) {
+        return { ok: false, status: 409 };
+      }
+      for (const { coll, doc } of pending) (store[coll] ||= []).push(doc);
+      if (failures.afterCommit) throw new Error('commit response lost');
+      return json({ writeResults: writes.map(() => ({})) });
     }
     const name = path.replace(/^\/v1\//, '');
     for (const docs of Object.values(store)) for (const d of docs) if (d.name === name) return json(d);
     return { ok: false, status: 404, json: async () => ({}) };
   }
-  return { fetch, store, calls };
+  return { fetch, store, calls, failures };
 }
 
 test('turned off without a project: nothing is sent', async () => {
@@ -86,6 +93,24 @@ test('runs are stored under their replay codes; tables list scores that point to
   assert.strictEqual(await o.fetchRun('not-a-code'), null);
   assert.strictEqual(await o.submit({ id: 'bad', name: 'X', score: 1, level: 1, code: 'K7QF-2M9X', speeds: [4], replay: 'A' }), false);
   assert.ok(fake.calls.every((c) => c.url.includes('key=k')));
+});
+
+test('a failed daily submission can be retried without leaving partial or duplicate rows', async () => {
+  const fake = fakeFirestore();
+  const online = create({ projectId: 'demo', apiKey: 'k' }, fake.fetch);
+  const run = { id: '111111111111', name: 'SAM', score: 100, level: 1, code: 'DAILY-2026-12-10', speeds: [4], replay: 'AAAA' };
+  fake.failures.beforeCommit = true;
+  await assert.rejects(online.submit(run), /commit request lost/);
+  assert.deepStrictEqual(fake.store, {});
+
+  fake.failures.beforeCommit = false;
+  fake.failures.afterCommit = true;
+  assert.strictEqual(await online.submit(run), true);
+  assert.strictEqual(await online.submit(run), true);
+  for (const collection of ['runs', 'scores', 'daily-2026-12-10']) {
+    assert.deepStrictEqual(fake.store[collection].map((doc) => doc.name.split('/').pop()), [run.id]);
+  }
+  await assert.rejects(online.submit({ ...run, score: 200 }), /409/);
 });
 
 test('a strange id is never fetched', async () => {
