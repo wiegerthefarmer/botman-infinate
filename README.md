@@ -278,9 +278,9 @@ old long replay text.
   bonus stage; rules 5 adds towers, open and busy levels. Rules 6 brought falling stones more often and hell's ground safe to stand on.
   Rules 7 introduced Bridge Shift and a seeded trap shuffle. Rules 8 adds Transfer
   Shift, Under Cover, Switchback and Offset Towers, alternates featured and quieter
-  Normal levels, and checks reachable pickup orders. Rules 9 adds boulder bounces
-  and is used for dailies starting December 11. New random and shared-code Normal
-  runs and Practice use rules 11.
+  Normal levels, and checks reachable pickup orders. Rules 9 adds boulder bounces.
+  Dailies starting December 11, new random and shared-code Normal runs, and
+  Practice use rules 11.
 - **Sparks:** in rules 10, at most two sparks are active, including ones about to
   enter. Spawns are at least four seconds apart and sparks flash before firing
   along the robot's row or column.

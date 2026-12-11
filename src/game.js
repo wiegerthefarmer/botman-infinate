@@ -709,12 +709,11 @@
   // mask per frame of play); a replay feeds a recording back in instead.
   // mode: 'lava' for endless (one player), else a normal run.
   // Which rules a run plays under (see Level.RULES): a replay keeps its own (runs
-  // from before rules were recorded are 1); a challenge race takes the run's; daily
-  // runs before RULES_DAILY_FROM keep the first rules all their day, so a score
-  // and ghost being chased don't change under you; anything new gets the latest.
+  // from before rules were recorded are 1); a challenge race takes the run's.
+  // New non-daily runs use the latest rules.
   // The first day each rules version was used for the daily runs: a day's daily
   // keeps one version all day, so a score and ghost being chased never change.
-  const DAILY_RULES = [['2026-12-11', 9]];
+  const DAILY_RULES = [['2026-12-11', 11]];
   function rulesFor(code, replay, given) {
     if (replay) return replay.rules || 1;
     if (given) return given;
