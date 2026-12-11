@@ -283,12 +283,14 @@
 
   // Portrait phones: the four rooms in a 2x2 grid in the space above the game.
   const GRID_GAP = 8;
+  const PHONE_ROOMS = 1.2; // the most the rooms are blown up on a phone held upright
   function portraitGrid(bounds, width) {
     if (!portrait.matches) return null;
     const ceiling = Math.max(8, corner.getBoundingClientRect().bottom + 4);
     const avail = bounds.top - ceiling - 6;
     const gridW = 2 * ROOM + GRID_GAP, gridH = 2 * ROOM_H + ROOM_GAP;
-    const pixels = Math.min(3, (width - 8) / gridW, avail / gridH);
+    // (no bigger than the rooms beside the game on a phone held sideways)
+    const pixels = Math.min(PHONE_ROOMS, (width - 8) / gridW, avail / gridH);
     if (pixels < 1) return null;
     const x = Math.round((width / pixels - gridW) / 2);
     const y = Math.round(ceiling / pixels + (avail / pixels - gridH) / 2);
