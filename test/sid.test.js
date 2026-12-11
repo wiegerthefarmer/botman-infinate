@@ -157,16 +157,3 @@ test('the opening notes fall when the title robot rises (0.48, 1.56, 2.64 s) and
     assert.strictEqual((t.intro.tracks[0].length * row).toFixed(2), '4.20');
   }
 });
-
-test("endless plays Grieg's Mountain King, and its tempo can rise during play", () => {
-  const c = M.SONGS.climb;
-  const first = c.tracks[2].slice(0, 64).filter((t) => t && !t.off).map((t) => t.n);
-  const grieg = ['b4', 'c#5', 'd5', 'e5', 'f#5', 'd5', 'f#5', 'f5', 'c#5', 'f5', 'e5', 'c5', 'e5', 'b4', 'c#5', 'd5', 'e5', 'f#5', 'd5', 'f#5', 'b5', 'a5', 'f#5', 'd5', 'f#5', 'a5'];
-  assert.deepStrictEqual(first, grieg.map(M.note));
-  const e = new M.Engine(44100);
-  e.command({ cmd: 'song', name: 'climb' });
-  e.render(new Float32Array(4410));
-  const rowsAt = (speed) => { e.command({ cmd: 'tempo', value: speed }); const r0 = e.song.row; e.render(new Float32Array(44100)); return e.song.row - r0; };
-  const slow = rowsAt(6), fast = rowsAt(3);
-  assert.ok(fast > slow * 1.6, slow + ' rows a second, then ' + fast);
-});

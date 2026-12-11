@@ -159,14 +159,12 @@
       jingle: { ad: 0x05, sr: 0x99, table: [{ w: PULSE, n: 12 }, { w: PULSE }], arp: [0, 12], pw: 0x600, pwSweep: 0x40 },
       tri: { ad: 0x08, sr: 0xa8, table: [{ w: TRI }] },
       // Classical colours: a plucked, harpsichord-like pulse, a soft rolling
-      // triangle for Alberti bass, a sustained string line, a flute with a gentle
-      // vibrato, and a short pizzicato for the sneaking march of the endless tune.
+      // triangle for Alberti bass, a sustained string line and a flute with a
+      // gentle vibrato.
       harpsi: { ad: 0x01, sr: 0x6a, pw: 0x180, table: [{ w: PULSE, n: 12 }, { w: PULSE }] },
       alberti: { ad: 0x02, sr: 0x68, gate: 3, table: [{ w: TRI }] },
       strings: { ad: 0x58, sr: 0xa9, pw: 0x700, pwSweep: 0x10, table: [{ w: PULSE }], vib: [14, 0.14, 7] },
       flute: { ad: 0x28, sr: 0xa9, table: [{ w: TRI }], vib: [10, 0.2, 6], glide: 2 },
-      pizz: { ad: 0x00, sr: 0x30, gate: 2, pw: 0x300, table: [{ w: PULSE }] },
-      bassoon: { ad: 0x04, sr: 0x78, gate: 5, pw: 0x500, table: [{ w: PULSE }] },
       // Plain, nearly square pulse for the opening's long held notes: instant
       // attack, steady sustain, quick release; no filter, sweep or vibrato.
       hold: { ad: 0x00, sr: 0x91, pw: 0x888, table: [{ w: PULSE }] },
@@ -565,47 +563,12 @@
       return { speed: DEATH.speed, tracks: [parse(toll), parse(melody), parse(rock)], filter: { mask: 0, cutoff: 0x400, res: 0, mode: LP } };
     }
 
-    // Endless: Grieg's In the Hall of the Mountain King (1875, public domain),
-    // in its own key of B minor. It creeps in on pizzicato with a bassoon-like
-    // tune, the strings double it an octave below, then the whole theme goes up a
-    // fifth. The game speeds the tempo up as the climb gets higher, as the piece
-    // itself gathers speed.
-    function climbSong() {
-      const phrase = [
-        'b4 . c#5 . d5 . e5 . f#5 . d5 . f#5 . . .',
-        'f5 . c#5 . f5 . . . e5 . c5 . e5 . . .',
-        'b4 . c#5 . d5 . e5 . f#5 . d5 . f#5 . b5 .',
-        'a5 . f#5 . d5 . f#5 . a5 . . . . . . -',
-      ];
-      const bass = [
-        'b2 . . . f#2 . . . b2 . . . f#2 . . .',
-        'c#3 . . . g#2 . . . c3 . . . g2 . . .',
-        'b2 . . . f#2 . . . b2 . . . f#2 . . .',
-        'f#2 . . . c#3 . . . f#2 . . . . . . .',
-      ];
-      const move = (bars, k, inst) => bars.map((bar, i) => {
-        const b = k ? bar.replace(/([a-g]#?)(\d)/g, (m) => nn(note(m) + k)) : bar;
-        return i === 0 && inst ? b.replace(/^(\S+)/, '$1:' + inst) : b;
-      });
-      const rest = Array(4).fill('- . . . . . . . . . . . . . . .');
-      return {
-        speed: 6, loopRow: 0,
-        tracks: [
-          parse([...move(bass, 0, 'pizz'), ...move(bass, 0, 'pizz'), ...move(bass, 7, 'pizz'), ...move(bass, 7, 'pizz')].join(' ')),
-          parse([...rest, ...move(phrase, -12, 'strings'), ...move(phrase, -5, 'strings'), ...move(phrase, -5, 'strings')].join(' ')),
-          parse([...move(phrase, 0, 'bassoon'), ...move(phrase, 0, 'bassoon'), ...move(phrase, 7, 'harpsi'), ...move(phrase, 7, 'harpsi')].join(' ')),
-        ],
-        filter: { mask: 0, cutoff: 0x400, res: 0, mode: LP },
-      };
-    }
-
     const theme0 = makeTheme(0);
     const SONGS = {
       title: { ...theme0.intro, next: 'titleMain' },
       titleMain: theme0.main,
       demo: demoSong(),
       death: deathSong(),
-      climb: climbSong(),
       start: {
         speed: 4,
         tracks: [
@@ -655,7 +618,6 @@
         else if (m.cmd === 'sfx') this.playSfx(m.name, m.note, m.opts);
         else if (m.cmd === 'silence') this.sfx = [null, null, null];
         else if (m.cmd === 'mute') this.muted = !!m.value;
-        else if (m.cmd === 'tempo' && this.song) this.song.speed = m.value;
       }
 
       playTheme(index) {
@@ -748,7 +710,7 @@
             }
           }
           if (this.song) {
-            s.tick = (s.tick + 1) % (s.speed || s.def.speed);
+            s.tick = (s.tick + 1) % s.def.speed;
             const f = s.filter;
             this.chip.cutoff = f.cutoff + (f.wobble ? Math.round(Math.sin(this.frameCount / 23) * f.wobble) : 0);
           }
@@ -850,7 +812,6 @@
       else if (m.cmd !== 'sfx' && m.cmd !== 'silence') { this.pending = this.pending.filter((p) => p.cmd === 'mute'); this.pending.push(m); }
     }
     song(name) { this.send({ cmd: 'song', name }); }
-    tempo(value) { this.send({ cmd: 'tempo', value }); }
     theme(index) { this.send({ cmd: 'theme', index }); }
     stop() { this.send({ cmd: 'stop' }); }
     sfx(name, note, opts) { this.send({ cmd: 'sfx', name, note, opts }); }
