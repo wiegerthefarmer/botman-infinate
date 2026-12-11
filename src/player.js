@@ -170,7 +170,7 @@
   // Shot, or landed too hard: the tumble starts with a bounce where it stands.
   function kill(p, cause) {
     if (!alive(p)) return false;
-    p.state = 'tumble'; p.tumbleCause = cause; p.fallClock = 0; p.ladder = null; p.rot = 0;
+    p.state = 'tumble'; p.tumbleCause = cause; p.fallClock = 0; p.ladder = null; p.rot = 0; p.airTumble = false;
     p.bounces = 0; p.lastBounceRow = p.y % 8 === 0 ? p.y / 8 : -1;
     startBounce(p, false);
     return true;
@@ -195,6 +195,7 @@
     if (env.rules >= 12 && distance > injuryLimit) {
       kill(p, 'fall');
       p.phase = 'spin'; p.phaseStep = 0; p.bounces = 0;
+      p.airTumble = true; // rules 12: it keeps tumbling head over heels all the way down
       ev.push('died');
       return true;
     }
@@ -262,6 +263,7 @@
         p.y = Math.min(bottom, p.y + FALL_Y);
         if (catchDuringFall(p, inp, env, ev)) break;
         if (p.phase === 'spin') { p.rot = (p.rot + 1) % 4; if (++p.phaseStep >= SPIN_FALL) { p.phase = 'plunge'; ev.push('plunge'); } }
+        else if (p.airTumble && ++p.phaseStep % 2 === 0) p.rot = (p.rot + 1) % 4;
         if (p.y >= bottom) { startBounce(p, true); ev.push('bounce'); break; }
         // Any girder it falls onto knocks it into another bounce; it then falls on through.
         const r = p.y / env.TILE;
@@ -524,7 +526,7 @@
         return { name: ['ladderA', 'ladderB', 'ladderA', 'ladderC'][p.climbPhase], flip: p.climbPhase === 2, rot: 0 };
       case 'jump': return { name: p.jumpDir ? 'leap' : 'arrive', flip: p.face < 0, rot: 0 }; // straight up: a jumping jack
       case 'fall': return { name: 'climbB', flip: false, rot: 0 };
-      case 'tumble': return { name: 'climbB', flip: false, rot: p.phase === 'plunge' ? 1 : p.rot };
+      case 'tumble': return { name: 'climbB', flip: false, rot: p.phase === 'plunge' && !p.airTumble ? 1 : p.rot };
       case 'crouch': return { name: 'lie1', flip: p.face < 0, rot: 0 };
       case 'dead': return { name: p.lieFrame ? 'lie1' : 'lie2', flip: p.face < 0, rot: 0, daze: p.lieStep };
       case 'arrive':
@@ -535,9 +537,23 @@
     }
   }
 
+  // Rules 12: how this fall or jump ends if nothing is grabbed, played forward on a
+  // copy of the robot. 'land' (fine), 'injured' (a hard landing) or 'tumble'.
+  function forecast(p, env) {
+    if (p.state !== 'fall' && p.state !== 'jump') return null;
+    const q = { ...p };
+    for (let i = 0; i < 600; i++) {
+      const ev = update(q, {}, env);
+      if (ev.includes('injured')) return 'injured';
+      if (ev.includes('died') || q.state === 'tumble') return 'tumble';
+      if (q.state !== 'fall' && q.state !== 'jump') return 'land';
+    }
+    return 'tumble';
+  }
+
   // How tall the robot is right now: lying flat it's only two pixels high.
   const height = (p) => (p.state === 'crouch' ? 2 : PH);
-  const api = { height, FPS, STEP_X, CLIMB_Y, FALL_Y, JUMP_DX, JUMP_DY, LETHAL_FALL, safeFall, LEDGE_BAND, LIE_FRAMES, ARRIVE_FRAMES, ASSEMBLY, ASSEMBLED, PW, PH, create, update, moveLift, pose, kill, alive, supported, ladderFor };
+  const api = { height, FPS, STEP_X, CLIMB_Y, FALL_Y, JUMP_DX, JUMP_DY, LETHAL_FALL, safeFall, LEDGE_BAND, LIE_FRAMES, ARRIVE_FRAMES, ASSEMBLY, ASSEMBLED, PW, PH, create, update, moveLift, pose, kill, alive, supported, ladderFor, forecast };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Player = api;
 })(typeof window !== 'undefined' ? window : globalThis);

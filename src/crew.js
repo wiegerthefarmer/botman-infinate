@@ -12,6 +12,8 @@
   const corner = document.querySelector('.playbtns');
   const ROOM = 108;
   const ROOM_H = 48;
+  const ROOM_GAP = 7;
+  const COLUMN_H = 4 * ROOM_H + 3 * ROOM_GAP;
 
   function rect(colour, x, y, w, h) {
     ctx.fillStyle = C64[colour];
@@ -66,67 +68,135 @@
     for (let i = Math.floor(t * 12) % 8; i < w; i += 8) rect(K.GREY, x + i, y + 1, 2, 1);
   }
 
+  // One collected bolt's trip through the factory, in seconds since it was picked up:
+  // it teleports into the store, rides the belt to the Rebuild Bay and is pressed
+  // into the next bot. Every LIFE_BOLTS bolts finish that bot: it rides the lift
+  // to the Bot Bay, or with the bay full it's cashed in for points.
+  const TELEPORT = 0.5, SHIPPED = 0.9, PRESSED = 1.3, FINISHED = 1.6, DEPLOYED = 2.4;
+
+  // How many bolts the bot on the press holds right now, counting only parts that
+  // have reached it, and whether one was just finished.
+  function build(scene) {
+    const max = scene.lifeBolts || 30;
+    const pending = scene.transfers.filter((tr) => tr.age < PRESSED).length;
+    const done = scene.transfers.find((tr) => tr.built && tr.age < DEPLOYED);
+    let held = scene.bolts - pending;
+    if (done && done.age < PRESSED) held += max; // it isn't finished yet on screen
+    return { max, held: Math.max(0, Math.min(max, held)), done };
+  }
+
   function stores(x, y, scene, t, receiving, cheer, thumbsUp = false) {
     room(x, y, receiving.length > 0, 'BOLT STORE');
     belt(x + 3, y + 35, 102, t);
+    // the teleport pad: each bolt beams in, then drops onto the belt
+    rect(K.DGREY, x + 6, y + 33, 16, 2);
+    rect(K.DGREY, x + 6, y + 16, 16, 2);
     const stored = Math.max(0, scene.bolts - receiving.length);
-    label(String(stored).slice(-6), x + 6, y + 22, K.LGREY);
-    const loading = scene.transfers.filter((age) => age >= 0.55 && age < 1.2).length;
-    for (let i = 0; i < Math.min(3, loading); i++) cargo('bolt', x + 79 + i * 8, y + 30);
+    label(String(stored).slice(-6), x + 80, y + 18, K.LGREY);
     for (const age of receiving) {
-      const travel = reducedMotion.matches ? 0.85 : age / 0.7;
-      cargo(age < 0.18 ? 'spark1' : 'bolt', x + 6 + travel * 96, y + 31, K.YELLOW);
+      if (age < 0.25) { // a beam between the emitter and the pad, the bolt fading in
+        const flick = Math.floor(age * 40) % 2;
+        rect(flick ? K.CYAN : K.WHITE, x + 8, y + 18, 1, 15);
+        rect(flick ? K.WHITE : K.CYAN, x + 19, y + 18, 1, 15);
+        if (age > 0.1) cargo(flick ? 'spark1' : 'bolt', x + 14, y + 29, K.YELLOW);
+      } else {
+        const travel = reducedMotion.matches ? 1 : (age - 0.25) / (TELEPORT - 0.25);
+        cargo('bolt', x + 15 + travel * 86, y + 31, K.YELLOW);
+      }
     }
     robot(thumbsUp ? 'thumbsUp' : cheer ? 'cheer' : Math.floor(t * 4) % 2 ? 'walk1' : 'walk2', LOOKS[3], x + 57, y + 35);
   }
 
-  function nursery(x, y, t, cheer) {
-    room(x, y, cheer, 'NURSERY');
-    for (let i = 0; i < 3; i++) {
-      const cx = x + 14 + i * 23, awake = cheer || Math.floor(t * 2 + i * 1.7) % 5 === 1;
-      rect(K.DGREY, cx - 8, y + 31, 16, 10);
-      robot(awake ? 'cheer' : 'stand', LOOKS[(i + 1) % 4], cx, y + 36, false, 0.55);
-      rect(K.GREY, cx - 8, y + 37, 16, 2);
+  // The crew watch Botman on a monitor, and react to how it's going.
+  function tvRoom(x, y, scene, t, cheer) {
+    const alarm = scene.forecast || scene.playerState === 'tumble';
+    room(x, y, alarm || cheer, 'TV ROOM');
+    // the set: a live close-up of the game around Botman
+    const SW = 54, SH = 26;
+    rect(K.DGREY, x + 44, y + 16, 62, 30);
+    rect(K.GREY, x + 44, y + 16, 62, 1);
+    const sx = x + 46, sy = y + 18;
+    rect(K.BLACK, sx, sy, SW, SH);
+    rect(alarm && Math.floor(t * 6) % 2 ? K.LRED : K.LGREEN, x + 102, y + 20, 2, 2);
+    const off = scene.playerState === 'dead' || !scene.feed; // static once he's in pieces
+    if (off) {
+      for (let i = 0; i < 90; i++) {
+        const h = Math.abs(Math.sin(i * 12.9898 + Math.floor(t * 20) * 78.233) * 43758.5453) % 1;
+        rect(h > 0.5 ? K.LGREY : K.DGREY, sx + Math.floor(h * 1000) % SW, sy + Math.floor(h * 7919) % SH, 1, 1);
+      }
+    } else {
+      const { source, x: fx, y: fy } = scene.feed;
+      const cx = Math.max(0, Math.min(source.width - SW, Math.round(fx - SW / 2)));
+      const cy = Math.max(0, Math.min(source.height - SH, Math.round(fy - SH / 2)));
+      ctx.drawImage(source, cx, cy, SW, SH, sx, sy, SW, SH);
+      ctx.globalAlpha = 0.22;
+      for (let r = 1; r < SH; r += 2) rect(K.BLACK, sx, sy + r, SW, 1);
+      ctx.globalAlpha = 1;
     }
-    robot(cheer ? 'cheer' : Math.floor(t * 2) % 2 ? 'climbA' : 'stand', LOOKS[0], x + 88, y + 44, true);
+    // the audience on a bench
+    rect(K.BROWN, x + 4, y + 38, 36, 3);
+    for (let i = 0; i < 2; i++) {
+      const bx = x + 13 + i * 18;
+      const pose = alarm ? 'arrive' : cheer ? 'cheer' : Math.floor(t * 1.5 + i) % 6 === 0 ? 'walk1' : 'stand';
+      robot(pose, LOOKS[i ? 1 : 0], bx, y + 38, i === 1);
+      if (alarm && Math.floor(t * 4 + i) % 2) label('!', bx - 3, y + 16, K.YELLOW);
+    }
   }
 
-  function workshop(x, y, t, work, cheer, repairing) {
-    room(x, y, repairing || work.length > 0, 'REBUILD BAY');
-    belt(x + 4, y + 39, 61, t);
-    rect(K.DGREY, x + 65, y + 18, 24, 21);
-    rect(K.GREY, x + 65, y + 18, 24, 2);
-    const press = repairing || work.some((age) => age >= 1.85 && age < 2.15);
-    rect(K.LGREY, x + 74, y + 21, 6, press ? 12 : 5);
-    for (const age of work) {
-      if (age < 1.85) cargo('bolt', x + 8 + (age - 1.2) * 92, y + 35);
-      else if (age >= 2.15) cargo('life', x + 78 + (age - 2.15) * 18, y + 34, K.LGREEN, SHARED.player);
+  function workshop(x, y, t, scene, cheer, repairing) {
+    const { max, held, done } = build(scene);
+    const arriving = scene.transfers.filter((tr) => tr.age >= SHIPPED && tr.age < PRESSED);
+    const press = repairing || scene.transfers.some((tr) => tr.age >= PRESSED - 0.1 && tr.age < PRESSED + 0.15);
+    room(x, y, repairing || arriving.length > 0 || !!done, 'REBUILD BAY');
+    belt(x + 86, y + 39, 20, t);
+    for (const tr of arriving) cargo('bolt', x + 104 - ((tr.age - SHIPPED) / (PRESSED - SHIPPED)) * 22, y + 35);
+    // the press, and under it the next bot, built up from the feet as parts arrive
+    rect(K.DGREY, x + 66, y + 16, 26, 3);
+    rect(K.LGREY, x + 77, y + 19, 4, press ? 6 : 2);
+    const finished = done && done.age >= PRESSED && done.age < FINISHED;
+    const look = scene.look;
+    const shown = finished ? max : held;
+    const ghost = sprite('stand', K.DGREY, [K.DGREY, K.DGREY]);
+    const real = sprite(finished ? 'cheer' : 'stand', look.body, look.trim);
+    const fx = x + 79 - real.width / 2, floor = y + 40;
+    ctx.drawImage(ghost, Math.round(fx), floor - ghost.height);
+    const rows = Math.round((real.height * shown) / max);
+    if (rows > 0) ctx.drawImage(real, 0, real.height - rows, real.width, rows, Math.round(fx), floor - rows, real.width, rows);
+    if (press) cargo('spark2', x + 79, y + 26, K.YELLOW);
+    label(shown + '/' + max, x + 6, y + 18, shown >= max ? K.YELLOW : K.LGREY);
+    // with the Bot Bay full, the finished bot is cashed in
+    if (done && done.built === 'points' && done.age >= PRESSED) {
+      const rise = Math.floor((done.age - PRESSED) * 14);
+      label('+1000', x + 58, y + 26 - rise, Math.floor(t * 10) % 2 ? K.YELLOW : K.WHITE);
     }
-    if (press) cargo('spark2', x + 76, y + 35, K.YELLOW);
-    robot(cheer ? 'cheer' : press ? 'climbB' : 'stand', LOOKS[1], x + 38, y + 39);
+    robot(cheer || finished ? 'cheer' : press ? 'climbB' : 'stand', LOOKS[1], x + 38, y + 39);
   }
 
-  function botBay(x, y, scene, t, lifting, cheer) {
-    const active = scene.rebuilding || lifting.length > 0;
+  function botBay(x, y, scene, t, cheer) {
+    const { done } = build(scene);
+    const lifting = done && done.built === 'life' && done.age >= FINISHED ? (done.age - FINISHED) / (DEPLOYED - FINISHED) : null;
+    const active = scene.rebuilding || lifting !== null;
     room(x, y, active, 'BOT BAY');
     const lives = Math.max(0, scene.lives);
+    const ready = lives - (lifting !== null || (done && done.built === 'life') ? 1 : 0); // the new one is still on its way
     rect(K.DGREY, x + 4, y + 29, 86, 2);
-    for (let i = 0; i < lives; i++) robot('stand', scene.look, x + 10 + i * 13, y + 28, false, 0.72);
+    for (let i = 0; i < ready; i++) robot('stand', scene.look, x + 10 + i * 13, y + 28, false, 0.72);
+    if (lives >= 6) label('FULL', x + 16, y + 34, K.YELLOW);
 
-    // Parts on the lift rise from the press to the deployment hatch.
-    const progress = scene.assembly === null ? (lifting.length ? (lifting[0] - 2.65) / 0.6 : 0) : scene.assembly;
+    // The finished bot rides the lift up from the Rebuild Bay to the deployment hatch.
+    const progress = scene.assembly === null ? (lifting === null ? 0 : lifting) : scene.assembly;
     const top = y + 37 - Math.floor(progress * 19);
     rect(K.DGREY, x + 92, y + 17, 1, 26);
     rect(K.DGREY, x + 104, y + 17, 1, 26);
     rect(active ? K.YELLOW : K.GREY, x + 93, top + 4, 11, 2);
     if (active) cargo('life', x + 97, top, scene.look.body, scene.look.trim);
-    label(String(lives), x + 5, y + 34, K.LGREEN);
+    label(String(Math.max(0, ready)), x + 5, y + 34, K.LGREEN);
     robot(cheer ? 'cheer' : active || Math.floor(t * 2) % 2 ? 'climbA' : 'stand', LOOKS[2], x + 70, y + 44, true);
   }
 
   const CARD_WIDTH = 72;
   const CARD_GAP = 4;
-  const STATIONS = ['BOLTS', 'NURSERY', 'REBUILD', 'BOT BAY'];
+  const STATIONS = ['BOLTS', 'TV', 'REBUILD', 'BOT BAY'];
 
   function horizontalRail(bounds, width) {
     const h = 22, total = CARD_WIDTH * STATIONS.length + CARD_GAP * (STATIONS.length - 1);
@@ -161,7 +231,9 @@
     return { pixels, h, positions: [[left, y], [left, y + h + CARD_GAP], [right, y], [right, y + h + CARD_GAP]] };
   }
 
-  function drawRail(rail, scene, t, receiving, work, lifting, cheer) {
+  function drawRail(rail, scene, t, receiving, cheer) {
+    const { max, held, done } = build(scene);
+    const pressing = scene.repairing || scene.transfers.some((tr) => tr.age >= SHIPPED && tr.age < FINISHED);
     for (let i = 0; i < STATIONS.length; i++) {
       const [x, y] = rail.positions[i], name = STATIONS[i], h = rail.h;
       rect(K.BLACK, x, y, CARD_WIDTH, h);
@@ -172,29 +244,34 @@
       if (i === 0) {
         cargo(receiving.length ? 'spark1' : 'bolt', x + 8, floor - 3, K.YELLOW);
         label(String(scene.bolts).slice(-5), x + 16, line, K.LGREY);
-      } else if (i === 1) {
-        rect(K.DGREY, x + 5, floor - 3, 27, 3);
-        robot(cheer ? 'cheer' : 'stand', LOOKS[1], x + 11, floor - 1, false, 0.45);
-        robot(cheer ? 'cheer' : 'stand', LOOKS[2], x + 24, floor - 1, false, 0.45);
+      } else if (i === 1) { // a little monitor showing Botman
+        const alarm = scene.forecast || scene.playerState === 'tumble';
+        rect(K.DGREY, x + 4, line - 2, 22, 12);
+        rect(alarm && Math.floor(t * 6) % 2 ? K.RED : K.BLUE, x + 6, line - 1, 18, 10);
+        const ps = scene.pose || { name: 'stand', flip: false, rot: 0 };
+        const img = sprite(ps.name === 'assemble' ? 'stand' : ps.name, scene.look.body, scene.look.trim, ps.flip, ps.rot || 0);
+        ctx.drawImage(img, x + 15 - img.width * 0.3, line + 9 - img.height * 0.6, img.width * 0.6, img.height * 0.6);
+        if (alarm) label('!', x + 29, line, K.YELLOW);
       } else if (i === 2) {
         rect(K.DGREY, x + 7, floor - 6, 20, 6);
-        rect(K.GREY, x + 12, floor - 6, 6, scene.repairing || work.length ? 5 : 2);
-        if (scene.repairing || work.length) cargo('spark2', x + 24, floor - 3, K.YELLOW);
+        rect(K.GREY, x + 12, floor - 6, 6, pressing ? 5 : 2);
+        if (pressing) cargo('spark2', x + 24, floor - 3, K.YELLOW);
+        label(done && done.built === 'points' ? '+1000' : held + '/' + max, x + 29, line, done ? K.YELLOW : K.LGREY);
       } else {
         cargo('life', x + 8, floor - 3, scene.look.body, scene.look.trim);
         label(String(Math.max(0, scene.lives)), x + 20, line, K.LGREEN);
-        if (lifting.length || scene.rebuilding) cargo('spark1', x + 39, floor - 3, K.YELLOW);
+        if ((done && done.built === 'life') || scene.rebuilding) cargo('spark1', x + 39, floor - 3, K.YELLOW);
       }
       const pose = cheer ? 'cheer' : Math.floor(t * 4 + i) % 2 ? 'walk1' : 'walk2';
       robot(pose, LOOKS[i], x + 61, floor, i > 1, 0.58);
     }
   }
 
-  function masthead(w, top, touch) {
+  function masthead(w, top, touch, centre = w / 2) {
     if (top < 9) return;
     const name = 'BOTMAN INFINITE';
     const portrait = touch && !landscapeControls.matches;
-    const x = portrait ? 8 : (w - name.length * 8) / 2;
+    const x = portrait ? 8 : centre - name.length * 4;
     label(name, x, Math.min(7, Math.floor(top - 9)), K.LGREY);
   }
 
@@ -202,51 +279,57 @@
     canvas.hidden = !scene;
     if (!scene) return;
     const bounds = view.getBoundingClientRect();
-    const side = Math.min(bounds.left, canvas.clientWidth - bounds.right);
     const touch = document.body.classList.contains('touch') && !scene.menu;
     const rail = touch ? touchRail(bounds, canvas.clientWidth) : null;
-    const pixels = rail ? rail.pixels : side >= 112 ? Math.min(2, side / 112) : 2;
+    // desktop: the rooms stack in one column to the right of the game
+    const side = canvas.clientWidth - bounds.right;
+    const fit = Math.min(3, (side - 8) / (ROOM + 14), (canvas.clientHeight - 16) / COLUMN_H);
+    const pixels = rail ? rail.pixels : fit >= 1 ? fit : 2;
     const w = Math.ceil(canvas.clientWidth / pixels), h = Math.ceil(canvas.clientHeight / pixels);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     ctx.imageSmoothingEnabled = false;
     const left = bounds.left / pixels, right = bounds.right / pixels;
     const top = bounds.top / pixels, bottom = bounds.bottom / pixels;
-    const compact = side < 112 || h < 126;
+    const compact = fit < 1;
     if (scene.menu) {
       parallax(w, h, reducedMotion.matches ? 0 : scene.clock * 12, 0, !compact);
       return;
     }
+    const centre = (left + right) / 2;
     if (!rail && (compact || touch)) {
       rect(K.BLACK, 0, 0, w, h);
-      masthead(w, top, touch);
+      masthead(w, top, touch, centre);
       return;
     }
 
     const t = reducedMotion.matches ? 0 : scene.clock;
     parallax(w, h, reducedMotion.matches ? 0 : scene.x, reducedMotion.matches ? 0 : scene.height, !rail);
-    masthead(w, top, touch);
-    const receiving = scene.transfers.filter((age) => age < 0.7);
-    const shipping = scene.transfers.filter((age) => age >= 0.7 && age < 1.2);
-    const work = scene.transfers.filter((age) => age >= 1.2 && age < 2.65);
-    const lifting = scene.transfers.filter((age) => age >= 2.65);
+    masthead(w, top, touch, centre);
+    const receiving = scene.transfers.filter((tr) => tr.age < TELEPORT).map((tr) => tr.age);
+    const shipping = scene.transfers.filter((tr) => tr.age >= TELEPORT && tr.age < SHIPPED).map((tr) => tr.age);
     const cheer = scene.state === 'clear' || scene.lifeFlash;
     if (rail) {
-      drawRail(rail, scene, t, receiving, work, lifting, cheer);
+      drawRail(rail, scene, t, receiving, cheer);
       return;
     }
 
-    const lx = Math.round((left - ROOM) / 2), rx = Math.round((right + w - ROOM) / 2);
-    const y = Math.max(4, Math.round((top + bottom - 104) / 2));
-    // The factory belt connects the store to the press through the service shaft.
-    belt(lx + 100, y + 35, rx - lx - 100, t);
+    // One column, in the order the parts flow: store, press, bay; then the TV room.
+    const x = Math.round(right + (w - right - ROOM - 8) / 2);
+    const y = Math.max(4, Math.round((top + bottom - COLUMN_H) / 2));
+    const step = ROOM_H + ROOM_GAP;
+    // The chute: from the end of the store's belt down to the press.
+    const chuteX = x + ROOM + 3, chuteTop = y + 35, chuteBottom = y + step + 36;
+    rect(K.DGREY, x + ROOM - 1, y + 35, 6, 3);
+    rect(K.DGREY, chuteX - 1, chuteTop, 4, chuteBottom - chuteTop);
+    rect(K.GREY, chuteX, chuteTop, 1, chuteBottom - chuteTop);
+    rect(K.DGREY, x + ROOM - 1, chuteBottom - 2, 6, 3);
     for (const age of shipping) {
-      const x = lx + 101 + (age - 0.7) * 2 * (rx - lx - 106);
-      cargo('bolt', x, y + 32);
+      cargo('bolt', chuteX + 1, chuteTop + ((age - TELEPORT) / (SHIPPED - TELEPORT)) * (chuteBottom - chuteTop - 4));
     }
-    stores(lx, y, scene, t, receiving, cheer);
-    workshop(rx, y, t, work, cheer, scene.repairing);
-    nursery(lx, y + 55, t, cheer);
-    botBay(rx, y + 55, scene, t, lifting, cheer);
+    stores(x, y, scene, t, receiving, cheer);
+    workshop(x, y + step, t, scene, cheer, scene.repairing);
+    botBay(x, y + step * 2, scene, t, cheer);
+    tvRoom(x, y + step * 3, scene, t, cheer);
   }
 
   const storePicture = document.createElement('canvas');
