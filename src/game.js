@@ -125,12 +125,22 @@
       const dist = Math.hypot(dx, dy), max = r.width / 2;
       const k = dist > max ? max / dist : 1;
       knob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
-      const on = dist > r.width * 0.12;
-      // Diagonals cover the 45 degree wedges between the axes, as on a real joystick.
-      DIRS.ArrowLeft = on && dx < -dist * 0.38;
-      DIRS.ArrowRight = on && dx > dist * 0.38;
-      DIRS.ArrowUp = on && dy < -dist * 0.38;
-      DIRS.ArrowDown = on && dy > dist * 0.38;
+      if (game.state !== 'play' || game.paused) {
+        // In menus: four ways only, the axis pushed furthest, and it has to be a
+        // real push, so a choice is made on purpose.
+        const on = dist > r.width * 0.25, across = Math.abs(dx) > Math.abs(dy);
+        DIRS.ArrowLeft = on && across && dx < 0;
+        DIRS.ArrowRight = on && across && dx > 0;
+        DIRS.ArrowUp = on && !across && dy < 0;
+        DIRS.ArrowDown = on && !across && dy > 0;
+      } else {
+        const on = dist > r.width * 0.12;
+        // Diagonals cover the 45 degree wedges between the axes, as on a real joystick.
+        DIRS.ArrowLeft = on && dx < -dist * 0.38;
+        DIRS.ArrowRight = on && dx > dist * 0.38;
+        DIRS.ArrowUp = on && dy < -dist * 0.38;
+        DIRS.ArrowDown = on && dy > dist * 0.38;
+      }
       for (const [code, down] of Object.entries(DIRS)) setVirtual('touch', code, down);
     };
     const releaseStick = () => {
@@ -1628,15 +1638,18 @@
   }
 
   // In menus, holding an arrow key (or the stick) repeats it, like a keyboard:
-  // once at once, again after 0.4 s, then about eleven times a second.
+  // once at once, then, after a pause, again and again. Typing initials or a code
+  // runs through the letters quickly; moving through a menu goes at a steady,
+  // deliberate pace.
   const REPEAT_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
   const repeatAt = {};
   function keyRepeat() {
     const menus = game.state !== 'play' || game.paused;
     for (const k of REPEAT_KEYS) {
       if (!menus || !held(k)) { delete repeatAt[k]; continue; }
-      if (pressed[k] || repeatAt[k] === undefined) { repeatAt[k] = game.time + 0.4; continue; }
-      if (game.time >= repeatAt[k]) { pressed[k] = true; repeatAt[k] = game.time + 0.09; }
+      const fast = typing();
+      if (pressed[k] || repeatAt[k] === undefined) { repeatAt[k] = game.time + (fast ? 0.4 : 0.6); continue; }
+      if (game.time >= repeatAt[k]) { pressed[k] = true; repeatAt[k] = game.time + (fast ? 0.09 : 0.3); }
     }
   }
 
