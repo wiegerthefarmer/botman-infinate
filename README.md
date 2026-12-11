@@ -245,9 +245,8 @@ text) and **delete** it.
   plays back exactly, and racing it uses its rules. Runs from before versions were
   kept count as rules 1; rules 2 brought the calmer sparks; new runs are rules 3
   (the danger budget, the new styles and bonus stages). Rules 4 added rope levels, mirrored levels, hills in most styles and four kinds of
-  bonus stage; rules 5 adds towers, open and busy levels. Daily runs use rules 5 from
-  2026-12-11, as do new random runs; rules 6 (falling stones more often, hell's ground safe to
-  stand on) from 2026-12-12 and for new random runs.
+  bonus stage; rules 5 adds towers, open and busy levels. Rules 6 brought falling stones more often and hell's ground safe to stand on.
+  Daily runs use rules 6 from 2026-12-11, as do new random runs.
 - **Sparks:** they ease in (one at a time to level 5, two to level 10, about seven
   seconds apart at first, closing to two and a half by level 15), never
   appear right beside the robot, and always fire when the robot crosses their line,
