@@ -142,6 +142,9 @@ Every run has a code, like `K7QF-2M9X`, that decides all of its levels and spark
 The title screen offers seven choices (eight with a saved run to continue):
 1. **New run:** a fresh random code.
 2. **Daily run:** today's code (by UTC date). Everyone gets the same levels.
+3. **Endless lava:** one life, one never-ending level. Climb as high as you can
+   while lava rises from below, faster the higher you get; the screen scrolls up
+   as you climb. 100 points a floor, plus bolts.
 3. **Enter a run code:** play a friend's run.
 4. **Challenge a replay:** type a replay code (below) and race that run.
 5. **Replays:** every run you play is recorded as your joystick input, frame by

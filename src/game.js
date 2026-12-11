@@ -297,7 +297,7 @@
   }
   // Keep this run's path if it beats the best on its code.
   function keepGhost(rec, score, level) {
-    if (!rec || !rec.track || !rec.track.length || rec.speeds.length !== 1 || !score) return;
+    if (!rec || !rec.track || !rec.track.length || rec.speeds.length !== 1 || !score || rec.mode) return;
     const list = loadGhosts();
     const old = list.find((g) => g.code === rec.code);
     if (old && (old.score > score || (old.score === score && old.level >= level))) return;
@@ -325,7 +325,7 @@
   // Find a run by its replay code: here first, then in the world database.
   function findRun(id) {
     const local = loadReplays().find((r) => r.id === id);
-    if (local) return Promise.resolve({ id, name: local.name, score: local.score, level: local.level, code: local.code, speeds: local.speeds, replay: local.frames, track: local.track || '', target: local.target || 0 });
+    if (local) return Promise.resolve({ id, name: local.name, score: local.score, level: local.level, code: local.code, speeds: local.speeds, replay: local.frames, track: local.track || '', target: local.target || 0, mode: local.mode || '' });
     return Online.on ? Online.fetchRun(id) : Promise.resolve(null);
   }
 
@@ -414,7 +414,99 @@
     };
   }
 
+  // ---------- endless lava ----------
+  // One tall level that goes on for ever. The screen shows five floors; when the
+  // robot reaches the second floor from the top, everything moves down a floor and
+  // a new one is made above (from the run code and its height, so replays match),
+  // and the view glides up to follow. Lava rises from below, faster the higher you
+  // get. One life; the score is 100 a floor, plus bolts.
+  const LAVA_FLOOR = 5;                // rows between floors
+  function lavaFloorSeed(i) { return Runs.levelSeed(game.run.seed, 1000 + i); }
+  function startEndless() {
+    const solid = Array.from({ length: H }, () => new Array(W).fill(false));
+    solid[H - 1].fill(true);
+    const ladders = [], bolts = [];
+    let below = solid[H - 1];
+    for (let i = 1; i <= 4; i++) {
+      const row = H - 1 - i * LAVA_FLOOR, f = Level.endlessFloor(lavaFloorSeed(i), i, below);
+      solid[row] = f.solid.slice();
+      for (const c of f.ladders) ladders.push({ x: c, top: row, bottom: row + LAVA_FLOOR });
+      for (const c of f.bolts) bolts.push({ x: c, row: row - 1 });
+      below = f.solid;
+    }
+    game.lv = {
+      solid, ladders, bolts, crawlers: [], lifts: [], effects: [], seed: lavaFloorSeed(0),
+      start: { x: 20, row: H - 1 }, name: 'ENDLESS LAVA', sparkInterval: 5, sparkSpeed: 33, maxSparks: 1,
+    };
+    game.endless = { next: 5, climbed: 0, lavaY: SCREEN_H + 24, scroll: 0, wait: 3 };
+  }
+  // The robot is high enough: everything drops a floor, and a new floor appears on top.
+  function shiftEndless() {
+    const e = game.endless, lv = game.lv, d = LAVA_FLOOR, px = d * TILE;
+    for (let r = H - 1; r >= 0; r--) lv.solid[r] = r >= d ? lv.solid[r - d] : new Array(W).fill(false);
+    lv.ladders = lv.ladders.filter((l) => l.top + d < H).map((l) => ({ ...l, top: l.top + d, bottom: Math.min(H - 1, l.bottom + d) }));
+    game.bolts = game.bolts.filter((b) => b.row + d < H - 1).map((b) => ({ ...b, row: b.row + d }));
+    const row = H - 1 - 4 * d, f = Level.endlessFloor(lavaFloorSeed(e.next), e.next, lv.solid[row + d]);
+    lv.solid[row] = f.solid.slice();
+    for (const c of f.ladders) lv.ladders.push({ x: c, top: row, bottom: row + d });
+    for (const c of f.bolts) game.bolts.push({ x: c, row: row - 1, got: false });
+    for (const sp of game.sparks) sp.y += px;
+    for (const w of game.warnings) w.y += px;
+    for (const q of game.particles) q.y += px;
+    player.y += px;
+    if (player.ledgeTop !== undefined) player.ledgeTop += px;
+    e.lavaY += px;
+    e.scroll -= px;                     // drawn where it was, then glides down into place
+    e.next++; e.climbed++;
+    game.level = e.climbed + 1;
+    addScore(100);
+    // it gets harder as you climb
+    lv.sparkInterval = Math.max(1.6, 5 - e.climbed * 0.08);
+    lv.sparkSpeed = Math.min(33 + e.climbed * 1.2, 70);
+    lv.maxSparks = Math.min(1 + Math.floor(e.climbed / 8), 4);
+  }
+  function updateEndless(dt) {
+    const e = game.endless;
+    e.scroll *= Math.max(0, 1 - dt * 6);
+    if (Math.abs(e.scroll) < 0.5) e.scroll = 0;
+    if (e.wait > 0) e.wait -= dt;       // a moment's grace before the lava starts to rise
+    else e.lavaY -= Math.min(4 + e.climbed * 0.35, 14) * dt;
+    if (Player.alive(player) && player.y <= 2 * LAVA_FLOOR * TILE - 8 && player.state !== 'jump') shiftEndless();
+    // touching the lava is the end
+    if (Player.alive(player) && player.y - 2 > e.lavaY) { sound.sfx('crash'); if (Player.kill(player, 'lava')) startDying(); }
+  }
+  function drawLava() {
+    const e = game.endless;
+    if (!e) return;
+    const top = Math.round(e.lavaY + e.scroll);
+    if (top >= SCREEN_H) return;
+    const t = game.time;
+    for (let y = Math.max(16, top - 3); y < SCREEN_H; y++) {
+      for (let x = 0; x < SCREEN_W; x += 4) {
+        const surf = top + Math.round(Math.sin(x / 14 + t * 3) * 1.5 + Math.sin(x / 5 - t * 5));
+        if (y < surf) continue;
+        const k = (y - surf + Math.floor(Math.sin((x + y * 3) / 9 + t * 4) * 2)) | 0;
+        ctx.fillStyle = C64[k < 2 ? K.YELLOW : k < 6 ? K.ORANGE : (x / 4 + y + Math.floor(t * 6)) % 7 === 0 ? K.ORANGE : K.RED];
+        ctx.fillRect(OX + x, OY + y, 4, 1);
+      }
+    }
+  }
+
   function startLevel(n, got) {
+    if (game.run.mode === 'lava') { // endless lava: one never-ending level
+      game.level = 1;
+      game.levelFrame0 = 0;
+      startEndless();
+      game.rng = seededRandom(game.lv.seed ^ 0x5eed);
+      game.scheme = SCHEMES[3];
+      game.bolts = game.lv.bolts.map((b) => ({ ...b, got: false }));
+      game.crawlers = []; game.lifts = []; game.liftClock = 0;
+      spawnPlayer(true);
+      game.state = 'intro'; game.timer = 2;
+      sound.song('start');
+      return;
+    }
+    game.endless = null;
     game.level = n;
     game.levelFrame0 = game.record ? game.record.frames.length : game.replay ? game.replay.i : 0; // for lining the ghost up
     game.lv = generateLevel(n, Runs.levelSeed(game.run.seed, n));
@@ -451,24 +543,26 @@
 
   function newGame() {
     const m = game.menu;
-    beginRun(m.run, m.speeds.slice(0, m.players), null);
+    beginRun(m.run, m.speeds.slice(0, m.players), null, m.lava ? 'lava' : null);
   }
 
   // A run is its code plus each player's speed. Live runs are recorded (one input
   // mask per frame of play); a replay feeds a recording back in instead.
-  function beginRun(code, speeds, replay) {
-    game.run = { code, seed: Runs.runSeed(code), daily: code.startsWith('DAILY-') };
-    if (!replay) fetchWorldCut(game.run.daily);
-    game.players = speeds.map((speed) => ({ score: 0, lives: 3, level: 1, speed, got: null }));
+  // mode: 'lava' for endless lava (one player, one life), else a normal run.
+  function beginRun(code, speeds, replay, mode) {
+    const lava = (replay ? replay.mode : mode) === 'lava';
+    game.run = { code, seed: Runs.runSeed(code), daily: code.startsWith('DAILY-'), mode: lava ? 'lava' : '' };
+    if (!replay && !lava) fetchWorldCut(game.run.daily);
+    game.players = speeds.slice(0, lava ? 1 : 4).map((speed) => ({ score: 0, lives: lava ? 0 : 3, level: 1, speed, got: null }));
     game.replay = replay ? { frames: Runs.unpackFrames(replay.frames), i: 0, rep: replay, resume: !!replay.resume } : null;
-    game.record = replay ? null : { code, speeds: speeds.slice(), frames: [], track: speeds.length === 1 ? [] : null, when: Date.now() };
+    game.record = replay ? null : { code, speeds: speeds.slice(0, lava ? 1 : 4), frames: [], track: speeds.length === 1 && !lava ? [] : null, when: Date.now(), mode: game.run.mode };
     // the best score anyone has posted on this run code: shown as HI, and beating it
     // is celebrated with a free life. Fixed when play starts, so replays match.
     game.codeBest = null; game.beatTarget = false; game.hiFlash = 0;
-    if (!replay && Online.on) Online.bestForCode(code).then((b) => { if (game.run && game.run.code === code) game.codeBest = b; }, () => {});
+    if (!replay && Online.on && !lava) Online.bestForCode(code).then((b) => { if (game.run && game.run.code === code) game.codeBest = b; }, () => {});
     // racing your best run on this code, if there is one (single player only)
     game.ghost = null;
-    if (!replay && speeds.length === 1) {
+    if (!replay && speeds.length === 1 && !lava) {
       const g = loadGhosts().find((x) => x.code === code);
       if (g) game.ghost = makeGhost(g.track, g.score, 'YOUR BEST');
     }
@@ -491,6 +585,7 @@
       score: best.score, level: best.level, when: rec.when, quit: !!quit,
       frames: Runs.packFrames(rec.frames),
       target: rec.target || 0,
+      mode: rec.mode || '',
       track: rec.track && rec.track.length ? Runs.packTrack(rec.track) : '',
     };
     saveReplays([rep, ...loadReplays()].slice(0, MAX_REPLAYS));
@@ -588,7 +683,7 @@
     const rec = game.record, g = game.startGhost;
     const saved = rec
       ? {
-        code: rec.code, speeds: rec.speeds, when: rec.when, frames: Runs.packFrames(rec.frames), target: rec.target || 0,
+        code: rec.code, speeds: rec.speeds, when: rec.when, frames: Runs.packFrames(rec.frames), target: rec.target || 0, mode: rec.mode || '',
         track: rec.track && rec.track.length ? Runs.packTrack(rec.track) : '',
         ghost: g ? { track: Runs.packTrack(g.track), score: g.score, name: g.name } : null,
       }
@@ -603,7 +698,7 @@
   function continueRun(v) {
     try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* storage unavailable */ }
     if (typeof v.frames === 'string') {
-      beginRun(Runs.normaliseCode(v.code), v.speeds, { frames: v.frames, resume: true, track: v.track, when: v.when, target: v.target || 0 });
+      beginRun(Runs.normaliseCode(v.code), v.speeds, { frames: v.frames, resume: true, track: v.track, when: v.when, target: v.target || 0, mode: v.mode || '' });
       game.startGhost = v.ghost ? makeGhost(v.ghost.track, v.ghost.score, v.ghost.name) : null;
       sound.hush = true; // not a peep while it races through
       return;
@@ -620,7 +715,7 @@
   function handOver() {
     const r = game.replay;
     game.record = {
-      code: game.run.code, speeds: game.players.map((P) => P.speed), frames: r.frames.slice(), when: r.rep.when || Date.now(), target: r.rep.target || 0,
+      code: game.run.code, speeds: game.players.map((P) => P.speed), frames: r.frames.slice(), when: r.rep.when || Date.now(), target: r.rep.target || 0, mode: game.run.mode,
       track: game.players.length === 1 ? (r.rep.track ? Runs.unpackFrames(r.rep.track) : []) : null,
     };
     game.replay = null;
@@ -650,7 +745,7 @@
     game.lastReplay = saveRun(quit);
     // Online, the table is the world's (or today's, on a daily run): anyone whose
     // score makes its top 10 enters initials, filled in with the remembered ones.
-    const makes = Online.on ? (score) => score > 0 && score > (game.worldCut || 0) : qualifies;
+    const makes = game.run.mode === 'lava' ? () => false : Online.on ? (score) => score > 0 && score > (game.worldCut || 0) : qualifies;
     const queue = game.players.map((P, i) => i).filter((i) => makes(game.players[i].score))
       .sort((a, b) => game.players[b].score - game.players[a].score);
     // The world table needs a name: if nobody has entered initials yet, ask the best player.
@@ -681,7 +776,7 @@
   function finishRun(entered) {
     const rep = game.lastReplay;
     game.post = null;
-    if (Online.on && rep && rep.score > 0) {
+    if (Online.on && rep && rep.score > 0 && !rep.mode) { // (endless lava isn't on the world tables yet)
       const post = (game.post = { status: 'sending' });
       postRun(rep).then(() => { post.status = 'sent'; if (game.state === 'scores') loadBoard(); }, () => { post.status = 'failed'; });
       showScores(5, false, rep.code.startsWith('DAILY-') ? 'daily' : 'world');
@@ -1045,12 +1140,12 @@
     const row = clickRow();
     if (row === 15 && run.track) { ch.ghost = !ch.ghost; sound.sfx('climb', ch.ghost ? 67 : 60); delete pressed.Enter; }
     if (hit('ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD', 'KeyG') && run.track) { ch.ghost = !ch.ghost; sound.sfx('climb', ch.ghost ? 67 : 60); }
-    if (hit('KeyW')) { watchReplay({ code: run.code, speeds: run.speeds, frames: run.replay, name: run.name, score: run.score, level: run.level, target: run.target || 0 }, null); return; }
+    if (hit('KeyW')) { watchReplay({ code: run.code, speeds: run.speeds, frames: run.replay, name: run.name, score: run.score, level: run.level, target: run.target || 0, mode: run.mode || '' }, null); return; }
     if (hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) {
       const code = Runs.normaliseCode(run.code);
       if (!code) { sound.sfx('warn'); return; }
       sound.sfx('bolt');
-      beginRun(code, run.speeds, null);
+      beginRun(code, run.speeds, null, run.mode);
       game.ghost = game.startGhost = ch.ghost ? makeGhost(run.track, run.score, run.name) : null;
       game.ch = null;
     }
@@ -1114,7 +1209,7 @@
     if (!keepMusic) playNextTune();
   }
 
-  const MODES = ['NEW RUN', 'DAILY RUN', 'ENTER A RUN CODE', 'CHALLENGE A REPLAY', 'REPLAYS', 'HIGH SCORES', 'RESET THE C64', 'CONTINUE SAVED RUN'];
+  const MODES = ['NEW RUN', 'DAILY RUN', 'ENDLESS LAVA', 'ENTER A RUN CODE', 'CHALLENGE A REPLAY', 'REPLAYS', 'HIGH SCORES', 'RESET THE C64', 'CONTINUE SAVED RUN'];
   const modeCount = () => (loadSaved() ? MODES.length : MODES.length - 1);
   const menuRow = () => 24 - modeCount(); // the list ends on row 23, above the hint
 
@@ -1196,14 +1291,17 @@
       if (!pick && hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) pick = m.value;
       if (!pick) return;
       sound.sfx('bolt');
+      m.lava = false;
       if (pick === 1) m.run = Runs.newCode();
       if (pick === 2) m.run = Runs.dailyCode();
-      if (pick === 3) { m.step = 'code'; m.code = { letters: Array(8).fill(' '), pos: 0 }; return; }
-      if (pick === 4) { m.step = 'rcode'; m.rcode = { digits: Array(12).fill(' '), pos: 0 }; return; }
-      if (pick === 5) { openReplays(false); return; }
-      if (pick === 6) { showScores(Infinity, false, Online.on ? 'world' : 'local', true); return; }
-      if (pick === 7) { resetC64(); return; }
-      if (pick === 8) { continueRun(loadSaved()); return; }
+      // endless lava: one player, one life; straight to the speed question
+      if (pick === 3) { m.run = Runs.newCode(); m.lava = true; m.players = 1; m.step = 'speed'; m.cur = 0; m.value = m.speeds[0]; return; }
+      if (pick === 4) { m.step = 'code'; m.code = { letters: Array(8).fill(' '), pos: 0 }; return; }
+      if (pick === 5) { m.step = 'rcode'; m.rcode = { digits: Array(12).fill(' '), pos: 0 }; return; }
+      if (pick === 6) { openReplays(false); return; }
+      if (pick === 7) { showScores(Infinity, false, Online.on ? 'world' : 'local', true); return; }
+      if (pick === 8) { resetC64(); return; }
+      if (pick === 9) { continueRun(loadSaved()); return; }
       m.step = 'players'; m.value = m.players;
       return;
     }
@@ -1324,7 +1422,7 @@
   // Extra lives: one for every EXTRA_LIFE points, and one for clearing every fifth level.
   const EXTRA_LIFE = 3000, LEVEL_LIFE = 5, MAX_LIVES = 6;
   function giveLife() {
-    if (game.lives >= MAX_LIVES) return;
+    if (game.lives >= MAX_LIVES || game.endless) return; // endless lava: one life, no more
     game.lives += 1;
     game.lifeFlash = 3;
     sound.sfx('power'); // its own rising fanfare, not a bolt's bling
@@ -1381,9 +1479,10 @@
 
   function updateWorld(dt) {
     const lv = game.lv;
+    if (game.endless) updateEndless(dt);
 
     collectBolts();
-    if (game.bolts.every((b) => b.got)) { levelCleared(); return; }
+    if (!game.endless && game.bolts.every((b) => b.got)) { levelCleared(); return; }
 
     // Lifts move 2px a step and turn at the ends, carrying anyone climbing them.
     if (++game.liftClock >= game.speed) {
@@ -1566,7 +1665,7 @@
         updatePlayer({});
         collectBolts(); // falling to its death through a bolt still collects it
         // and catching the level's last bolt on the way down wins the level: no life lost
-        if (player.state === 'tumble' && game.bolts.every((b) => b.got)) { levelCleared(); break; }
+        if (!game.endless && player.state === 'tumble' && game.bolts.every((b) => b.got)) { levelCleared(); break; }
         game.timer -= dt;
         if (game.timer <= 0) {
           game.lives -= 1;
@@ -1887,9 +1986,10 @@
       const hi = Online.on ? Math.max(runTarget() || (game.codeBest ? game.codeBest.score : 0), game.score) : Math.max(game.hi, game.score);
       text(ctx, 'HI ' + pad(hi, 6), OX + 16 * 8, OY, game.beatTarget ? K.YELLOW : K.LGREY);
     }
-    text(ctx, 'LEVEL ' + pad(game.level, 2), OX + 31 * 8, OY, K.YELLOW);
+    if (game.endless) text(ctx, 'HEIGHT ' + pad(game.endless.climbed, 3), OX + 30 * 8, OY, K.YELLOW);
+    else text(ctx, 'LEVEL ' + pad(game.level, 2), OX + 31 * 8, OY, K.YELLOW);
     const left = game.bolts.filter((b) => !b.got).length;
-    text(ctx, 'BOLTS ' + pad(left, 2), OX, OY + 8, K.CYAN);
+    if (!game.endless) text(ctx, 'BOLTS ' + pad(left, 2), OX, OY + 8, K.CYAN);
     // the level's name, in the middle of the second line (blinking REPLAY when watching)
     const mid = game.replay && !game.replay.resume && Math.floor(game.time * 2) % 2 === 0 ? 'REPLAY' : game.lv.name;
     const beat = game.hiFlash > 0, extra = beat || game.lifeFlash > 0;
@@ -2099,7 +2199,7 @@
     if (game.tuneShown > 0 || game.titleTime < 4) textAt('TUNE ' + pad(game.tune, 3), 31, 11, K.GREY);
     const news = game.bestNews && game.time - game.bestNews.at < 12 ? game.bestNews : null;
     if (news && !m.run) centre('NEW CHALLENGER! ' + news.name + ' ' + pad(news.score, 6), 12, BANNER[Math.floor(game.time * 10) % BANNER.length]);
-    else centre(m.run ? runLabel(m.run) : 'AN ENDLESS GIRDER CLIMB', 12, m.run ? K.YELLOW : K.CYAN);
+    else centre(m.run ? (m.lava ? 'LAVA  ' : '') + runLabel(m.run) : 'AN ENDLESS GIRDER CLIMB', 12, m.run ? K.YELLOW : K.CYAN);
     // the best score: the world's when that's higher than this device's own
     const best = game.scores[0], world = game.worldBest;
     if (Online.on) centre('WORLD BEST ' + pad(world ? world.score : 0, 6) + (world ? ' ' + world.name : ''), 14, K.ORANGE);
@@ -2366,6 +2466,8 @@
         return;
     }
 
+    const scroll = game.endless ? Math.round(game.endless.scroll) : 0;
+    ctx.save(); ctx.translate(0, scroll); // endless lava: the view glides up as you climb
     drawLevel();
     drawBolts();
     drawCrawlers();
@@ -2379,6 +2481,8 @@
     }
     drawSparks();
     drawParticles();
+    ctx.restore();
+    drawLava();
     drawHud();
 
     const box = (rows) => {
@@ -2389,7 +2493,7 @@
       case 'intro':
         box([10, game.ghost && !game.replay ? 16 : 15]);
         if (game.players.length > 1) centre('PLAYER #' + (game.cur + 1), 10, myLook().body);
-        centre('LEVEL ' + game.level, 11, K.YELLOW);
+        centre(game.endless ? 'ONE LIFE. CLIMB!' : 'LEVEL ' + game.level, 11, K.YELLOW);
         centre(game.lv.name, 12, K.ORANGE);
         centre(game.run.daily ? 'DAILY RUN ' + game.run.code.slice(6) : 'RUN ' + game.run.code, 15, K.GREY);
         centre('GET READY', 13, Math.floor(game.time * 4) % 2 ? K.WHITE : K.LGREY);

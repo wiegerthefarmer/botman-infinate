@@ -96,3 +96,19 @@ test('every level has a name that fits the status line, the same each time', () 
   }
   assert.strictEqual(L.generateLevel(1).name, 'FIRST SHIFT');
 });
+
+test('endless mode: every new floor joins the one below by a ladder, and can be crossed', () => {
+  let below = new Array(40).fill(true);
+  for (let i = 0; i < 200; i++) {
+    const f = L.endlessFloor(1234 + i * 7919, i, below);
+    assert.ok(f.ladders.length >= 1, 'floor ' + i + ' has a ladder');
+    for (const c of f.ladders) assert.ok(f.solid[c] && below[c], 'floor ' + i + ': ladder on solid tiles both ends');
+    // no gap wider than a jump
+    let run = 0;
+    for (const t of f.solid) { run = t ? 0 : run + 1; assert.ok(run <= L.MAX_GAP, 'floor ' + i + ': gap too wide'); }
+    for (const c of f.bolts) assert.ok(f.solid[c]);
+    // the same seed makes the same floor
+    assert.deepStrictEqual(L.endlessFloor(1234 + i * 7919, i, below), f);
+    below = f.solid;
+  }
+});
