@@ -254,13 +254,23 @@
       return Number.isInteger(v) && v >= 0 ? v : -1; // -1: nothing played yet, so the first tune is 0
     } catch (e) { return -1; }
   }
+  function startMenuTheme(index) {
+    sound.theme(index);
+    game.themeStartedAt = game.time;
+    game.titleTime = 0;
+    game.titleBot = null;
+    game.titleSwapAt = undefined;
+  }
+
+  function syncTitleTime() {
+    game.titleTime = sound.themeTime ?? (game.time - (game.themeStartedAt ?? game.time));
+  }
+
   function playNextTune() {
     game.tune = game.tune + 1;
     try { localStorage.setItem('botman.tune', String(game.tune)); } catch (e) { /* storage unavailable */ }
-    sound.theme(game.tune);
+    startMenuTheme(game.tune);
     game.tuneShown = 3; // seconds to show "TUNE n" on the title
-    // a new tune opens with its own do... mi... so...: the robot rises again with it
-    if (game.state === 'title') { game.titleTime = 0; game.titleBot = null; }
   }
 
   // Your initials, remembered from the first time you make the table.
@@ -1160,11 +1170,10 @@
 
   // fromMenu: picked from the title menu, so it stays until left, and the music
   // carries on when going back.
-  function showScores(seconds, fromTitle, tab, fromMenu) {
+  function showScores(seconds, fromTitle, tab) {
     game.state = 'scores';
     game.timer = seconds;
     game.scoresFromTitle = fromTitle;
-    game.scoresFromMenu = !!fromMenu;
     game.scoresAfterGame = false;
     game.sb = { tab: tab || (Online.on ? 'world' : 'local'), sel: 0, rows: null, loading: false, error: false };
     // just made the table: start on the new entry
@@ -1187,10 +1196,7 @@
   }
 
   function leaveScores() {
-    const fromTitle = game.scoresFromTitle || game.scoresFromMenu;
-    game.scoresFromMenu = false;
-    toTitle(fromTitle);
-    if (fromTitle) game.titleTime = TITLE_MAIN; // the robot is already up on the bar
+    toTitle(true);
   }
 
   function updateScores(dt) {
@@ -1203,7 +1209,7 @@
         game.timer = 5;
         return;
       }
-      if (((!game.post || game.post.status === 'sent') && game.timer <= 0) || hit('Escape', 'Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) { game.scoresAfterGame = false; game.scoresFromMenu = true; leaveScores(); }
+      if (((!game.post || game.post.status === 'sent') && game.timer <= 0) || hit('Escape', 'Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) { game.scoresAfterGame = false; leaveScores(); }
       return;
     }
     if (anyPressed) game.timer = Math.max(game.timer, 30); // someone's looking: don't rush them
@@ -1347,9 +1353,6 @@
     fetchWorldBest();
     game.state = 'title';
     game.lv = null;
-    game.titleTime = keepMusic ? TITLE_MAIN : 0; // with the tune already playing, the robot is already up
-    game.titleBot = null;
-    game.titleSwapAt = undefined;
     game.titleIdle = 0;
     const saved = loadMenu();
     game.menu = { step: 'mode', value: 1, players: saved.players, cur: 0, speeds: saved.speeds.slice(), run: null };
@@ -1375,6 +1378,12 @@
   const SEED_CHARS = ' 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-';
 
   const NOTES = [
+    { title: 'RULES 11', lines: [
+      'CROUCH AND PRESS JUMP TO CALL.',
+      'PICK REPAIR OR CANCEL IN THE CALL.',
+      'ONLY FALL TUMBLES CAN BE CAUGHT.',
+      'MORE ROOM AROUND CRAWLER PATROLS.',
+    ] },
     { title: 'RULES 10', lines: [
       'FEWER BULLETS CAN SHARE A SCREEN.',
       'BULLETS FLASH BEFORE THEY FIRE.',
@@ -1648,7 +1657,7 @@
       if (m.step === 'mode') {
         if (pick === 1) { m.step = 'play'; m.value = m.lava ? 2 : 1; }
         if (pick === 2) openReplays();
-        if (pick === 3) showScores(Infinity, false, Online.on ? 'world' : 'local', true);
+        if (pick === 3) showScores(Infinity, false, Online.on ? 'world' : 'local');
         if (pick === 4) openPractice();
         if (pick === 5) openPatchNotes('title');
         return;
@@ -2103,49 +2112,78 @@
   const BOLT_STORE_FRAMES = 174;
   const BOLT_STORE_CONFIRM = 84;
   const BOLT_STORE_ZOOM = 16;
+  const REPAIR_CHOICE_ROW = 22;
+  const CANCEL_REPAIR_ROW = 24;
 
   function canCallForRepair() {
+    if (game.run.rules >= 11) {
+      return player.damagedLegs && ['stand', 'crouch'].includes(player.state) &&
+        Player.supported(env, player.x, player.y) && !Player.ladderFor(env, player.x, player.y, 1);
+    }
     return player.damagedLegs &&
       player.state === 'stand' && Player.supported(env, player.x, player.y) &&
       !Player.ladderFor(env, player.x, player.y, -1);
   }
 
   function callForRepair(inp) {
-    if (!inp.up) game.repairNeedsRelease = false;
-    if (game.repairNeedsRelease || !canCallForRepair() || !inp.up || inp.down || inp.left || inp.right || inp.fire) {
+    const crouchCall = game.run.rules >= 11;
+    if (!(crouchCall ? inp.down : inp.up)) game.repairNeedsRelease = false;
+    if (game.repairNeedsRelease || !canCallForRepair() || inp.left || inp.right ||
+        (crouchCall ? !inp.down || inp.up || !inp.firePressed || player.state !== 'crouch'
+          : !inp.up || inp.down || inp.fire)) {
       game.repairHold = 0;
       return false;
     }
-    if (++game.repairHold < REPAIR_HOLD) return false;
+    if (!crouchCall && ++game.repairHold < REPAIR_HOLD) return false;
     const shortOnBolts = game.crewBolts < REPAIR_COST;
     game.repairHold = 0;
     game.repairNeedsRelease = true;
-    game.repair = { frame: 0, stage: 'store', shortOnBolts };
+    game.repair = { frame: 0, stage: 'store', shortOnBolts, cancelSelected: shortOnBolts };
     sound.sfx(shortOnBolts ? 'warn' : 'clank');
     return true;
+  }
+
+  function closeRepairCall(repair) {
+    repair.stage = 'storeExit';
+    repair.frame = Math.min(repair.frame, BOLT_STORE_ZOOM);
+  }
+
+  function startRepairInstall(repair) {
+    repair.stage = 'install';
+    repair.frame = 0;
+    game.crewBolts -= REPAIR_COST;
+    sound.sfx('clank');
+  }
+
+  function repairMenuInput() {
+    if (game.replay) return recordedInput();
+    const row = clickRow();
+    let inp;
+    if (hit('Escape') || row === CANCEL_REPAIR_ROW) inp = { tapX: -1 };
+    else if (row === REPAIR_CHOICE_ROW) inp = { tapX: 1 };
+    else inp = { tapY: input.tapY(), firePressed: input.start() || input.firePressed() };
+    if (game.record) game.record.frames.push(Runs.encodeInput(inp));
+    return inp;
   }
 
   function updateRepair() {
     const repair = game.repair;
     if (repair.stage === 'store') {
-      const inp = recordedInput();
+      const menu = game.run.rules >= 11;
+      const inp = menu ? repairMenuInput() : recordedInput();
       if (game.record?.track) game.record.track.push(ghostSample());
-      if (!inp.up) {
-        repair.stage = 'storeExit';
-        repair.frame = Math.min(repair.frame, BOLT_STORE_ZOOM);
-        return;
-      }
+      if (!menu && !inp.up) { closeRepairCall(repair); return; }
       const frame = ++repair.frame;
       if (frame === 22 || frame === 40 || frame === 56) sound.sfx('climb', frame === 40 ? 54 : 61);
-      if (repair.shortOnBolts && frame >= BOLT_STORE_FRAMES) {
-        repair.stage = 'storeExit';
-        repair.frame = BOLT_STORE_ZOOM;
-      } else if (!repair.shortOnBolts && frame >= BOLT_STORE_CONFIRM) {
-        repair.stage = 'install';
-        repair.frame = 0;
-        game.crewBolts -= REPAIR_COST;
-        sound.sfx('clank');
-      }
+      if (menu) {
+        if (inp.tapY && !repair.shortOnBolts) {
+          repair.cancelSelected = inp.tapY > 0;
+          sound.sfx('climb', 65);
+        }
+        if (inp.tapX < 0 || (inp.firePressed && repair.cancelSelected)) closeRepairCall(repair);
+        else if ((inp.tapX > 0 || inp.firePressed) && !repair.shortOnBolts) startRepairInstall(repair);
+      } else if (repair.shortOnBolts && frame >= BOLT_STORE_FRAMES) closeRepairCall(repair);
+      else if (!repair.shortOnBolts && frame >= BOLT_STORE_CONFIRM) startRepairInstall(repair);
       return;
     }
     if (repair.stage === 'storeExit') {
@@ -2312,7 +2350,7 @@
         if (game.timer <= 0) toTitle();
         break;
       case 'title':
-        game.titleTime += dt;
+        syncTitleTime();
         game.tuneShown = Math.max(0, game.tuneShown - dt);
         if (hit('KeyT')) playNextTune();
         // after a minute on the same tune (on any menu question): the robot comes apart, then
@@ -2377,7 +2415,8 @@
         updateChallenge();
         break;
       case 'dying': {
-        const canCatch = game.run.rules >= 10 && player.state === 'tumble' && !game.hazardDeath;
+        const canCatch = game.run.rules >= 10 && player.state === 'tumble' && !game.hazardDeath &&
+          (game.run.rules < 11 || player.tumbleCause === 'fall');
         updatePlayer(canCatch ? recordedInput() : {});
         if (canCatch && game.record?.track) game.record.track.push(ghostSample());
         if (game.state === 'play') break;
@@ -2664,7 +2703,8 @@
   function drawBoltStoreCutaway(repair) {
     const { frame } = repair;
     const store = window.Crew.boltStorePicture(game.crewBolts, frame / Player.FPS);
-    const scale = Math.min(2, 1 + frame / BOLT_STORE_ZOOM);
+    const menu = game.run.rules >= 11;
+    const scale = 1 + Math.min(1, frame / BOLT_STORE_ZOOM) * (menu ? 0.5 : 1);
     const width = Math.round(store.width * scale), height = Math.round(store.height * scale);
     const x = OX + Math.floor((SCREEN_W - width) / 2), y = OY + 102;
     ctx.fillStyle = C64[K.BLACK];
@@ -2685,7 +2725,14 @@
       centre(REPAIR_COST + ' SHOULD DO IT!', 9, K.YELLOW);
     } else {
       centre('I HAVE THE PARTS.', 7, K.WHITE);
-      centre('HOLD UP. SENDING LEGS!', 9, K.YELLOW);
+      centre(menu ? 'READY WHEN YOU ARE.' : 'HOLD UP. SENDING LEGS!', 9, K.YELLOW);
+    }
+    if (menu) {
+      const available = !repair.shortOnBolts;
+      centre((repair.cancelSelected ? '  ' : '> ') + 'REPAIR LEGS  ' + REPAIR_COST + ' BOLTS',
+        REPAIR_CHOICE_ROW, available ? (repair.cancelSelected ? K.LBLUE : K.YELLOW) : K.GREY);
+      centre((repair.cancelSelected ? '> ' : '  ') + 'CANCEL',
+        CANCEL_REPAIR_ROW, repair.cancelSelected ? K.YELLOW : K.LBLUE);
     }
   }
 
@@ -3586,6 +3633,7 @@
       let message = 'LEGS DAMAGED';
       if (game.repair) message = 'REBUILD BAY  FITTING NEW LEGS';
       else if (game.repairHold) message = 'CALLING REBUILD BAY ' + Math.floor(game.repairHold * 100 / REPAIR_HOLD) + '%';
+      else if (canCallForRepair() && game.run.rules >= 11) message = 'CROUCH + JUMP TO CALL  ' + game.crewBolts + '/' + REPAIR_COST;
       else if (canCallForRepair()) message = game.crewBolts >= REPAIR_COST
         ? 'HOLD UP TO REPAIR  ' + REPAIR_COST + ' BOLTS'
         : 'HOLD UP TO CALL   BOLTS ' + game.crewBolts + '/' + REPAIR_COST;
@@ -3687,7 +3735,7 @@
     const inSubmenu = game.state !== 'title' && MENUS.has(game.state);
     const wasInSubmenu = previousMenuState !== 'title' && MENUS.has(previousMenuState);
     if (inSubmenu && !wasInSubmenu) {
-      if (previousMenuState !== 'title') sound.theme(Math.max(0, game.tune));
+      if (previousMenuState !== 'title') startMenuTheme(Math.max(0, game.tune));
       sound.setThemeEnding(true);
     }
     if (game.state === 'title' && previousMenuState !== 'title') sound.setThemeEnding(false);
@@ -3739,6 +3787,7 @@
       }
       acc -= STEP;
     }
+    if (game.state === 'title') syncTitleTime();
     draw();
     present();
     requestAnimationFrame(frame);

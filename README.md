@@ -280,7 +280,7 @@ old long replay text.
   Shift, Under Cover, Switchback and Offset Towers, alternates featured and quieter
   Normal levels, and checks reachable pickup orders. Rules 9 adds boulder bounces
   and is used for dailies starting December 11. New random and shared-code Normal
-  runs and Practice use rules 10.
+  runs and Practice use rules 11.
 - **Sparks:** in rules 10, at most two sparks are active, including ones about to
   enter. Spawns are at least four seconds apart and sparks flash before firing
   along the robot's row or column.
@@ -288,10 +288,12 @@ old long replay text.
   to catch it during a fall or tumble. Landing after 45–64 pixels of free fall
   damages the legs and reduces walking speed by 25%. A longer fall or a second
   hard landing on damaged legs is fatal unless you catch something during the
-  tumble. Hold Up for one second on a solid girder away from a ladder to
-  call the Bolt Store. Keep holding Up through its reply to spend ten bolts
-  and start the repair. Once the legs are on their way, you can let go. The
-  level freezes during the call and installation.
+  tumble. In rules 11, bullet-hit tumbles cannot be caught. Crouch on a solid
+  girder and press Jump to call the Bolt Store. Choose Repair to spend ten
+  bolts and start the installation, or choose Cancel to resume the climb.
+  The level freezes during the call and installation.
+- **Crawlers:** rules 11 allows at most two patrols per level, on separate
+  floors, and keeps their routes clear of ladder landings and low ceilings.
 - **Bolt Store:** 30 banked bolts automatically build one extra life if there
   is room in the Bot Bay. Spending bolts on repairs or upgrades reduces that
   balance. The store opens between levels after each Normal bonus stage. A

@@ -840,6 +840,12 @@
 
     get running() { return !!(this.ctx && this.ctx.state === 'running' && this.port); }
 
+    get themeTime() {
+      if (!this.ctx) return null;
+      if (this.themeStartedAt === undefined) return 0;
+      return Math.max(0, this.ctx.currentTime - this.themeStartedAt);
+    }
+
     async connect() {
       try {
         if (!this.ctx.audioWorklet) throw new Error('no AudioWorklet');
@@ -866,7 +872,10 @@
       }
       this.node.connect(this.ctx.destination);
       if (this.muted) this.port.postMessage({ cmd: 'mute', value: true });
-      for (const m of this.pending) this.port.postMessage(m);
+      for (const m of this.pending) {
+        if (m.cmd === 'theme') this.themeStartedAt = this.ctx.currentTime;
+        this.port.postMessage(m);
+      }
       if (this.paused) this.port.postMessage({ cmd: 'pause', value: true });
       if (this.replayRate) this.port.postMessage({ cmd: 'replayRate', value: this.replayRate });
       if (this.finishTheme) this.port.postMessage({ cmd: 'finishTheme', value: true });
@@ -879,7 +888,10 @@
       else if (m.cmd !== 'sfx' && m.cmd !== 'silence') { this.pending = this.pending.filter((p) => p.cmd === 'mute'); this.pending.push(m); }
     }
     song(name) { this.send({ cmd: 'song', name }); }
-    theme(index) { this.send({ cmd: 'theme', index }); }
+    theme(index) {
+      this.themeStartedAt = this.port ? this.ctx.currentTime : undefined;
+      this.send({ cmd: 'theme', index });
+    }
     setThemeEnding(value) {
       this.finishTheme = value;
       if (this.port) this.port.postMessage({ cmd: 'finishTheme', value });

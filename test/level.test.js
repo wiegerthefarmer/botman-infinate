@@ -294,3 +294,28 @@ test('rules 10 reduces bullet pressure without changing the level 13 layout', ()
   assert.ok(oldLevel.maxSparks > newLevel.maxSparks);
   assert.strictEqual(L.generateLevel(13, 1234, 10, undefined, 'stones').maxSparks, 0);
 });
+
+test('rules 11 separates crawler patrols and reserves ladder approaches without changing terrain', () => {
+  let retained = 0, removed = 0;
+  for (const style of ['classic', 'mirror', 'busy']) {
+    for (let seed = 0; seed < 20; seed++) {
+      const original = L.generateLevel(13, seed, 10, undefined, style);
+      const level = L.generateLevel(13, seed, 11, undefined, style);
+      assert.deepStrictEqual(level.solid, original.solid);
+      assert.deepStrictEqual(level.bolts, original.bolts);
+      assert.ok(level.crawlers.length <= 2);
+      assert.strictEqual(new Set(level.crawlers.map((crawler) => crawler.row)).size, level.crawlers.length);
+      for (const crawler of level.crawlers) {
+        for (const ladder of level.ladders) {
+          if (crawler.row < ladder.top - 1 || crawler.row > ladder.bottom + 1) continue;
+          const centre = ladder.x * L.TILE + L.TILE / 2;
+          assert.ok(crawler.maxX < centre - 2 * L.TILE || crawler.minX > centre + 2 * L.TILE);
+        }
+      }
+      retained += level.crawlers.length;
+      removed += original.crawlers.length - level.crawlers.length;
+    }
+  }
+  assert.ok(retained > 0);
+  assert.ok(removed > 0);
+});

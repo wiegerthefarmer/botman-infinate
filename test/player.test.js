@@ -457,3 +457,16 @@ test('a rotor recovers a fall tumble but a bullet hit still needs a shield or a 
     }
   }
 });
+
+test('rules 11 ladder grabs only rescue tumbles caused by a fall', () => {
+  const ladder = { x: 12, top: 10, bottom: 15 };
+  const env = { ...world({ ladders: [ladder] }), rules: 11 };
+  for (const cause of ['fall', 'shot']) {
+    const p = P.create(100, 90, 1);
+    P.kill(p, cause);
+    p.phase = 'plunge';
+    const events = run(p, env, { up: true, fire: true }, 2);
+    assert.strictEqual(events.includes('rescued'), cause === 'fall');
+    assert.strictEqual(p.state, cause === 'fall' ? 'climb' : 'tumble');
+  }
+});
