@@ -72,7 +72,9 @@
       });
       const target = Number.isInteger(run.target) && run.target > 0 ? { target: int(run.target) } : {};
       const lava = run.mode === 'lava';
-      await post(`runs?documentId=${run.id}`, { ...head, replay: str(run.replay), track: str(run.track || ''), ...target, ...(lava ? { mode: str('lava') } : {}) });
+      // the rules the run was played under (runs without it are from rules 1)
+      const rules = Number.isInteger(run.rules) && run.rules > 1 ? { rules: int(run.rules) } : {};
+      await post(`runs?documentId=${run.id}`, { ...head, replay: str(run.replay), track: str(run.track || ''), ...target, ...rules, ...(lava ? { mode: str('lava') } : {}) });
       const row = { ...head, run: str(run.id) };
       // endless runs have their own tables
       await post(lava ? 'endless' : 'scores', row);
@@ -87,7 +89,7 @@
       const doc = await call(`${base}/runs/${id}?${key}`, { method: 'GET' });
       const f = plain(doc.fields);
       if (typeof f.replay !== 'string') return null;
-      return { ...clean({ ...f, run: id }), id, replay: f.replay, track: typeof f.track === 'string' ? f.track : '', target: Number(f.target) || 0, mode: f.mode === 'lava' ? 'lava' : '' };
+      return { ...clean({ ...f, run: id }), id, replay: f.replay, track: typeof f.track === 'string' ? f.track : '', target: Number(f.target) || 0, mode: f.mode === 'lava' ? 'lava' : '', rules: Number(f.rules) || 1 };
     }
 
     // The best runs on a board, without their replays.

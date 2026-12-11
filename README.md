@@ -87,7 +87,8 @@ measured from a 1983 C64 game of this genre:
   automatically, onto the girder above. A direction and fire jumps off.
 - **Poles (down only):** press down at the top and the robot slides to the floor
   below. There's no fall damage, and you can't climb back up.
-- **Lifts:** moving ladders ride up and down a shaft. Climb on to be carried, and
+- **Lifts:** moving ladders ride up and down a shaft. Walk off the edge onto one,
+  jump at it or fall past it and the robot grabs hold; climb on to be carried, and
   step off at any floor. Hold a diagonal (up or down with left or right) to keep
   climbing and step off as soon as a floor on that side is in reach.
 - **Tunnel:** the left and right edges of the screen join up, like a maze game's
@@ -124,7 +125,9 @@ measured from a 1983 C64 game of this genre:
 Every level has a name, picked from its seed to suit its style (like GOING UP for
 a lifts level). It shows on the level's intro and on the status line.
 
-Levels rotate through five styles, and later levels mix them:
+Each level's style comes from its seed, so one run's level 4 is not another's
+(level 1 always opens plainly); later levels mix them. Break-away floors (a stretch
+of girder that drops when its bolt is taken) turn up from the first level:
 - **classic:** evenly spaced floors.
 - **ledges:** short girders between the floors.
 - **chains:** chains, poles, and ladders that run through a floor.
@@ -200,13 +203,19 @@ text) and **delete** it.
   up, before coming home. Music plays on the title screen only; play itself has
   just the sound effects.
 - **Sound cues:** a blip going back in menus, two-note blips for pause and resume,
-  a rising fanfare for an extra life, a twinkle on a level's last bolt, a ping
-  that rises with each new floor in endless, and a heartbeat that quickens as the
-  hazard closes in below.
-- **C64 touches:** the background colour flashes for an extra life, a record or a
-  death; a hard landing shakes the screen up and down, as the fine-scroll register
-  did; raster bars roll behind a cleared level. The first few runs show the
-  controls on the level's opening.
+  a soft chime for an extra life (with EXTRA LIFE! in the status line), and a
+  twinkle on a level's last bolt. Endless keeps quiet, so you can concentrate.
+- **C64 touches:** a hard landing shakes the screen up and down, as the fine-scroll
+  register did. The first few runs show the controls on the level's opening.
+- **Rules versions:** every run remembers which version of the game's rules it was
+  played under, so a run recorded before a change (and its replay and ghost) still
+  plays back exactly, and racing it uses its rules. Runs from before versions were
+  kept count as rules 1; new runs are rules 2.
+- **Sparks:** they ease in (one at a time to level 5, two to level 10, about seven
+  seconds apart at first, closing to two and a half by level 15), never
+  appear right beside the robot, and always fire when the robot crosses their line,
+  even while walking; one that's too close stops and takes aim first, so there's
+  time to get out of the way.
 
 ## Title screen and robot looks
 

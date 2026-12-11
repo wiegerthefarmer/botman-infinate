@@ -336,3 +336,24 @@ test('jumping straight up to the edge of a floor climbs onto it', () => {
   assert.strictEqual(p.state, 'stand');
   assert.strictEqual(p.y, 120, 'climbed onto the floor above');
 });
+
+test('a moving ladder is caught by walking into it, jumping into it or falling past it', () => {
+  const lift = { x: 12, top: 12, bottom: 16, lift: true }; // spans y 96..128
+  const env = world({ ladders: [lift], gaps: [[10, 11, 13], [15, 11, 13]] }); // a shaft through the floors at y=80 and 120
+  // walking off the edge of the floor into the shaft
+  const walker = P.create(84, 120, 1);
+  run(walker, env, { right: true }, 4 * 4);
+  assert.strictEqual(walker.state, 'climb', 'walked onto it');
+  assert.strictEqual(walker.ladder, lift);
+  // a sideways jump that doesn't pass its exact middle
+  const jumper = P.create(76, 120, 1);
+  const ev = run(jumper, env, (i) => (i < 4 ? { right: true, fire: true } : NONE), 4 * 12);
+  assert.ok(ev.includes('catch'), 'jumped onto it');
+  assert.strictEqual(jumper.ladder, lift);
+  // falling down past it from above
+  const faller = P.create(100, 72, 1);
+  faller.state = 'fall'; faller.fallDist = 0;
+  run(faller, env, NONE, 4 * 12);
+  assert.strictEqual(faller.state, 'climb', 'caught while falling');
+  assert.strictEqual(faller.ladder, lift);
+});

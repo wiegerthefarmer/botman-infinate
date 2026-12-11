@@ -86,3 +86,10 @@ the browser key for the project, and under **Application restrictions** choose
 The title screen shows how many people have the page open. Each browser keeps one
 document in `presence` up to date every 45 seconds; those seen in the last 100
 seconds are counted. Publish the updated `firestore.rules` for this to work.
+
+### Rules versions (runs)
+
+A run may carry `rules` (an integer, 2 or more): the version of the game's rules it
+was played under. A run without it is from rules 1. Publish the updated
+`docs/firestore.rules` before deploying a game that sends it, or new runs can't be
+stored.

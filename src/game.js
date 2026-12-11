@@ -237,6 +237,7 @@
             ...(Array.isArray(e.speeds) ? { speeds: e.speeds } : {}),
             ...(typeof e.frames === 'string' ? { frames: e.frames } : {}),
             ...(typeof e.run === 'string' && /^[0-9]{12}$/.test(e.run) ? { run: e.run } : {}),
+            ...(Number.isInteger(e.rules) ? { rules: e.rules } : {}),
           }))
           .sort((a, b) => b.score - a.score).slice(0, TABLE_SIZE);
       }
@@ -335,7 +336,7 @@
   // Find a run by its replay code: here first, then in the world database.
   function findRun(id) {
     const local = loadReplays().find((r) => r.id === id);
-    if (local) return Promise.resolve({ id, name: local.name, score: local.score, level: local.level, code: local.code, speeds: local.speeds, replay: local.frames, track: local.track || '', target: local.target || 0, mode: local.mode || '' });
+    if (local) return Promise.resolve({ id, name: local.name, score: local.score, level: local.level, code: local.code, speeds: local.speeds, replay: local.frames, track: local.track || '', target: local.target || 0, mode: local.mode || '', rules: local.rules || 1 });
     return Online.on ? Online.fetchRun(id) : Promise.resolve(null);
   }
 
@@ -455,7 +456,7 @@
   const FLOOR_ROWS = Level.FLOORS[0] - Level.FLOORS[1];                       // 5: one floor
   function loadLevel(n, seed, got) {
     game.level = n;
-    game.lv = generateLevel(n, seed);
+    game.lv = generateLevel(n, seed, game.run.rules);
     game.scheme = SCHEMES[(n - 1) % SCHEMES.length];
     game.bolts = game.lv.bolts.map((b, i) => ({ ...b, got: !!(got && got[i]) }));
     game.bolts.forEach((b, i) => { if (b.got) triggerEffects(i, false); }); // a returning player's traps stay sprung
@@ -466,7 +467,7 @@
   }
   // Put level k into the tower with its row 0 on screen row `off` (negative: above).
   function endlessAdd(k, off) {
-    const e = game.endless, lv = game.lv, src = generateLevel(k, endlessSeed(k));
+    const e = game.endless, lv = game.lv, src = generateLevel(k, endlessSeed(k), game.run.rules);
     const setRow = (w, row) => { if (w >= 0) lv.solid[w] = row; else e.above[-1 - w] = row; };
     for (let r = Level.FLOORS[Level.FLOORS.length - 1]; r < H; r++) setRow(off + r, src.solid[r].slice());
     lv.ladders.push(...src.ladders.map((l) => ({ ...l, top: l.top + off, bottom: l.bottom + off })));
@@ -545,19 +546,13 @@
       if ((row - Level.FLOORS[0]) % FLOOR_ROWS === 0) {
         // 100 points for each floor higher than you've been
         const height = (Level.FLOORS[0] - row + e.risen) / FLOOR_ROWS;
-        if (height > e.climbed) { addScore(100 * (height - e.climbed)); e.climbed = height; sound.sfx('floor', 60 + (height % 12) * 2); }
+        if (height > e.climbed) { addScore(100 * (height - e.climbed)); e.climbed = height; }
         if (row <= Level.FLOORS[3]) shiftEndless();
       }
     }
     endlessHere();
     // touching the lava is the end
     e.tick++;
-    // the hazard close below: a heartbeat, quicker the closer it gets
-    const gap = e.lavaY - player.y;
-    if (Player.alive(player) && gap < 56) {
-      e.beat = (e.beat || 0) - 1;
-      if (e.beat <= 0) { sound.sfx('heart'); e.beat = Math.round(12 + Math.max(0, gap) * 0.6); }
-    }
     let caught = Player.alive(player) && player.y - 2 > e.lavaY;
     if (!caught && Player.alive(player) && e.hazard.id === 'hell') {
       for (let i = 0; i < HANDS; i++) {
@@ -568,7 +563,7 @@
     if (caught) {
       sound.sfx(e.hazard.die);
       // whatever rises from below takes every life at once
-      if (Player.kill(player, 'lava')) { game.lives = 0; game.shake = 0.5; game.flash = { colour: K.RED, t: 0.3 }; startDying(); }
+      if (Player.kill(player, 'lava')) { game.lives = 0; game.shake = 0.5; startDying(); }
     }
   }
   // What rises from below, drawn in 4-pixel strips like the C64's wide pixels.
@@ -686,15 +681,26 @@
   // A run is its code plus each player's speed. Live runs are recorded (one input
   // mask per frame of play); a replay feeds a recording back in instead.
   // mode: 'lava' for endless (one player), else a normal run.
-  function beginRun(code, speeds, replay, mode) {
+  // Which rules a run plays under (see Level.RULES): a replay keeps its own (runs
+  // from before rules were recorded are 1); a challenge race takes the run's; daily
+  // runs before RULES_DAILY_FROM keep the first rules all their day, so a score
+  // and ghost being chased don't change under you; anything new gets the latest.
+  const RULES_DAILY_FROM = '2026-12-11';
+  function rulesFor(code, replay, given) {
+    if (replay) return replay.rules || 1;
+    if (given) return given;
+    if (code.startsWith('DAILY-')) return code.slice(6) < RULES_DAILY_FROM ? 1 : Level.RULES;
+    return Level.RULES;
+  }
+  function beginRun(code, speeds, replay, mode, rules) {
     const lava = (replay ? replay.mode : mode) === 'lava';
-    game.run = { code, seed: Runs.runSeed(code), daily: code.startsWith('DAILY-'), mode: lava ? 'lava' : '' };
+    game.run = { code, seed: Runs.runSeed(code), daily: code.startsWith('DAILY-'), mode: lava ? 'lava' : '', rules: rulesFor(code, replay, rules) };
     if (!replay) fetchWorldCut(game.run.daily, lava);
     // how many runs this browser has started: the first few show the controls
     try { game.runsPlayed = Number(localStorage.getItem('botman.runs')) || 0; if (!replay) localStorage.setItem('botman.runs', String(++game.runsPlayed)); } catch (e) { game.runsPlayed = 99; }
     game.players = speeds.slice(0, lava ? 1 : 4).map((speed) => ({ score: 0, lives: 3, level: 1, speed, got: null }));
     game.replay = replay ? { frames: Runs.unpackFrames(replay.frames), i: 0, rep: replay, resume: !!replay.resume } : null;
-    game.record = replay ? null : { code, speeds: speeds.slice(0, lava ? 1 : 4), frames: [], track: speeds.length === 1 && !lava ? [] : null, when: Date.now(), mode: game.run.mode };
+    game.record = replay ? null : { code, speeds: speeds.slice(0, lava ? 1 : 4), frames: [], track: speeds.length === 1 && !lava ? [] : null, when: Date.now(), mode: game.run.mode, rules: game.run.rules };
     // the best score anyone has posted on this run code: shown as HI, and beating it
     // is celebrated with a free life. Fixed when play starts, so replays match.
     game.codeBest = null; game.beatTarget = false; game.hiFlash = 0;
@@ -724,6 +730,7 @@
       code: rec.code, speeds: rec.speeds, name: loadName() || '???',
       score: best.score, level: best.level, when: rec.when, quit: !!quit,
       frames: Runs.packFrames(rec.frames),
+      rules: rec.rules || 1,
       target: rec.target || 0,
       mode: rec.mode || '',
       track: rec.track && rec.track.length ? Runs.packTrack(rec.track) : '',
@@ -800,7 +807,7 @@
   function restartRun() {
     const ghost = game.startGhost;
     sound.sfx('bolt');
-    beginRun(game.run.code, game.players.map((P) => P.speed), null, game.run.mode);
+    beginRun(game.run.code, game.players.map((P) => P.speed), null, game.run.mode, game.run.rules);
     game.ghost = game.startGhost = ghost;
   }
 
@@ -827,7 +834,7 @@
     const rec = game.record, g = game.startGhost;
     const saved = rec
       ? {
-        code: rec.code, speeds: rec.speeds, when: rec.when, frames: Runs.packFrames(rec.frames), target: rec.target || 0, mode: rec.mode || '',
+        code: rec.code, speeds: rec.speeds, when: rec.when, frames: Runs.packFrames(rec.frames), target: rec.target || 0, mode: rec.mode || '', rules: rec.rules || 1,
         track: rec.track && rec.track.length ? Runs.packTrack(rec.track) : '',
         ghost: g ? { track: Runs.packTrack(g.track), score: g.score, name: g.name } : null,
       }
@@ -842,7 +849,7 @@
   function continueRun(v) {
     try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* storage unavailable */ }
     if (typeof v.frames === 'string') {
-      beginRun(Runs.normaliseCode(v.code), v.speeds, { frames: v.frames, resume: true, track: v.track, when: v.when, target: v.target || 0, mode: v.mode || '' });
+      beginRun(Runs.normaliseCode(v.code), v.speeds, { frames: v.frames, resume: true, track: v.track, when: v.when, target: v.target || 0, mode: v.mode || '', rules: v.rules || 1 });
       game.startGhost = v.ghost ? makeGhost(v.ghost.track, v.ghost.score, v.ghost.name) : null;
       sound.hush = true; // not a peep while it races through
       return;
@@ -859,7 +866,7 @@
   function handOver() {
     const r = game.replay;
     game.record = {
-      code: game.run.code, speeds: game.players.map((P) => P.speed), frames: r.frames.slice(), when: r.rep.when || Date.now(), target: r.rep.target || 0, mode: game.run.mode,
+      code: game.run.code, speeds: game.players.map((P) => P.speed), frames: r.frames.slice(), when: r.rep.when || Date.now(), target: r.rep.target || 0, mode: game.run.mode, rules: game.run.rules,
       track: game.players.length === 1 ? (r.rep.track ? Runs.unpackFrames(r.rep.track) : []) : null,
     };
     game.replay = null;
@@ -908,7 +915,7 @@
   function postRun(rep) {
     if (!Online.on) return Promise.reject(new Error('offline'));
     if (rep.posted) return Promise.resolve(true);
-    return Online.submit({ id: rep.id, name: loadName() || rep.name, score: rep.score, level: rep.level, code: rep.code, speeds: rep.speeds, replay: rep.frames, track: rep.track || '', target: rep.target || 0, mode: rep.mode || '' })
+    return Online.submit({ id: rep.id, name: loadName() || rep.name, score: rep.score, level: rep.level, code: rep.code, speeds: rep.speeds, replay: rep.frames, track: rep.track || '', target: rep.target || 0, mode: rep.mode || '', rules: rep.rules || 1 })
       .then((ok) => {
         if (!ok) throw new Error('not stored');
         rep.posted = true;
@@ -965,7 +972,7 @@
       const P = game.players[en.queue.shift()];
       const row = { name: en.letters.join(''), score: P.score, level: P.level, code: game.run.code };
       // keep the recording with the score, so the table can replay it
-      if (game.lastReplay) Object.assign(row, { speeds: game.lastReplay.speeds, frames: game.lastReplay.frames, run: game.lastReplay.id });
+      if (game.lastReplay) Object.assign(row, { speeds: game.lastReplay.speeds, frames: game.lastReplay.frames, run: game.lastReplay.id, rules: game.lastReplay.rules });
       if (en.first) {
         // the best player's initials are remembered, and sign the saved run
         saveName(row.name);
@@ -1259,7 +1266,7 @@
     if (hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) {
       if (!row) { leaveScores(); return; }
       if (sb.tab === 'local') {
-        if (row.frames && row.code) watchReplay({ code: row.code, speeds: row.speeds || [4], frames: row.frames, name: row.name, score: row.score, level: row.level }, 'local');
+        if (row.frames && row.code) watchReplay({ code: row.code, speeds: row.speeds || [4], frames: row.frames, name: row.name, score: row.score, level: row.level, rules: row.rules || 1 }, 'local');
         else sound.sfx('warn'); // an older score, saved before recordings were kept with it
         return;
       }
@@ -1304,12 +1311,12 @@
     if (click && r >= 18 && r <= 20) { ch.sel = CHOICES[r - 18]; pressed.Enter = true; }
     const fire = hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX');
     if (fire && ch.sel === 'back') { sound.sfx('back'); leaveChallenge(); return; }
-    if (hit('KeyW') || (fire && ch.sel === 'watch')) { watchReplay({ code: run.code, speeds: run.speeds, frames: run.replay, name: run.name, score: run.score, level: run.level, target: run.target || 0, mode: run.mode || '' }, null); return; }
+    if (hit('KeyW') || (fire && ch.sel === 'watch')) { watchReplay({ code: run.code, speeds: run.speeds, frames: run.replay, name: run.name, score: run.score, level: run.level, target: run.target || 0, mode: run.mode || '', rules: run.rules || 1 }, null); return; }
     if (fire) {
       const code = Runs.normaliseCode(run.code);
       if (!code) { sound.sfx('warn'); return; }
       sound.sfx('bolt');
-      beginRun(code, run.speeds, null, run.mode);
+      beginRun(code, run.speeds, null, run.mode, run.rules || 1); // the rules that run was played under
       game.ghost = game.startGhost = ch.ghost ? makeGhost(run.track, run.score, run.name) : null;
       game.ch = null;
     }
@@ -1544,6 +1551,7 @@
     solid: solidAt,
     get ladders() { return game.lifts && game.lifts.length ? game.lv.ladders.concat(game.lifts) : game.lv.ladders; },
     get speed() { return game.speed; },
+    get rules() { return game.run ? game.run.rules : Level.RULES; },
   };
 
   // Enemies run at the same pace as the player: speed 4 is the reference.
@@ -1554,7 +1562,7 @@
   const SPARK_ROW = 7, SPARK_COL = 5, SPARK_LEGS = 4;
   // The least time a shot may take to reach the player: a moment to notice, plus a
   // few of the player's own steps (so the slower the game, the more time).
-  const fairTime = () => 0.25 + 4 * (game.speed / Player.FPS);
+  const fairTime = () => (game.run.rules >= 2 ? 0.35 + 5 * (game.speed / Player.FPS) : 0.25 + 4 * (game.speed / Player.FPS));
 
   function die() {
     if (game.state !== 'play') return;
@@ -1639,9 +1647,8 @@
   function giveLife() {
     if (game.lives >= MAX_LIVES) return;
     game.lives += 1;
-    game.lifeFlash = 3;
-    game.flash = { colour: K.LGREEN, t: 0.5 };
-    sound.sfx('oneup'); // its own rising fanfare, not a bolt's bling
+    game.lifeFlash = 3; // EXTRA LIFE! in the HUD, and nothing more
+    sound.sfx('oneup'); // a soft little rising chime
   }
   // The score to beat on this run code: fixed when the run began (from the record,
   // or the replay being watched), 0 when there was none.
@@ -1655,7 +1662,6 @@
     if (target > 0 && !game.beatTarget && game.score > target) {
       game.beatTarget = true;
       game.hiFlash = 4;
-      game.flash = { colour: K.YELLOW, t: 0.8 };
       giveLife();
       sound.sfx('power');
       for (let k = 0; k < 4; k++) burst(player.x + (k - 1.5) * 10, player.y - 10 - k * 3, [K.YELLOW, K.WHITE, K.LRED, K.CYAN, K.LGREEN], 12);
@@ -1732,10 +1738,22 @@
     if (game.sparkTimer <= 0 && game.graceTimer <= 0 && game.sparks.length + game.warnings.length < lv.maxSparks) {
       game.sparkTimer = lv.sparkInterval / pace();
       const fromTop = game.rng() < 0.25;
-      const side = game.rng() < 0.5 ? -1 : 1;
+      let side = game.rng() < 0.5 ? -1 : 1;
+      // (one random number for the place, as rules 1 drew it, so old replays match)
+      const r = game.rng();
+      let x = 16 + Math.floor(r * (SCREEN_W - 32)), y = 24 + Math.floor(r * 160);
+      // never right on top of the robot: a spark from above keeps well to one side
+      // of it, and one from the side enters on the far side when the robot is near
+      // that edge and on its row
+      const fair = game.run.rules >= 2;
+      if (fair && fromTop && Math.abs(x - player.x) < 48) x = (x + SCREEN_W / 2) % (SCREEN_W - 32) + 16;
+      if (fair && !fromTop && Math.abs(y - (player.y - PH / 2)) < 24) {
+        const edge = side < 0 ? 0 : SCREEN_W;
+        if (Math.abs(player.x - edge) < 120) side = -side;
+      }
       game.warnings.push(fromTop
-        ? { side: 0, x: 16 + Math.floor(game.rng() * (SCREEN_W - 32)), y: 20, t: 0.8 }
-        : { side, x: side < 0 ? 4 : SCREEN_W - 4, y: 24 + Math.floor(game.rng() * 160), t: 0.8 });
+        ? { side: 0, x, y: 20, t: 0.8 }
+        : { side, x: side < 0 ? 4 : SCREEN_W - 4, y, t: 0.8 });
       sound.sfx('warn');
     }
     for (const w of game.warnings) {
@@ -1752,7 +1770,14 @@
     for (const s of game.sparks) {
       const onScreen = s.x >= 2 && s.x <= SCREEN_W - 2 && s.y >= 8 && s.y <= SCREEN_H - 2;
       if (s.mode === 'drift' && onScreen && Player.alive(player)) {
-        const row = Math.abs(s.y - py) <= SPARK_ROW, col = Math.abs(s.x - px) <= SPARK_COL;
+        // lined up now, or crossed since the last frame (the robot steps 4px at a
+        // time, so a spark and a moving robot can pass without ever being level)
+        const dx = s.x - px, dy = s.y - py;
+        const v2 = game.run.rules >= 2;
+        const crossedCol = v2 && s.lastDx !== undefined && Math.sign(dx) !== Math.sign(s.lastDx) && Math.abs(dx) < 16;
+        const crossedRow = v2 && s.lastDy !== undefined && Math.sign(dy) !== Math.sign(s.lastDy) && Math.abs(dy) < 16;
+        s.lastDx = dx; s.lastDy = dy;
+        const row = Math.abs(dy) <= SPARK_ROW || crossedRow, col = Math.abs(dx) <= SPARK_COL || crossedCol;
         if (row || col) {
           // lined up: it fires at once, with a bang, at full speed, along the row (at
           // leg height, so a jump clears it) or down the column. It only fires from
@@ -1760,20 +1785,37 @@
           // player's steps); closer than that it carries on as it was.
           const v = lv.sparkSpeed * pace() * 1.5;
           const dist = row ? Math.abs(px - s.x) - SPARK_COL : Math.abs(py - s.y) - SPARK_ROW;
-          if (dist < v * fairTime()) { s.x += s.vx * dt; s.y += s.vy * dt; if (overlapsPlayer(s.x, s.y, 2, 2)) die(); continue; }
+          // (rules 1: too close, it just drifts on)
+          if (!v2 && dist < v * fairTime()) { s.x += s.vx * dt; s.y += s.vy * dt; if (overlapsPlayer(s.x, s.y, 2, 2)) die(); continue; }
           s.axis = row ? 'row' : 'col';
           if (row) s.y = player.y - SPARK_LEGS; else s.x = px;
-          const dir = row ? Math.sign(px - s.x) || 1 : Math.sign(py - s.y) || 1;
-          s.vx = row ? dir * v : 0; s.vy = row ? 0 : dir * v;
-          s.mode = 'shot'; s.flash = 0.15;
-          sound.sfx('shot');
+          s.vx = 0; s.vy = 0;
+          // too close to fire fairly: it stops and takes aim (flashing) for long
+          // enough to react, then fires along that line; a robot that keeps
+          // walking is out of it by then
+          const wait = (v * fairTime() - dist) / v;
+          if (wait > 0) { s.mode = 'aim'; s.aimT = wait + 0.1; sound.sfx('clank'); continue; }
+          fireSpark(s, v);
         }
+      }
+      if (s.mode === 'aim') {
+        s.aimT -= dt; s.flash = 0.1;
+        if (s.aimT <= 0) fireSpark(s, lv.sparkSpeed * pace() * 1.5);
       }
       if (s.flash) s.flash = Math.max(0, s.flash - dt);
       s.x += s.vx * dt; s.y += s.vy * dt;
       if (overlapsPlayer(s.x, s.y, 2, 2)) die();
     }
     game.sparks = game.sparks.filter((s) => s.x > -20 && s.x < SCREEN_W + 20 && s.y > 0 && s.y < SCREEN_H + 20);
+  }
+
+  // A spark lets fly along its line (row or column) towards where the robot is.
+  function fireSpark(s, v) {
+    const px = player.x, py = player.y - PH / 2;
+    const dir = s.axis === 'row' ? Math.sign(px - s.x) || 1 : Math.sign(py - s.y) || 1;
+    s.vx = s.axis === 'row' ? dir * v : 0; s.vy = s.axis === 'row' ? 0 : dir * v;
+    s.mode = 'shot'; s.flash = 0.15;
+    sound.sfx('shot');
   }
 
   // In menus, holding an arrow key (or the stick) repeats it, like a keyboard:
@@ -1797,7 +1839,6 @@
     pollGamepads();
     if (game.lifeFlash > 0) game.lifeFlash -= dt;
     if (game.hiFlash > 0) game.hiFlash -= dt;
-    if (game.flash && game.flash.t > 0) game.flash.t -= dt;
     if (game.shake > 0) game.shake -= dt;
     game.time += dt;
     for (const q of game.particles) { q.vy += 200 * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt; }
@@ -2059,24 +2100,6 @@
       }
       for (let r = l.top - 1; r < l.bottom; r++) ctx.drawImage(ladder, OX + l.x * TILE, OY + r * TILE);
     }
-  }
-
-  // Raster bars: three bands of shaded colour gliding up and down behind the
-  // girders, as demo coders did by changing the background colour on each line.
-  const CLEAR_BARS = [
-    [K.BLUE, K.LBLUE, K.CYAN, K.WHITE, K.CYAN, K.LBLUE, K.BLUE],
-    [K.RED, K.LRED, K.ORANGE, K.YELLOW, K.ORANGE, K.LRED, K.RED],
-    [K.GREEN, K.LGREEN, K.CYAN, K.WHITE, K.CYAN, K.LGREEN, K.GREEN],
-  ];
-  function drawRasterBars() {
-    const t = game.time;
-    CLEAR_BARS.forEach((bar, i) => {
-      const mid = 104 + Math.sin(t * 2.2 + i * 2.1) * 70;
-      bar.forEach((c, k) => {
-        ctx.fillStyle = C64[c];
-        ctx.fillRect(OX, OY + Math.round(mid + (k - 3) * 2), SCREEN_W, 2);
-      });
-    });
   }
 
   function drawBolts() {
@@ -2747,13 +2770,6 @@
     }
 
     const scroll = game.endless ? Math.round(game.endless.scroll) : 0;
-    // The C64 tricks: the background colour register flashed for a moment (an
-    // extra life, a record, a death), and raster bars rolling behind a cleared level.
-    if (game.flash && game.flash.t > 0 && Math.floor(game.flash.t * 16) % 2 === 0) {
-      ctx.fillStyle = C64[game.flash.colour];
-      ctx.fillRect(OX, OY + 16, SCREEN_W, SCREEN_H - 16);
-    }
-    if (game.state === 'clear') drawRasterBars();
     ctx.save();
     // a hard landing shakes the screen, up and down only, like the C64's fine scroll
     if (game.shake > 0) ctx.translate(0, Math.round(Math.sin(game.time * 90) * Math.min(3, game.shake * 12)));

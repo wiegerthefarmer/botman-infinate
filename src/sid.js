@@ -208,12 +208,8 @@
       blip: { ad: 0x00, sr: 0x00, gate: 4, pw: 0x300, table: [{ w: PULSE }, { w: PULSE }, { w: PULSE, n: -5 }] },
       pauseOn: { ad: 0x00, sr: 0x00, gate: 8, pw: 0x600, table: [{ w: PULSE, n: 12 }, { w: PULSE, n: 12 }, { w: PULSE, n: 12 }, { w: PULSE, n: 7 }, { w: PULSE, n: 7 }, { w: PULSE, n: 7 }, { w: PULSE }] },
       pauseOff: { ad: 0x00, sr: 0x00, gate: 8, pw: 0x600, table: [{ w: PULSE }, { w: PULSE }, { w: PULSE }, { w: PULSE, n: 7 }, { w: PULSE, n: 7 }, { w: PULSE, n: 7 }, { w: PULSE, n: 12 }] },
-      oneup: {
-        ad: 0x00, sr: 0xa8, gate: 26, pw: 0x400, pwSweep: 0x80,
-        table: [0, 0, 4, 4, 7, 7, 12, 12, 7, 7, 12, 12, 16, 16, 19, 19, 24].map((n) => ({ w: PULSE, n })),
-      },
-      ping: { ad: 0x00, sr: 0x80, gate: 3, table: [{ w: TRI }, { w: TRI, n: 12 }] },
-      heart: { ad: 0x00, sr: 0x00, gate: 3, table: [{ w: TRI }, { w: TRI, n: -5 }, { w: TRI, n: -12 }] },
+      // an extra life: a soft rising chime, three quick notes on a triangle
+      oneup: { ad: 0x00, sr: 0x48, gate: 12, table: [0, 0, 0, 4, 4, 4, 7, 7, 7, 12].map((n) => ({ w: TRI, n })) },
       // endless hazards taking the robot
       splash: { ad: 0x0a, sr: 0x00, gate: 26, table: [{ w: NOISE, f: 0x3000 }, { w: NOISE, f: 0x2400 }, { w: NOISE, f: 0x1a00 }, { w: NOISE, f: 0x1200 }, { w: NOISE, f: 0x0c00 }] },
       sucked: { ad: 0x00, sr: 0xa0, gate: 60, table: [{ w: TRI }], slide: -0.7, vib: [2, 1.2, 4] },
@@ -247,10 +243,8 @@
       back: { inst: 'blip', note: note('g4'), len: 8, voice: 0 },
       pauseOn: { inst: 'pauseOn', note: note('c4'), len: 12, voice: 2 },
       pauseOff: { inst: 'pauseOff', note: note('c4'), len: 12, voice: 2 },
-      oneup: { inst: 'oneup', note: note('c5'), len: 36, voice: 2 },
+      oneup: { inst: 'oneup', note: note('c6'), len: 24, voice: 2 },
       lastBolt: { inst: 'twinkle', note: note('c5'), len: 40, voice: 1 },
-      floor: { inst: 'ping', note: note('c5'), len: 10, voice: 2 },
-      heart: { inst: 'heart', note: note('c3'), len: 8, voice: 1 },
       splash: { inst: 'splash', note: 0, len: 40, voice: 1 },
       sucked: { inst: 'sucked', note: note('c6'), len: 80, voice: 1 },
       zap: { inst: 'zap', note: note('c5'), len: 40, voice: 1 },

@@ -36,11 +36,25 @@ test('difficulty rises with the level', () => {
   assert.ok(b.crawlers > a.crawlers);
 });
 
-test('styles rotate and every feature shows up', () => {
+test('styles vary from run to run, and every feature shows up', () => {
+  // the same level number gets different styles in different runs
+  const fourth = new Set(), shafts = new Set();
+  for (let k = 0; k < 40; k++) {
+    const lv = L.generateLevel(4, 1000 + k * 7919);
+    fourth.add(lv.style);
+    if (lv.lifts.length) shafts.add(lv.lifts[0].x);
+  }
+  assert.ok(fourth.size >= 4, 'level 4 styles: ' + [...fourth]);
+  assert.ok(shafts.size >= 3, 'lift shafts in different places: ' + [...shafts]);
+  // level 1 always starts plainly, but with break-away floors
+  for (let k = 0; k < 20; k++) {
+    const lv = L.generateLevel(1, 77 + k * 104729);
+    assert.strictEqual(lv.style, 'classic');
+    assert.ok(lv.effects.some((e) => e.type === 'vanish'), 'level 1 has a break-away floor');
+  }
   const seen = { ledges: 0, chains: 0, lifts: 0, vanish: 0, bridge: 0, longLadders: 0 };
   for (let n = 1; n <= 50; n++) {
     const lv = L.generateLevel(n);
-    assert.strictEqual(lv.style, L.STYLES[(n - 1) % L.STYLES.length]);
     seen.ledges += lv.ledges.length;
     seen.chains += lv.ladders.filter((l) => l.rope).length;
     seen.lifts += lv.lifts.length;
