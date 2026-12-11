@@ -40,6 +40,7 @@
   const ARRIVE_FRAMES = POWER_UP + 26; // then arms raised in a cheer, then control returns
   const LETHAL_FALL = 44;    // free fall in pixels: one floor (40px) is survivable, two are not
   const MAX_INJURY_FALL = 64;
+  const MAX_INJURY_FALL_V12 = 56;
   const PW = 8, PH = 12;     // hitbox
 
   function create(x, y, face, arriving) {
@@ -69,7 +70,7 @@
     for (const l of env.ladders) {
       const cx = l.x * env.TILE + env.TILE / 2;
       // Lifts and chains hang in open space: you can grab them from the girder tile beside them.
-      if (Math.abs(x - cx) > (l.lift || l.rope ? env.TILE : STEP_X)) continue;
+      if (Math.abs(x - cx) > (l.docks ? env.TILE + STEP_X : l.lift || l.rope ? env.TILE : STEP_X)) continue;
       if ((l.rope && dir > 0) || (l.pole && dir < 0)) continue;
       const top = l.top * env.TILE, bot = l.bottom * env.TILE;
       const reach = l.rope ? 16 : 0;
@@ -103,7 +104,7 @@
     if (env.rules !== undefined && env.rules < 2) return null; // rules 1: only by pressing up or down
     for (const l of env.ladders) {
       if (!l.lift || l === not) continue;
-      if (Math.abs(l.x * env.TILE + env.TILE / 2 - x) <= env.TILE && y >= l.top * env.TILE - 6 && y <= l.bottom * env.TILE + 6) return l;
+      if (Math.abs(l.x * env.TILE + env.TILE / 2 - x) <= env.TILE + (l.docks ? STEP_X : 0) && y >= l.top * env.TILE - 6 && y <= l.bottom * env.TILE + 6) return l;
     }
     return null;
   }
@@ -151,12 +152,12 @@
   }
 
   function startJump(p, dir) {
-    p.state = 'jump'; p.jumpStep = 0; p.jumpDir = dir; p.leftLadder = p.ladder; p.ladder = null;
+    p.state = 'jump'; p.jumpDrop = 0; p.fallDist = 0; p.jumpStep = 0; p.jumpDir = dir; p.leftLadder = p.ladder; p.ladder = null;
     if (dir) p.face = dir;
   }
 
-  function startFall(p) {
-    p.state = 'fall'; p.fallDist = 0; p.fallClock = 0; p.ladder = null;
+  function startFall(p, distance = 0) {
+    p.state = 'fall'; p.fallDist = distance; p.fallClock = 0; p.ladder = null;
   }
 
   function alive(p) {
@@ -170,6 +171,31 @@
     p.bounces = 0; p.lastBounceRow = p.y % 8 === 0 ? p.y / 8 : -1;
     startBounce(p, false);
     return true;
+  }
+
+  function resolveFall(p, env, ev, land, distance, rotor = false) {
+    const injuryLimit = env.rules >= 12 ? MAX_INJURY_FALL_V12 : MAX_INJURY_FALL;
+    if (land >= 0) {
+      p.y = land;
+      if (distance <= LETHAL_FALL) {
+        p.state = 'stand'; p.rotorLanding = rotor;
+        if (env.rules >= 12) p.fireLatch = false;
+        ev.push('land');
+      } else if (env.rules >= 10 && !env.bonus && distance <= injuryLimit && !p.damagedLegs) {
+        p.damagedLegs = true;
+        p.limpStep = 0;
+        p.state = 'stand';
+        ev.push('injured');
+      } else { kill(p, 'fall'); ev.push('died'); }
+      return true;
+    }
+    if (env.rules >= 12 && distance > injuryLimit) {
+      kill(p, 'fall');
+      p.phase = 'spin'; p.phaseStep = 0; p.bounces = 0;
+      ev.push('died');
+      return true;
+    }
+    return false;
   }
 
   function startBounce(p, final) {
@@ -271,16 +297,8 @@
         const lift = liftAt(env, p.x, p.y);
         if (lift) { grabLift(p, lift, env, ev); break; }
         const land = landing(env, p.x, y0, p.y);
-        if (land >= 0) {
-          p.y = land;
-          if (p.fallDist <= LETHAL_FALL) { p.state = 'stand'; p.rotorLanding = rotor; ev.push('land'); }
-          else if (env.rules >= 10 && !env.bonus && p.fallDist <= MAX_INJURY_FALL && !p.damagedLegs) {
-            p.damagedLegs = true;
-            p.limpStep = 0;
-            p.state = 'stand';
-            ev.push('injured');
-          } else { kill(p, 'fall'); ev.push('died'); }
-        } else if (p.y > env.H * env.TILE + 24) {
+        const distance = env.rules >= 12 && land >= 0 ? p.fallDist - (p.y - land) : p.fallDist;
+        if (!resolveFall(p, env, ev, land, distance, rotor) && p.y > env.H * env.TILE + 24) {
           kill(p, 'fall'); ev.push('died');
         }
         break;
@@ -298,6 +316,11 @@
         const y0 = p.y;
         p.y += dy;
         p.jumpStep++;
+        if (env.rules >= 12) {
+          p.jumpDrop += dy;
+          p.fallDist = Math.max(0, p.jumpDrop);
+          if (dy > 0 && catchDuringFall(p, inp, env, ev)) break;
+        }
         // Feet just under a floor: climb up onto it.
         {
           // (straight up too: reach a floor's edge and the robot climbs onto it)
@@ -319,9 +342,12 @@
         }
         if (dy > 0) {
           const land = landing(env, p.x, y0, p.y);
-          if (land >= 0) { p.y = land; p.state = 'stand'; p.fireLatch = false; ev.push('land'); break; }
+          if (env.rules >= 12) {
+            const distance = land >= 0 ? Math.max(0, p.fallDist - (p.y - land)) : p.fallDist;
+            if (resolveFall(p, env, ev, land, distance)) break;
+          } else if (land >= 0) { p.y = land; p.state = 'stand'; p.fireLatch = false; ev.push('land'); break; }
         }
-        if (p.jumpStep >= JUMP_DY.length + JUMP_SINK) startFall(p);
+        if (p.jumpStep >= JUMP_DY.length + JUMP_SINK) startFall(p, env.rules >= 12 ? p.fallDist : 0);
         else if (p.jumpStep === JUMP_DY.length && supported(env, p.x, p.y)) { p.state = 'stand'; ev.push('land'); }
         break;
       }
@@ -467,8 +493,14 @@
   }
 
   // Which drawing to show: name, mirrored?, quarter-turns of rotation.
+  // Rules 12 lifts dock: they wait flush with the platform at each end of the shaft.
+  const LIFT_DOCK_STEPS = 24;
   function moveLift(lift, player, tileSize) {
-    if (lift.y + lift.dir * 2 < lift.minY || lift.y + lift.h + lift.dir * 2 > lift.maxY) lift.dir = -lift.dir;
+    if (lift.wait > 0) { lift.wait--; return; }
+    if (lift.y + lift.dir * 2 < lift.minY || lift.y + lift.h + lift.dir * 2 > lift.maxY) {
+      lift.dir = -lift.dir;
+      if (lift.docks) { lift.wait = LIFT_DOCK_STEPS - 1; return; }
+    }
     lift.y += lift.dir * 2;
     lift.top = lift.y / tileSize;
     lift.bottom = (lift.y + lift.h) / tileSize;

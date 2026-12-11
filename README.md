@@ -279,19 +279,23 @@ old long replay text.
   Rules 7 introduced Bridge Shift and a seeded trap shuffle. Rules 8 adds Transfer
   Shift, Under Cover, Switchback and Offset Towers, alternates featured and quieter
   Normal levels, and checks reachable pickup orders. Rules 9 adds boulder bounces.
-  Dailies starting December 11, new random and shared-code Normal runs, and
-  Practice use rules 11.
+  Dailies starting December 11 use rules 11. New random and shared-code Normal
+  runs and Practice use rules 12.
 - **Sparks:** in rules 10, at most two sparks are active, including ones about to
   enter. Spawns are at least four seconds apart and sparks flash before firing
   along the robot's row or column.
-- **Falls and repairs:** in rules 10, hold Up within reach of a ladder or rope
-  to catch it during a fall or tumble. Landing after 45–64 pixels of free fall
-  damages the legs and reduces walking speed by 25%. A longer fall or a second
-  hard landing on damaged legs is fatal unless you catch something during the
-  tumble. In rules 11, bullet-hit tumbles cannot be caught. Crouch on a solid
-  girder and press Jump to call the Bolt Store. Choose Repair to spend ten
-  bolts and start the installation, or choose Cancel to resume the climb.
-  The level freezes during the call and installation.
+- **Falls and repairs:** hold Up within reach of a ladder or rope to save a
+  fall. In rules 12, a drop beyond 44 pixels shows a "!" over Botman and a
+  flashing HARD LANDING bar in the status line, and a fall-induced tumble
+  flashes HOLD UP TO GRAB there. Landing after
+  45–56 pixels damages the legs and slows walking by 25%. Past 56 pixels,
+  Botman starts tumbling in midair. You can still catch a ladder or rope from
+  a fall-induced tumble. Crouch and press Jump to call the Bolt Store, then
+  choose Repair to spend ten bolts or Cancel to resume. Botman and the store
+  tech both stay visible during installation. The tech gives a thumbs-up
+  before the level resumes.
+- **Lifts:** in rules 12, moving ladders pause with a usable end level with
+  a permanent platform at both ends of their route.
 - **Crawlers:** rules 11 allows at most two patrols per level, on separate
   floors, and keeps their routes clear of ladder landings and low ceilings.
 - **Bolt Store:** 30 banked bolts automatically build one extra life if there

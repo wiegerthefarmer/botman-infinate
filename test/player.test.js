@@ -470,3 +470,41 @@ test('rules 11 ladder grabs only rescue tumbles caused by a fall', () => {
     assert.strictEqual(p.state, cause === 'fall' ? 'climb' : 'tumble');
   }
 });
+
+test('rules 12 warns on hard falls and starts a tumble in midair past 56 pixels', () => {
+  const env = { ...world(), rules: 12, solid: (_, row) => row === 24 };
+  const p = P.create(100, 80, 1);
+  p.state = 'fall';
+  run(p, env, NONE, 46);
+  assert.strictEqual(p.fallDist, 46);
+  assert.strictEqual(p.state, 'fall');
+  const events = run(p, env, NONE, 12);
+  assert.ok(events.includes('died'));
+  assert.strictEqual(p.state, 'tumble');
+  assert.strictEqual(p.phase, 'spin');
+  assert.strictEqual(p.y, 138);
+});
+
+test('rules 12 keeps the distance already fallen when a jump becomes a drop', () => {
+  const env = { ...world({ speed: 1 }), rules: 12, solid: (_, row) => row === 24 };
+  const p = P.create(100, 80, 1);
+  p.state = 'jump';
+  p.jumpDrop = 0;
+  run(p, env, NONE, 21);
+  assert.strictEqual(p.state, 'fall');
+  assert.strictEqual(p.y, 92);
+  assert.strictEqual(p.fallDist, 12);
+});
+
+test('a docking lift pauses flush with the platform and can be boarded from the edge', () => {
+  const lift = { x: 12, y: 94, h: 24, minY: 80, maxY: 120, dir: 1, lift: true, docks: true };
+  const env = { ...world({ ladders: [lift], speed: 1 }), rules: 12 };
+  const p = P.create(110, 120, 1);
+  P.moveLift(lift, p, 8);
+  assert.strictEqual(lift.y + lift.h, 120);
+  P.moveLift(lift, p, 8);
+  assert.strictEqual(lift.y + lift.h, 120);
+  P.update(p, { up: true }, env);
+  assert.strictEqual(p.ladder, lift);
+  assert.strictEqual(p.state, 'climb');
+});

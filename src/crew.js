@@ -66,7 +66,7 @@
     for (let i = Math.floor(t * 12) % 8; i < w; i += 8) rect(K.GREY, x + i, y + 1, 2, 1);
   }
 
-  function stores(x, y, scene, t, receiving, cheer) {
+  function stores(x, y, scene, t, receiving, cheer, thumbsUp = false) {
     room(x, y, receiving.length > 0, 'BOLT STORE');
     belt(x + 3, y + 35, 102, t);
     const stored = Math.max(0, scene.bolts - receiving.length);
@@ -77,7 +77,7 @@
       const travel = reducedMotion.matches ? 0.85 : age / 0.7;
       cargo(age < 0.18 ? 'spark1' : 'bolt', x + 6 + travel * 96, y + 31, K.YELLOW);
     }
-    robot(cheer ? 'cheer' : Math.floor(t * 4) % 2 ? 'walk1' : 'walk2', LOOKS[3], x + 57, y + 35);
+    robot(thumbsUp ? 'thumbsUp' : cheer ? 'cheer' : Math.floor(t * 4) % 2 ? 'walk1' : 'walk2', LOOKS[3], x + 57, y + 35);
   }
 
   function nursery(x, y, t, cheer) {
@@ -254,11 +254,11 @@
   storePicture.height = ROOM_H;
   const storeContext = storePicture.getContext('2d');
 
-  function boltStorePicture(bolts, time) {
+  function boltStorePicture(bolts, time, thumbsUp) {
     const previous = ctx;
     ctx = storeContext;
     try {
-      stores(0, 0, { bolts, transfers: [] }, time, [], false);
+      stores(0, 0, { bolts, transfers: [] }, time, [], false, thumbsUp);
     } finally {
       ctx = previous;
     }

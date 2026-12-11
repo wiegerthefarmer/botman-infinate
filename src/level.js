@@ -46,7 +46,8 @@
   //   9: bouncing stones, with the same seeded layouts as rules 8.
   //  10: fewer simultaneous bullets and more time to dodge.
   //  11: fewer crawler patrols, with room to pass at ladder landings.
-  const RULES = 11;
+  //  12: lifts dock at platforms, and long falls tumble before impact.
+  const RULES = 12;
   const PRACTICE_STYLES = ['classic', 'mirror', 'bridge', 'lifts', 'stones', 'switchback', 'offset', 'ledges', 'chains', 'ropes', 'traps', 'pieces', 'roomy', 'towers', 'open', 'busy'];
   const ROTATION = [
     ['classic', 'mirror'], ['bridge'], ['lifts'], ['stones'],
@@ -993,12 +994,30 @@
     return crawlers;
   }
 
+  function dockLifts(lv) {
+    for (const lift of lv.lifts) {
+      const landings = [];
+      for (let row = Math.ceil(lift.minY / TILE); row <= Math.floor(lift.maxY / TILE); row++) {
+        const permanent = (col) => lv.solid[row]?.[col] && !lv.effects.some((effect) =>
+          effect.type === 'vanish' && effect.row === row && col >= effect.from && col <= effect.to);
+        if (permanent(lift.x - 1) || permanent(lift.x + 1)) landings.push(row * TILE);
+      }
+      const minY = landings[0], maxY = landings.at(-1);
+      if (landings.length < 2 || maxY - minY <= lift.h) return false;
+      lift.minY = minY;
+      lift.maxY = maxY;
+      lift.y = Math.max(minY, Math.min(maxY - lift.h, lift.y));
+      lift.docks = true;
+    }
+    return true;
+  }
+
   // kind 'bonus': a bonus stage (rules 3).
   function generateLevel(level, seed, rules = RULES, kind, style) {
     let s = seed === undefined ? seedFor(level) : seed >>> 0;
     for (let attempt = 0; attempt < 50; attempt++) {
       const lv = build(level, s, rules, kind, style);
-      if (validate(lv)) {
+      if ((rules < 12 || dockLifts(lv)) && validate(lv)) {
         if (rules >= 10 && lv.maxSparks > 0) {
           lv.maxSparks = Math.min(2, lv.maxSparks);
           lv.sparkInterval = Math.max(5, lv.sparkInterval);

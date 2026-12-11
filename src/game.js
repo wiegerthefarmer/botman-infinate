@@ -1377,6 +1377,12 @@
   const SEED_CHARS = ' 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-';
 
   const NOTES = [
+    { title: 'RULES 12', lines: [
+      'LIFTS DOCK AT PLATFORM LANDINGS.',
+      'WATCH FOR THE FALL WARNING!',
+      'LONG FALLS TUMBLE BEFORE IMPACT.',
+      'SEE BOTH BOTS DURING REPAIRS.',
+    ] },
     { title: 'RULES 11', lines: [
       'CROUCH AND PRESS JUMP TO CALL.',
       'PICK REPAIR OR CANCEL IN THE CALL.',
@@ -2106,8 +2112,8 @@
   const REPAIR_COST = 10;
   const REPAIR_HOLD = 60;
   const REPAIR_COMPLETE = 78;
-  const REPAIR_ZOOM = 18;
-  const REPAIR_FRAMES = REPAIR_COMPLETE + REPAIR_ZOOM;
+  const REPAIR_FRAMES = REPAIR_COMPLETE + 18;
+  const REPAIR_FRAMES_V12 = REPAIR_COMPLETE + 48; // long enough to see the tech's thumbs-up
   const BOLT_STORE_FRAMES = 174;
   const BOLT_STORE_CONFIRM = 84;
   const BOLT_STORE_ZOOM = 16;
@@ -2197,7 +2203,7 @@
       player.damagedLegs = false;
       player.limpStep = 0;
     }
-    if (frame >= REPAIR_FRAMES) game.repair = null;
+    if (frame >= (game.run.rules >= 12 ? REPAIR_FRAMES_V12 : REPAIR_FRAMES)) game.repair = null;
   }
 
   const SHIELD_COST = 12;
@@ -2671,7 +2677,6 @@
       if (game.clearClock >= CLEAR_CHEER) { drawAssembly(p, disassemblyClock(), true); return; }
     }
     if (game.hazardDeath) return; // drawn in front of the hazard surface
-    if (game.repair?.stage === 'install') { drawLegRepair(p); return; }
     if (p.state === 'dead') { drawWreck(p, p.lieStep); return; }
     const ps = game.state === 'clear' || game.repairHold > 0 ? { name: 'cheer', flip: false, rot: 0 } : Player.pose(p);
     if (ps.name === 'assemble') { drawAssembly(p, ps.clock); return; }
@@ -2691,6 +2696,9 @@
       ctx.fillStyle = C64[K.CYAN];
       ctx.fillRect(x - span, y0 - 5, span * 2 + 1, 1);
     }
+    if (game.run.rules >= 12 && p.fallDist > Player.LETHAL_FALL && (p.state === 'fall' || p.state === 'jump')) {
+      text(ctx, '!', S(p.x - 4), y0 - 9, K.YELLOW);
+    }
     if (daze) daze(true);
     if (ps.eyes !== undefined) { // powering up: the eyes flash
       ctx.fillStyle = C64[ps.eyes ? K.WHITE : K.YELLOW];
@@ -2701,21 +2709,51 @@
 
   function drawBoltStoreCutaway(repair) {
     const { frame } = repair;
-    const store = window.Crew.boltStorePicture(game.crewBolts, frame / Player.FPS);
+    const installing = repair.stage === 'install';
+    const done = installing && frame >= REPAIR_COMPLETE;
+    const store = window.Crew.boltStorePicture(game.crewBolts, frame / Player.FPS, done);
     const menu = game.run.rules >= 11;
-    const scale = 1 + Math.min(1, frame / BOLT_STORE_ZOOM) * (menu ? 0.5 : 1);
+    const opening = installing ? 1 : Math.min(1, frame / BOLT_STORE_ZOOM);
+    const scale = 1 + opening * 0.4;
     const width = Math.round(store.width * scale), height = Math.round(store.height * scale);
-    const x = OX + Math.floor((SCREEN_W - width) / 2), y = OY + 102;
+    const storeX = OX + 233 - Math.floor(width / 2), panelY = OY + 99;
     ctx.fillStyle = C64[K.BLACK];
     ctx.fillRect(OX, OY + 16, SCREEN_W, SCREEN_H - 16);
-    ctx.drawImage(store, x, y, width, height);
+    ctx.drawImage(store, storeX, panelY, width, height);
+
+    const botScale = 2 + Math.floor(opening);
+    const botX = OX + 84, botY = panelY + height - 8;
+    ctx.fillStyle = C64[K.DGREY];
+    ctx.fillRect(OX + 22, panelY, 124, height);
+    ctx.fillStyle = C64[K.BLACK];
+    ctx.fillRect(OX + 24, panelY + 2, 120, height - 4);
+    text(ctx, done ? 'READY' : 'BOTMAN', OX + 30, panelY + 5, K.LBLUE);
+    ctx.save();
+    ctx.translate(botX, botY);
+    ctx.scale(botScale, botScale);
+    if (installing) drawLegRepair(0, 0);
+    else {
+      const look = myLook();
+      const img = sprite('stand', look.body, look.trim);
+      const x = -img.width / 2, y = -img.height;
+      ctx.drawImage(img, 0, 0, img.width, 9, x, y, img.width, 9);
+      ctx.drawImage(img, 0, 9, img.width, 3, x + 1, y + 10, img.width, 2);
+      ctx.fillStyle = C64[frame % 12 < 6 ? K.YELLOW : K.DGREY];
+      ctx.fillRect(-1, y - 1, 2, 1);
+    }
+    ctx.restore();
+
+    if (installing) {
+      centre(done ? 'AYE, YOU ARE ALL SET!' : 'FITTING NEW LEGS', 8, done ? K.LGREEN : K.YELLOW);
+      return;
+    }
     if (frame < BOLT_STORE_ZOOM || repair.stage === 'storeExit') return;
 
     const bx = OX + 48, by = OY + 40, bw = SCREEN_W - 96;
     ctx.fillStyle = C64[K.LBLUE];
     ctx.fillRect(bx, by, bw, 48);
-    ctx.fillRect(OX + SCREEN_W / 2, by + 48, 8, 5);
-    ctx.fillRect(OX + SCREEN_W / 2 + 4, by + 53, 4, 3);
+    ctx.fillRect(OX + 228, by + 48, 8, 5);
+    ctx.fillRect(OX + 232, by + 53, 4, 3);
     ctx.fillStyle = C64[K.BLACK];
     ctx.fillRect(bx + 2, by + 2, bw - 4, 44);
     centre('AYE, I CAN FIX THAT.', 6, K.WHITE);
@@ -2735,11 +2773,11 @@
     }
   }
 
-  function drawLegRepair(p) {
+  function drawLegRepair(feetX, feetY) {
     const frame = game.repair.frame, look = myLook();
     const body = sprite('cheer', look.body, look.trim);
     const legs = sprite('stand', look.body, look.trim);
-    const x = S(p.x - body.width / 2), y = SY(p.y - body.height);
+    const x = feetX - body.width / 2, y = feetY - body.height;
     const seam = 9;
     ctx.drawImage(body, 0, 0, body.width, seam, x, y, body.width, seam);
     const split = legs.width / 2;
@@ -2983,6 +3021,14 @@
 
   function pad(n, len) { return String(n).padStart(len, '0'); }
 
+  function fallAlert() {
+    if (!(game.run?.rules >= 12) || (game.state !== 'play' && game.state !== 'dying')) return null;
+    const p = player;
+    if ((p.state === 'fall' || p.state === 'jump') && p.fallDist > Player.LETHAL_FALL) return { text: '! HARD LANDING !', colour: K.YELLOW };
+    if (p.state === 'tumble' && p.tumbleCause === 'fall') return { text: '! HOLD UP TO GRAB !', colour: K.LRED };
+    return null;
+  }
+
   function drawHud() {
     text(ctx, 'SCORE ' + pad(game.score, 6), OX, OY, K.WHITE);
     if (game.players.length > 1) text(ctx, 'PLAYER ' + (game.cur + 1), OX + 16 * 8, OY, myLook().body);
@@ -3002,7 +3048,14 @@
     const mid = watchingReplay() ? 'REPLAY ' + (game.replay.paused ? REPLAY_RATES[game.replay.rate] : replayRate()) + 'X' : clock || game.lv.name;
     const beat = game.hiFlash > 0, extra = beat || game.lifeFlash > 0;
     const shown = beat ? (Math.floor(game.time * 3) % 2 ? 'NEW HIGH SCORE!' : '+1 LIFE!') : extra ? 'EXTRA LIFE!' : mid;
-    if (watchingReplay()) {
+    const alert = fallAlert();
+    if (alert) { // rules 12: a hard landing ahead, or a tumble that can still be caught
+      const col = Math.floor((10 + 33) / 2 - alert.text.length / 2);
+      const on = Math.floor(game.time * 8) % 2 === 0;
+      ctx.fillStyle = C64[on ? alert.colour : K.BLACK];
+      ctx.fillRect(OX + (col - 1) * 8, OY + 8, (alert.text.length + 2) * 8, 8);
+      text(ctx, alert.text, OX + col * 8, OY + 8, on ? K.BLACK : alert.colour);
+    } else if (watchingReplay()) {
       text(ctx, mid, OX + 104, OY + 8, K.YELLOW);
       text(ctx, game.replay.paused ? 'RESUME' : 'P:PAUSE', OX + 192, OY + 8, K.LBLUE);
     } else {
@@ -3584,12 +3637,10 @@
     const scroll = game.endless ? Math.round(game.endless.scroll) : 0;
     ctx.save();
     // the last life lost: close in on the robot, up to twice the size
-    if (game.zoom || game.repair?.stage === 'install') {
+    if (game.zoom) {
       ctx.beginPath(); ctx.rect(OX, OY + 16, SCREEN_W, SCREEN_H - 16); ctx.clip();
-      const e = game.repair
-        ? Math.min(1, game.repair.frame / REPAIR_ZOOM, (REPAIR_FRAMES - game.repair.frame) / REPAIR_ZOOM)
-        : Math.min(1, game.zoom.t / 0.8);
-      const k = 1 + e * e * (3 - 2 * e) * (game.repair ? 2 : 1);
+      const e = Math.min(1, game.zoom.t / 0.8);
+      const k = 1 + e * e * (3 - 2 * e);
       const half = SCREEN_W / (2 * k), halfH = (SCREEN_H - 16) / (2 * k);
       const death = game.hazardDeath;
       const focusX = death ? death.hx : player.x;
@@ -3627,7 +3678,7 @@
     }
     ctx.restore();
     drawHud();
-    if (game.repair && game.repair.stage !== 'install') drawBoltStoreCutaway(game.repair);
+    if (game.repair) drawBoltStoreCutaway(game.repair);
     else if (game.state === 'play' && player.damagedLegs && !game.paused && !game.replay?.paused) {
       let message = 'LEGS DAMAGED';
       if (game.repair) message = 'REBUILD BAY  FITTING NEW LEGS';
