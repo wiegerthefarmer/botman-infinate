@@ -746,9 +746,9 @@
   // The game is over: the run is saved, then players who made the table enter
   // their initials, best first (pre-filled with the remembered ones).
   function endGame(quit) {
+    // quitters get nothing: no replay, no tables
+    if (quit) { game.record = null; game.lastReplay = null; toTitle(); return; }
     game.lastReplay = saveRun(quit);
-    // a run quit part-way is kept as a replay but never goes on the tables
-    if (quit) { toTitle(); return; }
     // Online, the table is the world's (or today's, on a daily run): anyone whose
     // score makes its top 10 enters initials, filled in with the remembered ones.
     const makes = Online.on ? (score) => score > 0 && score > (game.worldCut || 0) : game.run.mode === 'lava' ? () => false : qualifies;
@@ -1295,8 +1295,8 @@
   }
 
   function afterRunPicked(m) {
-    if (m.lava) { m.players = 1; m.step = 'speed'; m.cur = 0; m.value = m.speeds[0]; }
-    else { m.step = 'players'; m.value = m.players; }
+    // one player on every run: straight to the speed question
+    m.players = 1; m.step = 'speed'; m.cur = 0; m.value = m.speeds[0];
   }
 
   // Title-screen questions, answered with a number key, or with left/right and fire.
@@ -2240,11 +2240,11 @@
     if (news && !m.run) centre('NEW CHALLENGER! ' + news.name + ' ' + pad(news.score, 6), 11, BANNER[Math.floor(game.time * 10) % BANNER.length]);
     else centre(m.run ? (m.lava ? 'ENDLESS  ' + m.run.slice(6) : runLabel(m.run)) : m.step !== 'mode' && m.lava ? 'ENDLESS: ONE LIFE, CLIMB!' : 'AN ENDLESS GIRDER CLIMB', 11, m.run ? K.YELLOW : K.CYAN);
     // the best scores: the world's all-time, today's daily run and today's endless
-    const bestLine = (label, r, y, colour) => textAt(label.padEnd(13) + (r ? pad(r.score, 6) + ' ' + r.name : '   ---'), 9, y, colour);
+    const bestLine = (label, r, y, colour) => textAt(label.padEnd(9) + (r ? pad(r.score, 6) + ' ' + r.name : '   ---'), 11, y, colour);
     if (Online.on) {
-      bestLine('WORLD BEST', game.worldBest, 13, K.ORANGE);
-      bestLine('DAILY BEST', game.dailyBest, 14, K.YELLOW);
-      bestLine('ENDLESS BEST', game.endlessBest, 15, K.LRED);
+      bestLine('WORLD', game.worldBest, 13, K.ORANGE);
+      bestLine('DAILY', game.dailyBest, 14, K.YELLOW);
+      bestLine('ENDLESS', game.endlessBest, 15, K.LRED);
       const n = Math.max(game.online || 0, (game.onlineNames || []).length);
       if (n > 0 && m.step === 'mode') {
         const names = (game.onlineNames || []).slice(0, 5).map((x) => '*' + x).join(' ');
@@ -2311,19 +2311,15 @@
         if (blink) { cell(col, row, colour); textAt(String(val), col, row, K.BLACK); } else textAt(String(val), col, row, colour);
       } else if (val) textAt(String(val), col, row, colour);
     };
-    if (!m.lava) {
-      textAt('NUMBER OF PLAYERS (1-4) ?', 8, 18, K.LBLUE);
-      answer(m.step === 'players' ? m.value : m.players, m.step === 'players', 34, 18, K.LBLUE);
-    }
-    for (let i = 0; i < (m.lava ? 1 : 4); i++) {
+    for (let i = 0; i < 1; i++) {
       const used = m.step === 'players' || i < m.players;
       const colour = used ? lookOf(i).body : K.DGREY;
-      textAt(m.lava ? 'SPEED (1-8) ?' : 'PLAYER #' + (i + 1) + ' SPEED (1-8) ?', 9, 20 + i, colour);
+      textAt('SPEED (1-8) ?', 9, 20 + i, colour);
       // each player's robot, in its own colours
       if (used) ctx.drawImage(sprite('life', lookOf(i).body, lookOf(i).trim), OX + 6 * 8 + 4, OY + (20 + i) * 8 + 2);
       const done = m.step === 'speed' && i < m.cur;
       const active = m.step === 'speed' && i === m.cur;
-      if (used && (done || active)) answer(active ? m.value : m.speeds[i], active, m.lava ? 23 : 33, 20 + i, colour);
+      if (used && (done || active)) answer(active ? m.value : m.speeds[i], active, 23, 20 + i, colour);
     }
     // Colour-cycling arrow pointing at the current question.
     arrow(m.step === 'players' ? 18 : 20 + m.cur);
