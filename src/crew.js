@@ -306,6 +306,31 @@
     botBay(x2, y2, scene, t, cheer);
   }
 
+  // Landscape phones: two whole rooms either side of the game, in the space
+  // above the stick and the Jump button (null if they wouldn't be readable).
+  function sideRooms(bounds, width) {
+    if (!landscapeControls.matches) return null;
+    const stickBox = stick.getBoundingClientRect(), jumpBox = jump.getBoundingClientRect();
+    if (!stickBox.width || !jumpBox.width) return null;
+    const gap = 6, colH = 2 * ROOM_H + ROOM_GAP;
+    const leftTop = gap, rightTop = corner.getBoundingClientRect().bottom + gap;
+    // (the stick and the button sit inside the notch's safe area: so do the rooms)
+    const leftW = bounds.left - gap - stickBox.left, rightW = jumpBox.right - bounds.right - gap;
+    const leftH = stickBox.top - gap - leftTop, rightH = jumpBox.top - gap - rightTop;
+    const pixels = Math.min(3, leftW / ROOM, rightW / ROOM, leftH / colH, rightH / colH);
+    if (pixels < 1) return null;
+    const place = (left, w, top, h) => [Math.round((left + (w - ROOM * pixels) / 2) / pixels), Math.round((top + (h - colH * pixels) / 2) / pixels)];
+    return { pixels, left: place(stickBox.left, leftW, leftTop, leftH), right: place(bounds.right + gap, rightW, rightTop, rightH) };
+  }
+
+  function drawSides(sides, scene, t, receiving, cheer) {
+    const [lx, ly] = sides.left, [rx, ry] = sides.right, step = ROOM_H + ROOM_GAP;
+    stores(lx, ly, scene, t, receiving, cheer);
+    tvRoom(lx, ly + step, scene, t, cheer);
+    workshop(rx, ry, t, scene, cheer, scene.repairing, true);
+    botBay(rx, ry + step, scene, t, cheer);
+  }
+
   function touchRail(bounds, width) {
     if (!landscapeControls.matches) return horizontalRail(bounds, width);
     const stickBox = stick.getBoundingClientRect();
@@ -383,11 +408,12 @@
     const bounds = view.getBoundingClientRect();
     const touch = document.body.classList.contains('touch') && !scene.menu;
     const grid = touch ? portraitGrid(bounds, canvas.clientWidth) : null;
-    const rail = touch && !grid ? touchRail(bounds, canvas.clientWidth) : null;
+    const sides = touch && !grid ? sideRooms(bounds, canvas.clientWidth) : null;
+    const rail = touch && !grid && !sides ? touchRail(bounds, canvas.clientWidth) : null;
     // desktop: the rooms stack in one column to the right of the game
     const side = canvas.clientWidth - bounds.right;
     const fit = Math.min(3, (side - 8) / (ROOM + 14), (canvas.clientHeight - 16) / COLUMN_H);
-    const pixels = grid ? grid.pixels : rail ? rail.pixels : fit >= 1 ? fit : 2;
+    const pixels = grid ? grid.pixels : sides ? sides.pixels : rail ? rail.pixels : fit >= 1 ? fit : 2;
     scale = pixels;
     const w = Math.ceil(canvas.clientWidth / pixels), h = Math.ceil(canvas.clientHeight / pixels);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
@@ -400,14 +426,14 @@
       return;
     }
     const centre = (left + right) / 2;
-    if (!rail && !grid && (compact || touch)) {
+    if (!rail && !grid && !sides && (compact || touch)) {
       rect(K.BLACK, 0, 0, w, h);
       masthead(w, top, touch, centre);
       return;
     }
 
     const t = reducedMotion.matches ? 0 : scene.clock;
-    parallax(w, h, reducedMotion.matches ? 0 : scene.x, reducedMotion.matches ? 0 : scene.height, !rail && !grid);
+    parallax(w, h, reducedMotion.matches ? 0 : scene.x, reducedMotion.matches ? 0 : scene.height, !rail && !grid && !sides);
     masthead(w, top, touch, centre);
     const receiving = scene.transfers.filter((tr) => tr.age < TELEPORT).map((tr) => tr.age);
     const shipping = scene.transfers.filter((tr) => tr.age >= TELEPORT && tr.age < SHIPPED).map((tr) => tr.age);
@@ -416,6 +442,11 @@
       drawRail(rail, scene, t, receiving, cheer);
       const [bx, by] = rail.positions[3];
       hatch = { x: (bx + 39) * pixels, y: by * pixels };
+      flying(scene);
+      return;
+    }
+    if (sides) {
+      drawSides(sides, scene, t, receiving, cheer);
       flying(scene);
       return;
     }

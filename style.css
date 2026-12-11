@@ -172,9 +172,10 @@ body.boss #game, body.boss .controls, body.boss .playbtns { visibility: hidden; 
     inset: 0;
     max-width: none;
     display: flex;
-    align-items: center;
+    /* in the bottom corners, leaving the space above them for the crew's rooms */
+    align-items: flex-end;
     justify-content: space-between;
-    padding: 0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+    padding: 0 max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
     pointer-events: none;
   }
   body.touch .stick, body.touch .fire { pointer-events: auto; opacity: 0.85; }
