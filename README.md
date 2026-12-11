@@ -226,7 +226,7 @@ text) and **delete** it.
   played under, so a run recorded before a change (and its replay and ghost) still
   plays back exactly, and racing it uses its rules. Runs from before versions were
   kept count as rules 1; rules 2 brought the calmer sparks; new runs are rules 3
-  (the danger budget, the new styles and bonus stages).
+  (the danger budget, the new styles and bonus stages). Daily runs use rules 2 on 2026-12-11 and rules 3 from 2026-12-12.
 - **Sparks:** they ease in (one at a time to level 5, two to level 10, about seven
   seconds apart at first, closing to two and a half by level 15), never
   appear right beside the robot, and always fire when the robot crosses their line,

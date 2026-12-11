@@ -715,11 +715,17 @@
   // from before rules were recorded are 1); a challenge race takes the run's; daily
   // runs before RULES_DAILY_FROM keep the first rules all their day, so a score
   // and ghost being chased don't change under you; anything new gets the latest.
-  const RULES_DAILY_FROM = '2026-12-11';
+  // The first day each rules version was used for the daily runs: a day's daily
+  // keeps one version all day, so a score and ghost being chased never change.
+  const DAILY_RULES = [['2026-12-11', 2], ['2026-12-12', 3]];
   function rulesFor(code, replay, given) {
     if (replay) return replay.rules || 1;
     if (given) return given;
-    if (code.startsWith('DAILY-')) return code.slice(6) < RULES_DAILY_FROM ? 1 : Level.RULES;
+    if (code.startsWith('DAILY-')) {
+      let rules = 1;
+      for (const [from, r] of DAILY_RULES) if (code.slice(6) >= from) rules = r;
+      return rules;
+    }
     return Level.RULES;
   }
   function beginRun(code, speeds, replay, mode, rules) {
