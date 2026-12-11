@@ -45,6 +45,11 @@ body.playing #game {
   box-shadow: 0 0 0 2px #253c4d, 0 0 0 5px #111d2a, 0 0 24px #030810;
 }
 
+/* On a desktop in play, the game sits on the left and the crew's rooms stack in a
+   column on the right (drawn on #crew), for a landscape layout. */
+body.playing:not(.touch) main { box-sizing: border-box; padding-right: var(--bays, 250px); }
+body.playing:not(.touch) #game { width: min(calc(100vw - var(--bays, 250px) - 16px), calc((100dvh - 36px) * 4 / 3)); }
+
 /* Touch controls appear after the first touch, so mouse and keyboard players never see them. */
 .controls { display: none; }
 

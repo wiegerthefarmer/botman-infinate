@@ -735,7 +735,7 @@
     // how many runs this browser has started: the first few show the controls
     try { game.runsPlayed = Number(localStorage.getItem('botman.runs')) || 0; if (!replay && !practice) localStorage.setItem('botman.runs', String(++game.runsPlayed)); } catch (e) { game.runsPlayed = 99; }
     game.players = speeds.slice(0, lava ? 1 : 4).map((speed) => ({ score: 0, lives: 3, level: 1, speed, got: null }));
-    game.crewBolts = 0; game.crewTransfers = [];
+    game.crewBolts = 0; game.crewTransfers = []; game.pointsFlash = 0;
     game.upgrades = { shields: 0, shieldsBought: 0, boots: 0, rotor: 0, livesSalvaged: 0 };
     game.summaryQuit = false;
     game.repair = null; game.repairHold = 0;
@@ -1759,6 +1759,17 @@
     game.zoom = game.lives <= 0 && !game.bonusStage && !(game.replay && game.replay.resume) ? { t: 0 } : null;
   }
 
+  // Down a ladder: one glide from high at the top of the ladder to low at the bottom.
+  // Each step restarts it at the pitch for that height, sliding on toward the next
+  // step's pitch, so a steady descent sounds continuous and stops when the robot does.
+  const LADDER_HI = 0x2c00, LADDER_LO = 0x0c00;
+  function ladderSlide() {
+    const l = player.ladder, top = l.top * TILE, span = Math.max(TILE, l.bottom * TILE - top);
+    const perPx = (LADDER_HI - LADDER_LO) / span;
+    const freq = LADDER_HI - (player.y - top) * perPx;
+    sound.sfx('ladderSlide', undefined, { freq, fslide: -perPx * Player.CLIMB_Y / game.speed, len: game.speed + 1 });
+  }
+
   // The plummet's whistle: its pitch starts from the robot's height and falls as it does.
   function whistle() {
     const perPx = 9024 / 160;                              // measured: top of screen to bottom
@@ -1798,8 +1809,10 @@
   }
 
   function updatePlayer(inp) {
+    game.fallForecast = null;
     for (const e of Player.update(player, inp, env)) {
       if (e === 'step') { if (++player.stepCount % 2 === 0) sound.sfx('step'); }
+      else if (e === 'climb' && player.climbDown && player.ladder && !player.ladder.lift) ladderSlide();
       else if (e === 'climb') { player.climbNote ^= 1; sound.sfx('climb', player.climbNote ? 67 : 72); }
       else if (e === 'jump') sound.sfx('jump');
       else if (e === 'land' || e === 'crouch') sound.sfx('land');
@@ -1823,6 +1836,11 @@
       else if (e === 'power') sound.sfx('power');
       else if (e === 'done') game.timer = MARCH_TAIL; // the march finishes before anything else happens
     }
+    // rules 12: will this fall or jump end in a hard landing or a tumble? (drawn as a "!")
+    if (game.run.rules >= 12 && game.state === 'play') {
+      const f = Player.forecast(player, env);
+      game.fallForecast = f === 'injured' || f === 'tumble' ? f : null;
+    }
   }
 
   function overlapsPlayer(x, y, hw, hh) {
@@ -1833,6 +1851,7 @@
 
   // Rules 10 rewards collected bolts. Older runs keep the score threshold.
   const LIFE_POINTS = 3000, LIFE_BOLTS = 30, LEVEL_LIFE = 5, MAX_LIVES = 6;
+  const BOT_POINTS = 1000; // rules 12: a bot built with the Bot Bay full
   function giveLife() {
     if (game.lives >= MAX_LIVES) return;
     game.lives += 1;
@@ -1872,13 +1891,21 @@
       if (!near) continue;
       b.got = true;
       game.crewBolts++;
+      let built = null;
       if (game.run.rules >= 10 && game.crewBolts >= LIFE_BOLTS && game.lives < MAX_LIVES) {
         game.crewBolts -= LIFE_BOLTS;
         giveLife();
+        built = 'life';
+      } else if (game.run.rules >= 12 && game.crewBolts >= LIFE_BOLTS) {
+        // the Bot Bay is full: the finished bot is cashed in for points instead
+        game.crewBolts -= LIFE_BOLTS;
+        game.pointsFlash = 3;
+        built = 'points';
       }
-      game.crewTransfers = game.crewTransfers.filter((time) => game.time - time < 3.25);
-      game.crewTransfers.push(game.time);
-      addScore(100);
+      game.crewTransfers = game.crewTransfers.filter((t) => game.time - t.time < 3.25);
+      game.crewTransfers.push({ time: game.time, built });
+      addScore(100 + (built === 'points' ? BOT_POINTS : 0));
+      if (built === 'points') sound.sfx('oneup');
       sound.sfx('bolt');
       // the last bolt of a level: a twinkle on top
       if (!game.endless && game.bolts.every((x) => x.got)) sound.sfx('lastBolt');
@@ -2312,6 +2339,7 @@
       return;
     }
     if (game.lifeFlash > 0) game.lifeFlash -= dt;
+    if (game.pointsFlash > 0) game.pointsFlash -= dt;
     if (game.hiFlash > 0) game.hiFlash -= dt;
     if (game.shake > 0) game.shake -= dt;
     if (game.zoom && (game.state === 'dying' || game.state === 'over')) game.zoom.t += dt;
@@ -2699,8 +2727,11 @@
       ctx.fillStyle = C64[K.CYAN];
       ctx.fillRect(x - span, y0 - 5, span * 2 + 1, 1);
     }
-    if (game.run.rules >= 12 && p.fallDist > Player.safeFall(12) && (p.state === 'fall' || p.state === 'jump')) {
-      text(ctx, '!', S(p.x - 4), y0 - 9, K.YELLOW);
+    // rules 12: a fall or jump that will end badly gets a big blinking "!" from the start
+    if (p === player && game.fallForecast) {
+      const flash = Math.floor(game.time * 8) % 2;
+      const colour = game.fallForecast === 'tumble' ? (flash ? K.LRED : K.WHITE) : (flash ? K.YELLOW : K.WHITE);
+      text(ctx, '!', S(p.x) - 8, y0 - 18, colour, 2);
     }
     if (daze) daze(true);
     if (ps.eyes !== undefined) { // powering up: the eyes flash
@@ -3027,7 +3058,8 @@
   function fallAlert() {
     if (!(game.run?.rules >= 12) || (game.state !== 'play' && game.state !== 'dying')) return null;
     const p = player;
-    if ((p.state === 'fall' || p.state === 'jump') && p.fallDist > Player.safeFall(12)) return { text: '! HARD LANDING !', colour: K.YELLOW };
+    if (game.fallForecast === 'injured') return { text: '! HARD LANDING !', colour: K.YELLOW };
+    if (game.fallForecast === 'tumble') return { text: '! TOO FAR - GRAB !', colour: K.LRED };
     if (p.state === 'tumble' && p.tumbleCause === 'fall') return { text: '! HOLD UP TO GRAB !', colour: K.LRED };
     return null;
   }
@@ -3049,8 +3081,9 @@
     // (on a bonus stage, the clock instead of the level's name)
     const clock = game.bonusStage ? 'BONUS  TIME ' + pad(Math.ceil(game.bonusStage.time), 2) : null;
     const mid = watchingReplay() ? 'REPLAY ' + (game.replay.paused ? REPLAY_RATES[game.replay.rate] : replayRate()) + 'X' : clock || game.lv.name;
-    const beat = game.hiFlash > 0, extra = beat || game.lifeFlash > 0;
-    const shown = beat ? (Math.floor(game.time * 3) % 2 ? 'NEW HIGH SCORE!' : '+1 LIFE!') : extra ? 'EXTRA LIFE!' : mid;
+    const beat = game.hiFlash > 0, extra = beat || game.lifeFlash > 0 || game.pointsFlash > 0;
+    const shown = beat ? (Math.floor(game.time * 3) % 2 ? 'NEW HIGH SCORE!' : '+1 LIFE!')
+      : game.lifeFlash > 0 ? 'EXTRA LIFE!' : extra ? 'BAY FULL +' + BOT_POINTS : mid;
     const alert = fallAlert();
     if (alert) { // rules 12: a hard landing ahead, or a tumble that can still be caught
       const col = Math.floor((10 + 33) / 2 - alert.text.length / 2);
@@ -3807,7 +3840,12 @@
       clock: game.time,
       state: game.state,
       bolts: game.crewBolts,
-      transfers: game.crewTransfers.map((time) => game.time - time).filter((age) => age < 3.25),
+      transfers: game.crewTransfers.map((t) => ({ age: game.time - t.time, built: t.built })).filter((t) => t.age < 3.25),
+      lifeBolts: LIFE_BOLTS,
+      forecast: game.fallForecast,
+      pose: Player.pose(player),
+      feed: { source: canvas, x: OX + player.x, y: OY + player.y - 6 + (game.endless ? Math.round(game.endless.scroll) : 0) },
+      playerState: player.state,
       lives: game.lives,
       look: myLook(),
       lifeFlash: game.lifeFlash > 0,

@@ -545,3 +545,18 @@ test('climbing up a ladder cycles the arms-up frames; climbing down holds both h
   for (let i = 0; i < 4; i++) { P.update(p, { down: true }, env); down.add(P.pose(p).name); }
   assert.deepStrictEqual([...down], ['ladderB']);
 });
+
+test('rules 12 forecasts how a fall or jump will end', () => {
+  const env = { ...world({ gaps: [[10, 15, 39], [15, 15, 39]], speed: 1 }), rules: 12 };
+  const walker = P.create(116, 80, 1);
+  walker.state = 'fall'; walker.fallDist = 0;
+  assert.strictEqual(P.forecast(walker, { ...world({ gaps: [[10, 15, 39]], speed: 1 }), rules: 12 }), 'land'); // one floor
+  const jumper = P.create(116, 80, 1);
+  P.update(jumper, { right: true, fire: true }, { ...world({ gaps: [[10, 15, 39]], speed: 1 }), rules: 12 });
+  assert.strictEqual(P.forecast(jumper, { ...world({ gaps: [[10, 15, 39]], speed: 1 }), rules: 12 }), 'injured');
+  const faller = P.create(130, 80, 1);
+  faller.state = 'fall'; faller.fallDist = 0;
+  assert.strictEqual(P.forecast(faller, env), 'tumble'); // nothing until the bottom floor
+  assert.strictEqual(faller.y, 80, 'the forecast leaves the robot alone');
+  assert.strictEqual(P.forecast(P.create(100, 80, 1), env), null);
+});

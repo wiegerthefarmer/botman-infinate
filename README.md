@@ -288,7 +288,8 @@ old long replay text.
   fall. In rules 12, every fall is measured from the highest point Botman
   reached, including the top of a jump (but not the extra height from jump
   boots). Up to 40 pixels (one floor) is safe. Past that, a "!" shows over
-  Botman and a flashing HARD LANDING bar shows in the status line; landing
+  Botman (from the moment he leaves the ground: the game plays the fall ahead
+  to see how it ends) and a flashing HARD LANDING bar shows in the status line; landing
   after 41–56 pixels damages the legs and slows walking by 25%, so jumping
   off a floor down to the next one hurts. Past 56 pixels, Botman starts
   tumbling in midair and the status line flashes HOLD UP TO GRAB: you can
@@ -302,8 +303,15 @@ old long replay text.
 - **Crawlers:** rules 11 allows at most two patrols per level, on separate
   floors, and keeps their routes clear of ladder landings and low ceilings.
   Rules 12 keeps the limit of two but lets each patrol its whole girder run.
+- **The crew:** on a desktop, the crew's rooms stack to the right of the game.
+  Each bolt beams into the Bolt Store, drops down a chute to the Rebuild Bay
+  and is pressed into the next bot, built up from the feet. A finished bot
+  rides the lift to the Bot Bay, or is cashed in when the bay is full. In the
+  TV Room the crew watch a live close-up of Botman, and panic when he's in
+  trouble.
 - **Bolt Store:** 30 banked bolts automatically build one extra life if there
-  is room in the Bot Bay. Spending bolts on repairs or upgrades reduces that
+  is room in the Bot Bay. In rules 12, with the Bot Bay full (six lives), those
+  30 bolts are cashed in for 1,000 points instead. Spending bolts on repairs or upgrades reduces that
   balance. The store opens between levels after each Normal bonus stage. A
   12-bolt shield charge absorbs one bullet, and 18-bolt jump boots stack up to
   level 3 for a higher, longer jump. The 18-bolt fold-out rotor also stacks
