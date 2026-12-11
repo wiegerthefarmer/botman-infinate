@@ -279,8 +279,8 @@ old long replay text.
   Rules 7 introduced Bridge Shift and a seeded trap shuffle. Rules 8 adds Transfer
   Shift, Under Cover, Switchback and Offset Towers, alternates featured and quieter
   Normal levels, and checks reachable pickup orders. Rules 9 adds boulder bounces.
-  Dailies starting December 11, new random and shared-code Normal runs, and
-  Practice use rules 12.
+  Dailies on December 11 use rules 12. Dailies starting December 12, new random
+  and shared-code Normal runs, and Practice use rules 13.
 - **Sparks:** in rules 10, at most two sparks are active, including ones about to
   enter. Spawns are at least four seconds apart and sparks flash before firing
   along the robot's row or column.
@@ -298,6 +298,11 @@ old long replay text.
   choose Repair to spend ten bolts or Cancel to resume. Botman and the store
   tech both stay visible during installation. The tech gives a thumbs-up
   before the level resumes.
+- **Swinging ropes:** from rules 13, from level 2 on, a floor may have a gap of
+  six or seven tiles (too wide to jump) with a rope hanging over it from the
+  girder above, swinging like a pendulum. Jump into the rope's end to grab it,
+  ride it, and press Jump to let go: Botman leaps off the way it's swinging.
+  Miss, and it's a drop to the floor below.
 - **Lifts:** in rules 12, moving ladders pause with a usable end level with
   a permanent platform at both ends of their route.
 - **Crawlers:** rules 11 allows at most two patrols per level, on separate

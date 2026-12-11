@@ -456,6 +456,10 @@
     // Moving ladders: rows-based top/bottom like any ladder, recomputed as they move.
     game.lifts = (game.lv.lifts || []).map((l) => ({ ...l, lift: true, top: l.y / TILE, bottom: (l.y + l.h) / TILE }));
     game.liftClock = 0;
+    // rules 13: swinging ropes, on the level's own clock (so replays match)
+    game.swings = (game.lv.swings || []).map((sw) => ({ ...sw }));
+    game.swingClock = 0;
+    for (const sw of game.swings) Player.moveSwing(sw, 0);
   }
   // Put level k into the tower with its row 0 on screen row `off` (negative: above).
   function endlessAdd(k, off) {
@@ -477,7 +481,7 @@
       solid: Array.from({ length: H }, () => new Array(W).fill(false)), ladders: [], effects: [], bolts: [], crawlers: [], lifts: [], ramps: [],
       start: { x: 0, row: H - 1 }, seed: endlessSeed(1), name: '', sparkInterval: 5, sparkSpeed: 33, maxSparks: 1,
     };
-    game.bolts = []; game.crawlers = []; game.lifts = []; game.liftClock = 0;
+    game.bolts = []; game.crawlers = []; game.lifts = []; game.liftClock = 0; game.swings = [];
     game.endless = { climbed: 0, risen: 0, lavaY: SCREEN_H + 24, scroll: 0, wait: 3, above: [], levels: [], tick: 0, hazard: game.practice ? game.practice.hazard : hazardFor(game.run.code) };
     endlessAdd(1, 0);
     if (!game.practice) endlessAdd(2, -LEVEL_ROWS);
@@ -716,7 +720,7 @@
   // New non-daily runs use the latest rules.
   // The first day each rules version was used for the daily runs: a day's daily
   // keeps one version all day, so a score and ghost being chased never change.
-  const DAILY_RULES = [['2026-12-11', 12]];
+  const DAILY_RULES = [['2026-12-11', 12], ['2026-12-12', 13]];
   function rulesFor(code, replay, given) {
     if (replay) return replay.rules || 1;
     if (given) return given;
@@ -1380,6 +1384,12 @@
   const SEED_CHARS = ' 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-';
 
   const NOTES = [
+    { title: 'RULES 13', lines: [
+      'SWINGING ROPES SPAN WIDE GAPS.',
+      'JUMP INTO A ROPE TO GRAB IT.',
+      'PRESS JUMP TO LET GO AND FLY.',
+      'TIME IT WITH THE SWING!',
+    ] },
     { title: 'RULES 12', lines: [
       'LIFTS DOCK AT PLATFORM LANDINGS.',
       'WATCH FOR THE FALL WARNING!',
@@ -1719,6 +1729,9 @@
     get bonus() { return !!game.bonusStage; },
     get jumpBoots() { return game.upgrades?.boots || 0; },
     get rotorLevel() { return game.upgrades?.rotor || 0; },
+    get swings() { return game.swings && game.swings.length ? game.swings : null; },
+    get swingClock() { return game.swingClock || 0; },
+    get swingRate() { return 4 / game.speed; },
     // rules 6: hell's rising ground can be stood on (only its hands kill)
     get ground() { return walkableHell() ? Math.round(game.endless.lavaY) : undefined; },
   };
@@ -1944,6 +1957,11 @@
     }
     if (!game.endless && game.bolts.every((b) => b.got)) { levelCleared(); return; }
 
+    // Swinging ropes keep time with the game speed (one swing takes longer when slow).
+    if (game.swings && game.swings.length) {
+      game.swingClock += 4 / game.speed;
+      for (const sw of game.swings) Player.moveSwing(sw, game.swingClock);
+    }
     // Lifts move 2px a step and turn at the ends, carrying anyone climbing them.
     if (++game.liftClock >= game.speed) {
       game.liftClock = 0;
@@ -2660,6 +2678,22 @@
         continue;
       }
       for (let r = l.top - 1; r < l.bottom; r++) ctx.drawImage(ladder, OX + l.x * TILE, OY + r * TILE);
+    }
+  }
+
+  // Swinging ropes: a hook under the girder, the rope as a dotted line, a knot at the end.
+  function drawSwings() {
+    for (const sw of game.swings || []) {
+      ctx.fillStyle = C64[K.GREY];
+      ctx.fillRect(S(sw.ax - 2), SY(sw.ay), 4, 2);
+      const steps = Math.ceil(sw.len / 2);
+      ctx.fillStyle = C64[K.ORANGE];
+      for (let i = 1; i <= steps; i++) {
+        const k = i / steps;
+        ctx.fillRect(S(sw.ax + (sw.ex - sw.ax) * k) - 1, SY(sw.ay + (sw.ey - sw.ay) * k), 2, 1);
+      }
+      ctx.fillStyle = C64[K.BROWN];
+      ctx.fillRect(S(sw.ex) - 2, SY(sw.ey), 4, 2);
     }
   }
 
@@ -3694,6 +3728,7 @@
     if (game.endless) { ctx.beginPath(); ctx.rect(OX, OY + 16, SCREEN_W, SCREEN_H - 16); ctx.clip(); }
     ctx.translate(0, scroll);
     drawLevel();
+    drawSwings();
     drawBolts();
     drawCrawlers();
     // the screen's edges join up: near one, the robot (and its ghost) also shows

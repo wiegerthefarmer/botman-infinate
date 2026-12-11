@@ -353,3 +353,27 @@ test('rules 12 crawlers patrol their whole run, still at most two on separate fl
   }
   assert.ok(widened > 0);
 });
+
+test('rules 13 swinging ropes hang over wide gaps with girder to land on and hang from', () => {
+  let count = 0;
+  for (let level = 1; level <= 20; level++) {
+    for (let seed = 0; seed < 10; seed++) {
+      const lv = L.generateLevel(level, seed * 101 + level, 13);
+      for (const sw of lv.swings || []) {
+        count++;
+        assert.ok(level >= 2);
+        const w = sw.to - sw.from + 1;
+        assert.ok(w >= 6 && w <= 7, 'wider than a jump');
+        for (let x = sw.from; x <= sw.to; x++) assert.ok(!lv.solid[sw.row][x]);
+        assert.ok(lv.solid[sw.row][sw.from - 1] && lv.solid[sw.row][sw.to + 1]);
+        assert.ok(lv.solid[sw.ay / L.TILE - 1][Math.floor(sw.ax / L.TILE)], 'hangs from girder');
+        // the end swings to within 2px of each edge
+        const reach = sw.len * Math.sin(sw.amp);
+        assert.ok(sw.ax - reach <= sw.from * L.TILE + 2 && sw.ax + reach >= (sw.to + 1) * L.TILE - 2);
+      }
+    }
+  }
+  assert.ok(count > 20);
+  // rules 12 levels have none
+  assert.ok(L.generateLevel(6, 12345, 12).swings === undefined || L.generateLevel(6, 12345, 12).swings.length === 0);
+});
