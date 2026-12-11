@@ -57,7 +57,7 @@ designs are original.
   title: NEW CHALLENGER!
 - **Beat the best:** online, HI during play is the best score anyone has posted on
   that run code. Beating it brings a celebration and a free life.
-- **Title tunes change:** after a minute and a half on the title, the robot comes
+- **Title tunes change:** every minute on the title, the robot comes
   apart, the next tune starts, and the robot rises again with its opening.
 - **Saving a run:** SAVE AND QUIT on the pause menu sets the run aside; CONTINUE
   SAVED RUN on the title brings it back exactly where it was. The game replays your

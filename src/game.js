@@ -1848,9 +1848,9 @@
         game.titleTime += dt;
         game.tuneShown = Math.max(0, game.tuneShown - dt);
         if (hit('KeyT')) playNextTune();
-        // after a minute and a half on the same tune: the robot comes apart, then
+        // after a minute on the same tune (on any menu question): the robot comes apart, then
         // the next tune starts and it rises again with that tune's opening
-        if (game.titleTime > TITLE_SWAP && game.menu.step === 'mode' && game.titleSwapAt === undefined) { game.titleSwapAt = game.titleTime; sound.sfx('clank'); }
+        if (game.titleTime > TITLE_SWAP && game.titleSwapAt === undefined) { game.titleSwapAt = game.titleTime; sound.sfx('clank'); }
         if (game.titleSwapAt !== undefined && game.titleTime - game.titleSwapAt > 1.3) { game.titleSwapAt = undefined; playNextTune(); }
         game.titleIdle = anyPressed ? 0 : game.titleIdle + dt;
         updateMenu();
@@ -2607,7 +2607,7 @@
   // 0.12s a row): the robot rises out of the bar a third at a time on do, mi and
   // so, holds its arms wide while the chord rings, and sets off when the tune does.
   const TITLE_NOTES = [0.48, 1.56, 2.64], TITLE_MAIN = 4.2;
-  const TITLE_SWAP = 90; // seconds on one tune before the robot falls apart and the next begins
+  const TITLE_SWAP = 60; // seconds on one tune before the robot falls apart and the next begins
   const BAR_SPAN = (BANNER_R + 1 - BANNER_L) * 8 - 24; // how far along the bar it can go
 
   // Its routine is made up as it goes, from its real moves, so no two visits to
