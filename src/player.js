@@ -101,6 +101,8 @@
     const w = env.W * env.TILE;
     return ((x % w) + w) % w;
   }
+  // Four steps to a stride: one leg out, passing, the other out, passing.
+  const WALK_CYCLE = ['walk1', 'walk2', 'walk3', 'walk2'];
   function clampX(env, x) {
     return Math.max(PW / 2, Math.min(env.W * env.TILE - PW / 2, x));
   }
@@ -235,7 +237,8 @@
         p.y += dy;
         p.jumpStep++;
         // Feet just under a floor: climb up onto it.
-        if (p.jumpDir) {
+        {
+          // (straight up too: reach a floor's edge and the robot climbs onto it)
           const ledge = ledgeAbove(env, p.x, p.y);
           if (ledge >= 0) { startLedge(p, ledge, 0); p.fireLatch = false; ev.push('catch'); break; }
         }
@@ -381,6 +384,7 @@
 
   function walkStep(p, dir, env, ev) {
     p.face = dir;
+    p.walkCycle = ((p.walkCycle || 0) + 1) % 4;
     p.x = wrapX(env, p.x + STEP_X * dir);
     p.walkPhase ^= 1;
     p.state = 'walk';
@@ -391,7 +395,7 @@
   // Which drawing to show: name, mirrored?, quarter-turns of rotation.
   function pose(p) {
     switch (p.state) {
-      case 'walk': return { name: p.walkPhase ? 'walk1' : 'walk2', flip: p.face < 0, rot: 0 };
+      case 'walk': return { name: WALK_CYCLE[(p.walkCycle || 0) % 4], flip: p.face < 0, rot: 0 };
       case 'ledge': return { name: p.walkPhase ? 'rope2' : 'rope1', flip: false, rot: 0 }; // same hand-over-hand climb as a chain
       case 'climb':
         if (p.ladder && p.ladder.rope) return { name: p.climbPhase ? 'rope2' : 'rope1', flip: false, rot: 0 };

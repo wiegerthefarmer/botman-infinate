@@ -274,7 +274,7 @@
   // sample per frame of play (level, position, pose), so a later attempt at the
   // same code can race it. A few codes are kept, the most recent first.
   const MAX_GHOSTS = 8;
-  const GHOST_POSES = ['', 'stand', 'walk1', 'walk2', 'climbA', 'climbB', 'climbC', 'leap', 'arrive', 'rope1', 'rope2', 'pole', 'lie1', 'lie2', 'cheer'];
+  const GHOST_POSES = ['', 'stand', 'walk1', 'walk2', 'climbA', 'climbB', 'climbC', 'leap', 'arrive', 'rope1', 'rope2', 'pole', 'lie1', 'lie2', 'cheer', 'walk3'];
   function loadGhosts() {
     try { const g = JSON.parse(localStorage.getItem('botman.ghosts') || '[]'); return Array.isArray(g) ? g : []; } catch (e) { return []; }
   }
@@ -2234,10 +2234,13 @@
   // the title look the same: walks of any length either way, blinks, looks round,
   // running jumps, jumping jacks, cheers, lying flat, and now and then a trip into
   // a spinning tumble and a daze.
-  function titleMoves(rnd, x0) {
+  function titleMoves(rnd, x0, first) {
     const moves = [];
     let x = x0, t = 0;
     const add = (m) => { moves.push({ ...m, t0: t, x0: x }); t += m.time; x += m.dx || 0; };
+    // first it runs the length of the bar (about game speed 5: twelve steps a
+    // second), and only at the far end starts showing off
+    if (first) { const steps = Math.floor((BAR_SPAN - x) / 4); add({ kind: 'walk', dir: 1, steps, time: steps / 12, dx: steps * 4 }); }
     const JUMP = Player.JUMP_DX.reduce((a, b) => a + b, 0);
     const room = (dir) => (dir > 0 ? BAR_SPAN - x : x);
     for (let n = 0; n < 12; n++) {
@@ -2285,7 +2288,7 @@
       return;
     }
     // the routine, made up a dozen moves at a time and carried on from where it got to
-    const tb = game.titleBot || (game.titleBot = { from: TITLE_MAIN, part: titleMoves(Math.random, 0) });
+    const tb = game.titleBot || (game.titleBot = { from: TITLE_MAIN, part: titleMoves(Math.random, 0, true) });
     while (t >= tb.from + tb.part.length) { tb.from += tb.part.length; tb.part = titleMoves(Math.random, tb.part.end); }
     const lt = t - tb.from;
     const m = tb.part.moves.find((mv) => lt < mv.t0 + mv.time) || tb.part.moves[tb.part.moves.length - 1];
@@ -2295,7 +2298,7 @@
     if (m.kind === 'walk') {
       const step = Math.min(m.steps - 1, Math.floor(u * m.steps));
       x = m.x0 + m.dir * 4 * (step + 1);
-      name = step % 2 ? 'walk1' : 'walk2';
+      name = ['walk1', 'walk2', 'walk3', 'walk2'][step % 4];
     } else if (m.kind === 'jump') {
       const k = Math.min(Player.JUMP_DY.length - 1, Math.floor(u * Player.JUMP_DY.length));
       for (let i = 0; i <= k; i++) { lift -= Player.JUMP_DY[i]; x += m.dir * Player.JUMP_DX[i]; }
