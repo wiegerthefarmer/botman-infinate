@@ -625,25 +625,54 @@
   }
 
   // Level 1 (rules 4): always the same, built by hand, so it can be learned by heart
-  // and played again and again. Ladders and ropes, a pole, a ledge, a couple of
-  // floors that drop away. Columns and rows are tiles; floors are rows 24, 19, 14,
-  // 9 and 4.
+  // and played again and again. Mirrored left and right, with a tall ladder up the
+  // middle to a dip in the top floor, two little hills, ropes down both sides and a
+  // pair of floors that drop away. The map is rows 4 to 24, '=' a girder; the
+  // sides of any step up or down are drawn sloped.
   const FIRST_SHIFT = {
-    gaps: { 4: [[18, 20]], 9: [[8, 9], [30, 31]], 14: [[20, 22]], 19: [[12, 13], [27, 28]] },
-    ledges: [[21, 15, 19], [7, 4, 7]],                       // row, from, to
-    ladders: [[6, 19, 24], [33, 19, 24], [24, 14, 19], [4, 9, 14], [35, 9, 14], [14, 4, 9], [26, 4, 9]], // x, top, bottom
-    chains: [[10, 14, 17], [17, 9, 12], [34, 4, 8]],         // x, top (the girder it hangs from), bottom
-    poles: [[30, 14, 19]],
-    bolts: [[9, 24], [20, 24], [37, 24], [3, 19], [17, 21], [36, 19], [1, 14], [28, 14], [12, 9], [38, 9], [6, 7], [22, 4], [37, 4]], // x, girder row
-    traps: [[8, 9, 21, 23], [7, 14, 13, 15]],               // bolt, row, from, to: those floors drop when it's taken
-    start: { x: 2, row: 24 },
+    map: [
+      '============                ============', //  4: the top floor dips in the middle
+      '            =              =            ', //  5
+      '             ==============             ', //  6
+      '                                        ', //  7
+      '                                        ', //  8
+      '===============          ===============', //  9
+      '                                        ', // 10
+      '                                        ', // 11
+      '                                        ', // 12
+      '            ======    ======            ', // 13: two little hills
+      '============      ====      ============', // 14
+      '                                        ', // 15
+      '                                        ', // 16
+      '                                        ', // 17
+      '                                        ', // 18
+      '============  ============  ============', // 19
+      '                                        ', // 20
+      '                                        ', // 21
+      '                                        ', // 22
+      '                                        ', // 23
+      '========================================', // 24
+    ],
+    ladders: [[20, 6, 24], [10, 14, 19], [29, 14, 19], [5, 9, 14], [34, 9, 14], [8, 4, 9], [31, 4, 9]], // x, top, bottom
+    chains: [[2, 9, 12], [37, 9, 12], [7, 19, 22], [32, 19, 22]],      // x, the girder it hangs from, its end
+    poles: [],
+    bolts: [[2, 24], [37, 24], [4, 19], [35, 19], [17, 19], [22, 19], [1, 14], [38, 14], [14, 13], [25, 13],
+      [11, 9], [28, 9], [3, 4], [36, 4], [16, 6], [23, 6]],             // x, girder row
+    traps: [[4, 19, 14, 15], [5, 19, 24, 25]],                          // bolt, row, from, to: drops when it's taken
+    start: { x: 20, row: 24 },
   };
   function firstShift(seed) {
     const L = FIRST_SHIFT, d = difficultyV4(1, seed);
     const solid = Array.from({ length: H }, () => new Array(W).fill(false));
-    for (const r of FLOORS) for (let x = 0; x < W; x++) solid[r][x] = true;
-    for (const [r, list] of Object.entries(L.gaps)) for (const [a, b] of list) for (let x = a; x <= b; x++) solid[r][x] = false;
-    const ledges = L.ledges.map(([row, from, to]) => { for (let x = from; x <= to; x++) solid[row][x] = true; return { row, from, to }; });
+    L.map.forEach((line, i) => { for (let x = 0; x < W; x++) solid[4 + i][x] = line[x] === '='; });
+    // a girder with an empty space beside it and a girder one row down there is the
+    // top of a step: drawn as a slope
+    const ramps = [];
+    for (let r = 2; r < H - 1; r++) for (let c = 0; c < W; c++) {
+      if (!solid[r][c]) continue;
+      if (c > 0 && !solid[r][c - 1] && solid[r + 1][c - 1]) ramps.push({ r, c, slope: 1 });
+      else if (c < W - 1 && !solid[r][c + 1] && solid[r + 1][c + 1]) ramps.push({ r, c, slope: -1 });
+    }
     const ladders = [
       ...L.ladders.map(([x, top, bottom]) => ({ x, top, bottom })),
       ...L.chains.map(([x, top, bottom]) => ({ x, top, bottom, rope: true })),
@@ -651,11 +680,11 @@
     ];
     return {
       level: 1, seed, W, H, TILE, FLOORS, style: 'classic', name: 'FIRST SHIFT',
-      solid, ladders, ledges, lifts: [], crawlers: [], start: { ...L.start },
+      solid, ladders, ledges: [], lifts: [], crawlers: [], start: { ...L.start },
       bolts: L.bolts.map(([x, r]) => ({ x, row: r - 1, floor: r })),
       effects: L.traps.map(([bolt, row, from, to]) => ({ bolt, type: 'vanish', row, from, to })),
       sparkInterval: d.sparkInterval, sparkSpeed: d.sparkSpeed, maxSparks: d.maxSparks,
-      rules: 4, stones: false, stoneInterval: d.stoneInterval, stoneSpeed: d.stoneSpeed, bonus: false, ropesOnly: false, ramps: [],
+      rules: 4, stones: false, stoneInterval: d.stoneInterval, stoneSpeed: d.stoneSpeed, bonus: false, ropesOnly: false, ramps,
     };
   }
 

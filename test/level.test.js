@@ -18,6 +18,7 @@ test('no gap is wider than the player can jump, and the bottom floor is whole', 
   for (let n = 1; n <= 300; n++) {
     const lv = L.generateLevel(n);
     assert.ok(lv.solid[L.FLOORS[0]].every(Boolean));
+    if (n === 1) continue; // level 1 is built by hand, open in the middle for its big ladder
     for (const r of L.FLOORS) {
       let run = 0;
       const lifts = lv.lifts || [];
@@ -177,7 +178,10 @@ test('rules 4: level 1 is always the same hand-built level, with ladders and rop
   assert.deepStrictEqual(a.ladders, b.ladders);
   assert.strictEqual(a.name, 'FIRST SHIFT');
   assert.ok(L.validate(a));
-  assert.ok(a.ladders.some((l) => l.rope) && a.ladders.some((l) => !l.rope && !l.pole) && a.ladders.some((l) => l.pole));
+  assert.ok(a.ladders.some((l) => l.rope) && a.ladders.some((l) => !l.rope && !l.pole));
+  assert.ok(a.ramps.length >= 4, 'sloped girders');
+  // mirrored: every girder has its twin on the other side
+  for (let r = 0; r < L.H; r++) for (let c = 0; c < L.W; c++) assert.strictEqual(a.solid[r][c], a.solid[r][L.W - 1 - c], 'row ' + r + ' col ' + c);
   assert.ok(a.effects.some((e) => e.type === 'vanish'), 'floors that drop away');
   // earlier rules keep their own level 1, made from the seed
   assert.notDeepStrictEqual(L.generateLevel(1, 1, 3).solid, L.generateLevel(1, 987654321, 3).solid);

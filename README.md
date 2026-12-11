@@ -143,8 +143,9 @@ of girder that drops when its bolt is taken) turn up from the first level:
 - **ropes:** not a ladder in sight: up by the chains, down by the poles. (Most other
   levels mix ropes in with their ladders.)
 
-**Level 1** is always the same, built by hand: ladders and ropes, a pole, a ledge and
-two floors that drop away when their bolts are taken. It's meant to be learned by
+**Level 1** is always the same, built by hand and mirrored left and right: a tall
+ladder up the middle to a dip in the top floor, sloping girders, two little hills,
+ropes down both sides, and two floors that drop away when their bolts are taken. It's meant to be learned by
 heart and played again and again, a nod to the first level of the old cartridge
 (though its layout is this game's own).
 - **traps:** some bolts are booby-trapped, so collecting one drops a nearby stretch
