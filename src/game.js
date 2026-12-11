@@ -740,7 +740,7 @@
     try { game.runsPlayed = Number(localStorage.getItem('botman.runs')) || 0; if (!replay && !practice) localStorage.setItem('botman.runs', String(++game.runsPlayed)); } catch (e) { game.runsPlayed = 99; }
     game.players = speeds.slice(0, lava ? 1 : 4).map((speed) => ({ score: 0, lives: 3, level: 1, speed, got: null }));
     game.crewBolts = 0; game.crewTransfers = []; game.pointsFlash = 0;
-    game.upgrades = { shields: 0, shieldsBought: 0, boots: 0, rotor: 0, livesSalvaged: 0 };
+    game.upgrades = { shields: 0, shieldsBought: 0, boots: 0, bootsBought: 0, rotor: 0, rotorsBought: 0, livesSalvaged: 0 };
     game.summaryQuit = false;
     game.repair = null; game.repairHold = 0;
     game.hazardDeath = null; game.zoom = null;
@@ -2376,9 +2376,11 @@
         shop.message = 'SHIELD CHARGE FITTED';
       } else if (shop.choice === 1) {
         upgrades.boots++;
+        upgrades.bootsBought++;
         shop.message = 'JUMP BOOTS UPGRADED';
       } else {
         upgrades.rotor++;
+        upgrades.rotorsBought++;
         shop.message = 'HOLD JUMP TO GLIDE';
       }
     }
@@ -3935,7 +3937,7 @@
         if (game.ghost && !game.replay) { centre('GHOST: ' + game.ghost.name + ' ' + pad(game.ghost.score, 6), 16, K.LGREY); }
         break;
       case 'clear':
-        box([11, 13]);
+        box([10.5, 13.5], false, K.LBLUE);
         if (game.bonusStage) {
           const allBolts = game.bonusStage.result === 'clear';
           centre(allBolts ? 'EVERY BOLT!' : "TIME'S UP", 11, K.YELLOW);
@@ -3946,24 +3948,36 @@
         }
         break;
       case 'replayEnd':
-        box([11, 12]);
+        box([10.5, 12.5], false, K.LBLUE);
         centre('END OF REPLAY', 11, K.YELLOW);
         break;
       case 'over': {
         const n = game.players.length;
         const summary = game.run.rules >= 10 && !game.practice;
-        box([9, summary ? 20 + n : 14 + n], summary);
+        // the summary lists only what was used: the equipment bought as icons
+        const upgrades = game.upgrades;
+        const kit = summary ? [['shield', upgrades.shieldsBought || 0], ['boots', upgrades.bootsBought || 0], ['rotor', upgrades.rotorsBought || 0]].filter(([, k]) => k > 0) : [];
+        // (a row and a half apart, like the pause menu)
+        let row = 11.5 + n;
+        const next = () => (row += 1.5);
+        const kitRow = kit.length ? next() : null;
+        const salvageRow = summary && upgrades.livesSalvaged > 0 ? next() : null;
+        const boltsRow = summary ? next() : null;
+        const pressRow = row + 2;
+        box([8.5, pressRow + 0.5], true, K.LBLUE);
         centre(summary ? 'RUN SUMMARY' : 'GAME OVER', 9, K.LRED);
         game.players.forEach((P, i) => centre((n > 1 ? 'PLAYER #' + (i + 1) + '  ' : '') + pad(P.score, 6) + (game.endless ? '  FLOORS ' + pad(game.endless.climbed, 3) : '  LEVEL ' + pad(P.level, 2)), 11 + i, n > 1 ? lookOf(i).body : K.WHITE));
-        if (summary) {
-          const upgrades = game.upgrades;
-          centre('SHIELDS BOUGHT ' + upgrades.shieldsBought, 13 + n, K.CYAN);
-          centre('JUMP BOOTS LEVEL ' + upgrades.boots, 14 + n, K.CYAN);
-          centre('ROTOR LEVEL ' + upgrades.rotor, 15 + n, K.CYAN);
-          centre('LIVES SALVAGED ' + upgrades.livesSalvaged, 16 + n, K.CYAN);
-          centre('BOLTS LEFT ' + game.crewBolts, 17 + n, K.WHITE);
+        if (kitRow !== null) {
+          const each = 36, x0 = OX + Math.floor((SCREEN_W - (kit.length * each - 10)) / 2);
+          kit.forEach(([kind, k], i) => {
+            const x = x0 + i * each;
+            window.Gfx.kitIcon(ctx, kind, x, OY + kitRow * 8, { level: kind === 'boots' ? Math.min(k, 3) : 1 });
+            text(ctx, 'X' + k, x + 10, OY + kitRow * 8, K.WHITE);
+          });
         }
-        if (game.timer <= 0 && Math.floor(game.time * 2) % 2 === 0) centre('PRESS FIRE', (summary ? 19 : 13) + n, K.LGREEN);
+        if (salvageRow !== null) centre('LIVES SALVAGED ' + upgrades.livesSalvaged, salvageRow, K.CYAN);
+        if (boltsRow !== null) centre('BOLTS LEFT ' + game.crewBolts, boltsRow, K.WHITE);
+        if (game.timer <= 0 && Math.floor(game.time * 2) % 2 === 0) centre('PRESS FIRE', pressRow, K.LGREEN);
         break;
       }
     }
