@@ -691,7 +691,7 @@
     const s = game.lv.start;
     for (const k of Object.keys(player)) delete player[k];
     Object.assign(player, Player.create(s.x * TILE + TILE / 2, s.row * TILE, s.x < W / 2 ? 1 : -1, arriving), { stepCount: 0, climbNote: 0, damagedLegs });
-    game.repairHold = 0; game.repairNeedsRelease = false; game.shieldGrace = 0;
+    game.repairHold = 0; game.repairNeedsRelease = false; game.shieldGrace = 0; game.newBot = false;
     // Where each part of the robot flies in from when it assembles.
     player.pieceStarts = PIECES.map(() => {
       const a = Math.random() * Math.PI * 2, d = 70 + Math.random() * 90;
@@ -1804,6 +1804,7 @@
 
   function startDying() {
     game.state = 'dying';
+    game.deathAt = game.time; // (the Bot Bay sends the next bot up from here)
     game.timer = 30; // safety net; normally the death animation ends it
     sound.sfx('boing');
     // the last life: the view closes in on the robot as it goes (it's a big deal)
@@ -2552,6 +2553,8 @@
             if (game.endless) endlessRespawn();
             spawnPlayer(true);
             game.state = 'play';
+            game.newBot = true;
+            aimPieces();
           } else {
             loadTurn(next); // next player's turn, on their own level with their own bolts
             startLevel(game.level, game.players[next].got);
@@ -3100,12 +3103,13 @@
     if (clock > 16 && head) { const ring = dazeRing(head.x, head.y - 4, clock); ring(false); ring(true); }
   }
 
-  function drawAssembly(p, clock, apart) {
-    if (game.state !== 'play' && !apart) return; // parts start flying once play begins
-    const look = myLook();
-    const img = sprite('stand', look.body, look.trim);
+  // Where each part of an assembling robot is: its piece of the sprite, where it
+  // is on the way in, and t (1 when it has landed).
+  function piecesAt(p, clock) {
+    const img = sprite('stand', myLook().body, myLook().trim);
     const fx = p.x - img.width / 2, fy = p.y - img.height;
     const { stagger, flight } = Player.ASSEMBLY;
+    const out = [];
     PIECES.forEach(([sx, sy, w, h], k) => {
       const t = (clock - k * stagger) / flight;
       if (t < 0) return;
@@ -3115,7 +3119,43 @@
       const bow = st.arc * Math.sin(Math.PI * e);   // swing in on a curve
       const ox = st.dx * (1 - e) - (st.dy / len) * bow;
       const oy = st.dy * (1 - e) + (st.dx / len) * bow;
-      const dx = S(fx + sx + ox), dy = SY(fy + sy + oy);
+      out.push({ k, sx, sy, w, h, t, x: fx + sx + ox, y: fy + sy + oy });
+    });
+    return out;
+  }
+
+  // A bot sent up after a death comes out of the Bot Bay's hatch: its parts are
+  // aimed from there (wherever the crew's rooms are drawn) to where it appears.
+  function aimPieces() {
+    const hatch = window.Crew.hatch();
+    const rect = view.getBoundingClientRect();
+    if (!hatch || !rect.width) return;
+    const hx = (hatch.x - rect.left) * SCREEN_W / rect.width, hy = (hatch.y - rect.top) * SCREEN_H / rect.height;
+    const scroll = game.endless ? Math.round(game.endless.scroll) : 0;
+    const img = sprite('stand', myLook().body, myLook().trim);
+    player.pieceStarts = PIECES.map(([sx, sy]) => ({
+      dx: hx - (player.x - img.width / 2 + sx), dy: hy - (player.y - img.height + sy + scroll), arc: (Math.random() - 0.5) * 30,
+    }));
+  }
+
+  // The parts of a new bot still on their way, in the window's pixels, for the
+  // crew to draw where they cross outside the game screen.
+  function flyingParts() {
+    const rect = view.getBoundingClientRect();
+    if (!rect.width || !player.pieceStarts) return null;
+    const scale = rect.width / SCREEN_W, scroll = game.endless ? Math.round(game.endless.scroll) : 0;
+    return piecesAt(player, Player.pose(player).clock ?? Player.ASSEMBLED).filter((pc) => pc.t < 1).map((pc) => ({
+      sx: pc.sx, sy: pc.sy, w: pc.w, h: pc.h, scale,
+      x: rect.left + pc.x * scale, y: rect.top + (pc.y + scroll) * scale,
+    }));
+  }
+
+  function drawAssembly(p, clock, apart) {
+    if (game.state !== 'play' && !apart) return; // parts start flying once play begins
+    const img = sprite('stand', myLook().body, myLook().trim);
+    const { flight } = Player.ASSEMBLY;
+    piecesAt(p, clock).forEach(({ sx, sy, w, h, t, x, y }) => {
+      const dx = S(x), dy = SY(y);
       ctx.drawImage(img, sx, sy, w, h, dx, dy, w, h);
       if (t >= 1 && t < 1 + 6 / flight && !apart) { // a spark where it clanks into place
         ctx.fillStyle = C64[K.WHITE];
@@ -3187,6 +3227,15 @@
     return null;
   }
 
+  // Seconds since a death that a spare bot will replace (the Bot Bay sends it up
+  // and the status line says it's coming), or null.
+  function botInbound() {
+    if (game.state !== 'dying' || game.lives <= 0 || game.bonusStage || game.hazardDeath || game.deathAt === undefined) return null;
+    const age = game.time - game.deathAt;
+    return age >= INBOUND_AFTER ? age : null;
+  }
+  const INBOUND_AFTER = 0.6; // (a fall that might still be caught gets a moment first)
+
   function drawHud() {
     text(ctx, 'SCORE ' + pad(game.score, 6), OX, OY, K.WHITE);
     if (game.players.length > 1) text(ctx, 'PLAYER ' + (game.cur + 1), OX + 16 * 8, OY, myLook().body);
@@ -3204,9 +3253,10 @@
     // (on a bonus stage, the clock instead of the level's name)
     const clock = game.bonusStage ? 'BONUS  TIME ' + pad(Math.ceil(game.bonusStage.time), 2) : null;
     const mid = watchingReplay() ? 'REPLAY ' + (game.replay.paused ? REPLAY_RATES[game.replay.rate] : replayRate()) + 'X' : clock || game.lv.name;
-    const beat = game.hiFlash > 0, extra = beat || game.lifeFlash > 0 || game.pointsFlash > 0;
+    const inbound = botInbound() !== null || (game.newBot && player.state === 'arrive');
+    const beat = game.hiFlash > 0, extra = beat || game.lifeFlash > 0 || game.pointsFlash > 0 || inbound;
     const shown = beat ? (Math.floor(game.time * 3) % 2 ? 'NEW HIGH SCORE!' : '+1 LIFE!')
-      : game.lifeFlash > 0 ? 'EXTRA LIFE!' : extra ? 'BAY FULL +' + BOT_POINTS : mid;
+      : game.lifeFlash > 0 ? 'EXTRA LIFE!' : game.pointsFlash > 0 ? 'BAY FULL +' + BOT_POINTS : inbound ? 'NEW BOT INBOUND!' : mid;
     const alert = fallAlert();
     if (alert) { // rules 12: a hard landing ahead, or a tumble that can still be caught
       const col = Math.floor((10 + 33) / 2 - alert.text.length / 2);
@@ -3981,6 +4031,9 @@
       look: myLook(),
       lifeFlash: game.lifeFlash > 0,
       assembly: player.state === 'arrive' ? player.arriveClock / Player.ARRIVE_FRAMES : null,
+      inbound: botInbound() === null ? null : botInbound() - INBOUND_AFTER,
+      newBot: game.newBot && player.state === 'arrive',
+      flying: game.newBot && player.state === 'arrive' && game.state === 'play' ? flyingParts() : null,
       repairing: game.repair?.stage === 'install',
       rebuilding: (game.state === 'dying' && game.lives > 0) || player.state === 'arrive',
       x: player.x,

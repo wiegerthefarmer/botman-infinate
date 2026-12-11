@@ -322,10 +322,17 @@ old long replay text.
   Rules 12 keeps the limit of two but lets each patrol its whole girder run.
 - **The crew:** on a desktop, the crew's rooms stack to the right of the game;
   on a phone held upright, the game and controls sit at the bottom and the rooms
-  fill the space above in a 2x2 grid.
+  fill the space above in a 2x2 grid. On a phone held sideways, the stick and
+  Jump sit in the bottom corners, and the rooms stand two either side of the
+  game above them (small cards instead, if a screen is too small for rooms).
   Each bolt beams into the Bolt Store, drops down a chute to the Rebuild Bay
   and is pressed into the next bot, built up from the feet. A finished bot
   rides the lift to the Bot Bay, or is cashed in when the bay is full. In the
+  Bot Bay the next bot waits in the lift and the rest wait in storage: the
+  two together are the spare lives. When Botman is lost, the lift takes the
+  waiting bot up to the hatch and the status line flashes NEW BOT INBOUND!;
+  as it appears, its parts fly out of the hatch to where it stands, and the
+  next bot in storage steps into the lift. In the
   TV Room the crew watch a live close-up of Botman, and panic when he's in
   trouble. A display case in the Bolt Store shows what the current bot has
   fitted: shields, boots level and rotor level.
@@ -347,8 +354,7 @@ old long replay text.
   life again when you leave the store. The bot shows what it has: a blue
   outline for a shield, orange, red or yellow boots for each boots level, and
   a folded rotor on its head. The display case in the Bolt Store shows the
-  same, with counts. On a phone held sideways, the icons are on the Bot Bay
-  card.
+  same, with counts. (On the small cards, the icons are on the Bot Bay card.)
 
 ## Title screen and robot looks
 
