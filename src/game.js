@@ -1209,7 +1209,7 @@
     if (!keepMusic) playNextTune();
   }
 
-  const MODES = ['NEW RUN', 'DAILY RUN', 'ENDLESS LAVA', 'ENTER A RUN CODE', 'CHALLENGE A REPLAY', 'REPLAYS', 'HIGH SCORES', 'RESET THE C64', 'CONTINUE SAVED RUN'];
+  const MODES = ['RANDOM RUN', 'DAILY RUN', 'ENDLESS RUN', 'ENDLESS DAILY', 'ENTER A RUN CODE', 'CHALLENGE A REPLAY', 'REPLAYS', 'HIGH SCORES', 'RESET THE C64', 'CONTINUE SAVED RUN'];
   const modeCount = () => (loadSaved() ? MODES.length : MODES.length - 1);
   const menuRow = () => 24 - modeCount(); // the list ends on row 23, above the hint
 
@@ -1283,7 +1283,7 @@
     if (m.step === 'rcode') { updateReplayCodeEntry(m); return; }
     if (m.step === 'mode') {
       let pick = 0;
-      for (let n = 1; n <= modeCount(); n++) if (hit('Digit' + n, 'Numpad' + n)) pick = n;
+      for (let n = 1; n <= modeCount(); n++) if (hit('Digit' + (n % 10), 'Numpad' + (n % 10))) pick = n; // (0 picks the tenth)
       const row = clickRow();
       if (row >= menuRow() && row < menuRow() + modeCount()) { pick = row - menuRow() + 1; m.value = pick; delete pressed.Enter; }
       if (hit('ArrowUp', 'KeyW', 'ArrowLeft', 'KeyA')) { m.value = Math.max(1, m.value - 1); sound.sfx('climb', 60 + m.value); }
@@ -1295,13 +1295,15 @@
       if (pick === 1) m.run = Runs.newCode();
       if (pick === 2) m.run = Runs.dailyCode();
       // endless lava: one player, one life; straight to the speed question
-      if (pick === 3) { m.run = Runs.newCode(); m.lava = true; m.players = 1; m.step = 'speed'; m.cur = 0; m.value = m.speeds[0]; return; }
-      if (pick === 4) { m.step = 'code'; m.code = { letters: Array(8).fill(' '), pos: 0 }; return; }
-      if (pick === 5) { m.step = 'rcode'; m.rcode = { digits: Array(12).fill(' '), pos: 0 }; return; }
-      if (pick === 6) { openReplays(false); return; }
-      if (pick === 7) { showScores(Infinity, false, Online.on ? 'world' : 'local', true); return; }
-      if (pick === 8) { resetC64(); return; }
-      if (pick === 9) { continueRun(loadSaved()); return; }
+      // endless (lava): one player, one life; straight to the speed question.
+      // The daily one climbs today's tower, the same for everyone.
+      if (pick === 3 || pick === 4) { m.run = pick === 4 ? Runs.dailyCode() : Runs.newCode(); m.lava = true; m.players = 1; m.step = 'speed'; m.cur = 0; m.value = m.speeds[0]; return; }
+      if (pick === 5) { m.step = 'code'; m.code = { letters: Array(8).fill(' '), pos: 0 }; return; }
+      if (pick === 6) { m.step = 'rcode'; m.rcode = { digits: Array(12).fill(' '), pos: 0 }; return; }
+      if (pick === 7) { openReplays(false); return; }
+      if (pick === 8) { showScores(Infinity, false, Online.on ? 'world' : 'local', true); return; }
+      if (pick === 9) { resetC64(); return; }
+      if (pick === 10) { continueRun(loadSaved()); return; }
       m.step = 'players'; m.value = m.players;
       return;
     }
@@ -2195,20 +2197,20 @@
     for (let i = 0; i < name.length; i++) textAt(name[i], nc + i, 7, K.BLACK);
 
     const m = game.menu;
-    centre('(C) 2026', 11, K.CYAN);
-    if (game.tuneShown > 0 || game.titleTime < 4) textAt('TUNE ' + pad(game.tune, 3), 31, 11, K.GREY);
+    centre('(C) 2026', 10, K.CYAN);
+    if (game.tuneShown > 0 || game.titleTime < 4) textAt('TUNE ' + pad(game.tune, 3), 31, 10, K.GREY);
     const news = game.bestNews && game.time - game.bestNews.at < 12 ? game.bestNews : null;
-    if (news && !m.run) centre('NEW CHALLENGER! ' + news.name + ' ' + pad(news.score, 6), 12, BANNER[Math.floor(game.time * 10) % BANNER.length]);
-    else centre(m.run ? (m.lava ? 'LAVA  ' : '') + runLabel(m.run) : 'AN ENDLESS GIRDER CLIMB', 12, m.run ? K.YELLOW : K.CYAN);
+    if (news && !m.run) centre('NEW CHALLENGER! ' + news.name + ' ' + pad(news.score, 6), 11, BANNER[Math.floor(game.time * 10) % BANNER.length]);
+    else centre(m.run ? (m.lava ? 'LAVA  ' : '') + runLabel(m.run) : 'AN ENDLESS GIRDER CLIMB', 11, m.run ? K.YELLOW : K.CYAN);
     // the best score: the world's when that's higher than this device's own
     const best = game.scores[0], world = game.worldBest;
-    if (Online.on) centre('WORLD BEST ' + pad(world ? world.score : 0, 6) + (world ? ' ' + world.name : ''), 14, K.ORANGE);
-    else centre(best ? 'HI SCORE ' + pad(best.score, 6) + ' ' + best.name : 'HI SCORE ' + pad(0, 6), 14, K.ORANGE);
+    if (Online.on) centre('WORLD BEST ' + pad(world ? world.score : 0, 6) + (world ? ' ' + world.name : ''), 12, K.ORANGE);
+    else centre(best ? 'HI SCORE ' + pad(best.score, 6) + ' ' + best.name : 'HI SCORE ' + pad(0, 6), 12, K.ORANGE);
     if (Online.on) {
       const n = game.online;
-      if (n > 0) centre(n + (n === 1 ? ' PLAYER' : ' PLAYERS') + ' ONLINE NOW', 15, K.LGREEN);
+      if (n > 0) centre(n + (n === 1 ? ' PLAYER' : ' PLAYERS') + ' ONLINE NOW', 13, K.LGREEN);
       const names = (game.onlineNames || []).slice(0, 8);
-      if (n > 0 && names.length && menuRow() > 16) centre(names.map((x) => '*' + x).join(' '), 16, K.WHITE);
+      if (n > 0 && names.length && menuRow() > 14) centre(names.map((x) => '*' + x).join(' '), 14, K.WHITE);
     }
 
     // The questions. Answered ones show their number; the current one blinks.
@@ -2221,7 +2223,7 @@
     if (m.step === 'mode') {
       MODES.slice(0, modeCount()).forEach((label, i) => {
         const sel = m.value === i + 1;
-        const extra = i === 1 ? '  ' + Runs.dailyCode().slice(6) : '';
+        const extra = i === 1 || i === 3 ? '  ' + Runs.dailyCode().slice(6) : '';
         textAt((i + 1) + '  ' + label + extra, 8, menuRow() + i, sel ? K.YELLOW : K.LBLUE);
         if (sel) arrow(menuRow() + i);
       });
