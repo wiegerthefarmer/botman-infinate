@@ -197,6 +197,12 @@
       thud: { ad: 0x00, sr: 0x50, gate: 30, pw: 0x800, table: [...Array(14).fill({ w: PULSE, f: 2144 }), { w: PULSE, f: 1604 }] },
       slide: { ad: 0x00, sr: 0x90, table: [{ w: NOISE }], slide: -0.35 },
       twinkle: { ad: 0x00, sr: 0x99, gate: 30, table: [{ w: TRI }], arp: [0, 7, 12, 19, 24, 19, 12, 7] },
+      // endless hazards taking the robot
+      splash: { ad: 0x0a, sr: 0x00, gate: 26, table: [{ w: NOISE, f: 0x3000 }, { w: NOISE, f: 0x2400 }, { w: NOISE, f: 0x1a00 }, { w: NOISE, f: 0x1200 }, { w: NOISE, f: 0x0c00 }] },
+      sucked: { ad: 0x00, sr: 0xa0, gate: 60, table: [{ w: TRI }], slide: -0.7, vib: [2, 1.2, 4] },
+      zap: { ad: 0x00, sr: 0xa0, gate: 30, pw: 0x400, table: [{ w: NOISE, f: 0xc000 }, { w: PULSE }, { w: NOISE, f: 0xa000 }, { w: PULSE, n: 7 }], loop: true },
+      cough: { ad: 0x02, sr: 0x00, gate: 40, table: [{ w: NOISE, f: 0x1600 }, { w: NOISE, f: 0x1600 }, { w: 0 }, { w: 0 }, { w: 0 }, { w: NOISE, f: 0x1300 }, { w: NOISE, f: 0x1300 }, { w: 0 }, { w: 0 }, { w: 0 }, { w: NOISE, f: 0x1000 }] },
+      grab: { ad: 0x08, sr: 0x00, gate: 40, table: [{ w: SAW }], slide: -0.5, vib: [3, 0.6, 5] },
       die: {
         ad: 0x00, sr: 0xfa, gate: 48,
         table: [{ w: NOISE, n: 24 }, { w: NOISE, n: 12 }, { w: NOISE, n: 6 }, { w: SAW }], slide: -0.45, vib: [4, 0.8, 3],
@@ -221,6 +227,11 @@
       clank: { inst: 'clank', note: note('g3'), len: 6, voice: 0 },
       power: { inst: 'power', note: note('c4'), len: 40, voice: 2 },
       shot: { inst: 'shot', note: 0, len: 18, voice: 2 },
+      splash: { inst: 'splash', note: 0, len: 40, voice: 1 },
+      sucked: { inst: 'sucked', note: note('c6'), len: 80, voice: 1 },
+      zap: { inst: 'zap', note: note('c5'), len: 40, voice: 1 },
+      cough: { inst: 'cough', note: 0, len: 50, voice: 1 },
+      grab: { inst: 'grab', note: note('c3'), len: 50, voice: 1 },
     };
 
     // ---------------------------------------------------------------- songs

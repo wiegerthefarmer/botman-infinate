@@ -432,6 +432,25 @@
   // its own colours, so the styles meet at the floor they share.
   // Rows above the screen wait in `above` (above[0] is the row just over the top).
   const endlessSeed = (k) => Runs.levelSeed(game.run.seed, 1000 + k);
+  // What rises from below: one hazard a day, chosen by the run code, so everyone
+  // climbing today's tower faces the same one.
+  const HAZARDS = [
+    { id: 'lava', name: 'LAVA', intro: 'THE LAVA IS RISING! CLIMB!', die: 'crash' },
+    { id: 'water', name: 'FLOOD', intro: 'THE FLOOD IS RISING! CLIMB!', die: 'splash' },
+    { id: 'hole', name: 'BLACK HOLE', intro: 'THE BLACK HOLE GROWS! CLIMB!', die: 'sucked' },
+    { id: 'volts', name: 'CURRENT', intro: 'THE CURRENT IS RISING! CLIMB!', die: 'zap' },
+    { id: 'gas', name: 'POISON GAS', intro: 'THE GAS IS RISING! CLIMB!', die: 'cough' },
+    { id: 'hell', name: 'HELL', intro: 'HELL REACHES UP! CLIMB!', die: 'grab' },
+  ];
+  const hazardFor = (code) => HAZARDS[Runs.levelSeed(Runs.runSeed(code), 999) % HAZARDS.length];
+  // Hell's hands: six of them, each reaching up out of the surface now and then
+  // (on the play clock, so replays match) and pulling down whatever it catches.
+  const HANDS = 6, HAND_REACH = 30;
+  function handReach(i) {
+    const e = game.endless, period = 150 + i * 37, t = (e.tick + i * 67) % period;
+    const up = t < 60 ? Math.sin((t / 60) * Math.PI) : 0;
+    return { x: 16 + ((i * 53 + (game.run.seed % 40)) % 288), reach: Math.round(up * HAND_REACH) };
+  }
   const LEVEL_ROWS = Level.FLOORS[0] - Level.FLOORS[Level.FLOORS.length - 1]; // 20: one level's climb
   const FLOOR_ROWS = Level.FLOORS[0] - Level.FLOORS[1];                       // 5: one floor
   function loadLevel(n, seed, got) {
@@ -465,7 +484,7 @@
       start: { x: 0, row: H - 1 }, seed: endlessSeed(1), name: '', sparkInterval: 5, sparkSpeed: 33, maxSparks: 1,
     };
     game.bolts = []; game.crawlers = []; game.lifts = []; game.liftClock = 0;
-    game.endless = { climbed: 0, risen: 0, lavaY: SCREEN_H + 24, scroll: 0, wait: 3, above: [], levels: [] };
+    game.endless = { climbed: 0, risen: 0, lavaY: SCREEN_H + 24, scroll: 0, wait: 3, above: [], levels: [], tick: 0, hazard: hazardFor(game.run.code) };
     endlessAdd(1, 0);
     endlessAdd(2, -LEVEL_ROWS);
     game.lv.start = game.endless.levels[0].lv.start;
@@ -523,22 +542,83 @@
     }
     endlessHere();
     // touching the lava is the end
-    if (Player.alive(player) && player.y - 2 > e.lavaY) { sound.sfx('crash'); if (Player.kill(player, 'lava')) startDying(); }
+    e.tick++;
+    let caught = Player.alive(player) && player.y - 2 > e.lavaY;
+    if (!caught && Player.alive(player) && e.hazard.id === 'hell') {
+      for (let i = 0; i < HANDS; i++) {
+        const h = handReach(i);
+        if (h.reach > 4 && Math.abs(player.x - h.x) <= 5 && player.y > e.lavaY - h.reach + 2) caught = true;
+      }
+    }
+    if (caught) { sound.sfx(e.hazard.die); if (Player.kill(player, 'lava')) startDying(); }
   }
+  // What rises from below, drawn in 4-pixel strips like the C64's wide pixels.
   function drawLava() {
     const e = game.endless;
     if (!e) return;
     const top = Math.round(e.lavaY + e.scroll);
-    if (top >= SCREEN_H) return;
-    const t = game.time;
-    for (let y = Math.max(16, top - 3); y < SCREEN_H; y++) {
+    const kind = e.hazard.id, t = game.time;
+    if (kind === 'hell') drawHands(top);
+    if (top >= SCREEN_H + 4) return;
+    const put = (x, y, c) => { ctx.fillStyle = C64[c]; ctx.fillRect(OX + x, OY + y, 4, 1); };
+    const noise = (x, y, n) => ((Math.imul(x * 73856093 ^ y * 19349663 ^ n * 83492791, 2654435761) >>> 0) % 1000) / 1000;
+    for (let y = Math.max(16, top - 8); y < SCREEN_H; y++) {
       for (let x = 0; x < SCREEN_W; x += 4) {
-        const surf = top + Math.round(Math.sin(x / 14 + t * 3) * 1.5 + Math.sin(x / 5 - t * 5));
+        let surf;
+        if (kind === 'water') surf = top + Math.round(Math.sin(x / 22 + t * 1.6) * 2);
+        else if (kind === 'gas') surf = top + Math.round(Math.sin(x / 31 + t * 0.7) * 4 + Math.sin(x / 11 - t * 1.1) * 2);
+        else if (kind === 'volts') surf = top + Math.round((noise(x >> 2, 0, Math.floor(t * 12)) - 0.5) * 6);
+        else if (kind === 'hole') surf = top + Math.round(Math.sin(x / 9 + t * 2) * 1);
+        else surf = top + Math.round(Math.sin(x / 14 + t * 3) * 1.5 + Math.sin(x / 5 - t * 5));
         if (y < surf) continue;
-        const k = (y - surf + Math.floor(Math.sin((x + y * 3) / 9 + t * 4) * 2)) | 0;
-        ctx.fillStyle = C64[k < 2 ? K.YELLOW : k < 6 ? K.ORANGE : (x / 4 + y + Math.floor(t * 6)) % 7 === 0 ? K.ORANGE : K.RED];
-        ctx.fillRect(OX + x, OY + y, 4, 1);
+        const k = y - surf;
+        if (kind === 'water') {
+          const band = (y + Math.floor(Math.sin(x / 17 + t) * 2)) % 6 === 0;
+          put(x, y, k < 1 ? K.WHITE : k < 3 ? K.LBLUE : band ? K.LBLUE : K.BLUE);
+        } else if (kind === 'gas') {
+          // see-through: a dither, thicker further down
+          const wisp = Math.sin(x / 13 + y / 7 - t * 1.3) + Math.sin(x / 29 - y / 11 + t * 0.8);
+          // see-through, thickening with depth: an ordered 2x2 dither
+          const d = Math.min(0.95, 0.2 + k / 70 + wisp * 0.12), bayer = [[0, 0.5], [0.75, 0.25]][y & 1][(x >> 2) & 1];
+          if (k >= 2 && d <= bayer) continue;
+          put(x, y, k < 2 ? K.LGREEN : wisp > 0.9 ? K.LGREEN : K.GREEN);
+        } else if (kind === 'volts') {
+          // a dark charge with arcs flickering through it
+          const arc = noise(x >> 2, y >> 1, Math.floor(t * 15)) < (k < 3 ? 0.5 : 0.06);
+          put(x, y, arc ? (noise(x, y, Math.floor(t * 20)) < 0.5 ? K.WHITE : K.YELLOW) : k < 2 ? K.LBLUE : K.BLUE);
+        } else if (kind === 'hole') {
+          // a void with specks spiralling in, ringed in purple
+          // spiral arms turning slowly around a point deep below the middle
+          const dx = x - SCREEN_W / 2, dy = (y - surf) + 140;
+          const ang = Math.atan2(dy, dx), r = Math.hypot(dx, dy);
+          const arm = Math.sin(ang * 3 + r / 14 - t * 1.6);
+          const sp = noise(x >> 2, y, Math.floor(t * 8)) < 0.012;
+          put(x, y, k < 1 ? K.WHITE : k < 3 ? K.PURPLE : sp ? K.WHITE : arm > 0.75 ? K.PURPLE : arm > 0.3 ? K.DGREY : K.BLACK);
+        } else if (kind === 'hell') {
+          // a dark pit lit by flames licking up from its surface
+          const tongue = 6 + Math.sin((x >> 2) * 1.7 + t * 9) * 3 + Math.sin((x >> 2) * 0.6 - t * 5) * 2;
+          const flame = k < tongue && noise(x >> 2, k, Math.floor(t * 12)) < 0.75 - k / tongue * 0.5;
+          if (flame) { put(x, y, k < 2 ? K.YELLOW : k < tongue * 0.6 ? K.ORANGE : K.RED); continue; }
+          const ember = noise(x >> 2, y, Math.floor(t * 3)) < 0.05;
+          put(x, y, ember ? K.ORANGE : ((x >> 2) + y) % 2 === 0 && k < 24 ? K.RED : K.BLACK);
+        } else {
+          const kk = (k + Math.floor(Math.sin((x + y * 3) / 9 + t * 4) * 2)) | 0;
+          put(x, y, kk < 2 ? K.YELLOW : kk < 6 ? K.ORANGE : (x / 4 + y + Math.floor(t * 6)) % 7 === 0 ? K.ORANGE : K.RED);
+        }
       }
+    }
+  }
+  // Hell's hands, reaching up out of the surface: a grey arm, a clawing hand.
+  function drawHands(top) {
+    for (let i = 0; i < HANDS; i++) {
+      const h = handReach(i);
+      if (h.reach <= 0) continue;
+      const tip = top - h.reach, x = OX + h.x - 2;
+      ctx.fillStyle = C64[K.GREY];
+      ctx.fillRect(x, OY + tip + 4, 4, Math.max(0, SCREEN_H - tip - 4));
+      ctx.fillStyle = C64[K.LGREY];
+      ctx.fillRect(x - 2, OY + tip + 3, 8, 4);                 // the palm
+      for (const fx of [-3, -1, 1, 3, 5]) ctx.fillRect(x + fx, OY + tip + (fx === 1 ? 0 : 1), 1, 3); // clawing fingers
     }
   }
 
@@ -2306,7 +2386,7 @@
     if (game.tuneShown > 0 || game.titleTime < 4) textAt('TUNE ' + pad(game.tune, 3), 31, 10, K.GREY);
     const news = game.bestNews && game.time - game.bestNews.at < 12 ? game.bestNews : null;
     if (news && !m.run) centre('NEW CHALLENGER! ' + news.name + ' ' + pad(news.score, 6), 11, BANNER[Math.floor(game.time * 10) % BANNER.length]);
-    else centre(m.run ? (m.lava ? 'ENDLESS  ' + m.run.slice(6) : runLabel(m.run)) : m.step !== 'mode' && m.lava ? 'ENDLESS: ONE LIFE, CLIMB!' : 'AN ENDLESS GIRDER CLIMB', 11, m.run ? K.YELLOW : K.CYAN);
+    else centre(m.run ? (m.lava ? 'ENDLESS ' + m.run.slice(6) + '  ' + hazardFor(m.run).name : runLabel(m.run)) : m.step !== 'mode' && m.lava ? 'ENDLESS: ONE LIFE, CLIMB!' : 'AN ENDLESS GIRDER CLIMB', 11, m.run ? K.YELLOW : K.CYAN);
     // the best scores: the world's all-time, today's daily run and today's endless
     const bestLine = (label, r, y, colour) => textAt(label.padEnd(9) + (r ? pad(r.score, 6) + ' ' + r.name : '   ---'), 11, y, colour);
     if (Online.on) {
@@ -2612,7 +2692,7 @@
       case 'intro':
         box([10, game.ghost && !game.replay ? 16 : 15]);
         if (game.players.length > 1) centre('PLAYER #' + (game.cur + 1), 10, myLook().body);
-        centre(game.endless ? 'ONE LIFE. CLIMB!' : 'LEVEL ' + game.level, 11, K.YELLOW);
+        centre(game.endless ? game.endless.hazard.intro : 'LEVEL ' + game.level, 11, K.YELLOW);
         centre(game.lv.name, 12, K.ORANGE);
         centre(game.run.daily ? 'DAILY RUN ' + game.run.code.slice(6) : 'RUN ' + game.run.code, 15, K.GREY);
         centre('GET READY', 13, Math.floor(game.time * 4) % 2 ? K.WHITE : K.LGREY);
