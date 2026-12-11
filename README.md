@@ -188,23 +188,32 @@ On the replays screen you can also **watch** a run (hold fire to speed it up),
 **share** it (S shows its code; I lets you type one, or paste an old long replay
 text) and **delete** it.
 
-## Title screen and players
+## Music, sound and C64 touches
 
-After choosing a run, the title screen asks two questions, in the manner of
-early-80s C64 games:
-- **NUMBER OF PLAYERS (1–4):** players take turns. When one loses a life, the next
-  player plays their own level with their own score.
-- **PLAYER #n SPEED (1–8):** one for each player.
+- **Music:** every title tune opens with its slow do... mi... so... and then a
+  generated theme. Every third tune takes its manner from classical music: a
+  rolling Alberti bass, a plucked harpsichord-like melody in flowing eighths over a
+  sustained string line, and a second half that turns to the dominant key, a fifth
+  up, before coming home. Music plays on the title screen only; play itself has
+  just the sound effects.
+- **Sound cues:** a blip going back in menus, two-note blips for pause and resume,
+  a rising fanfare for an extra life, a twinkle on a level's last bolt, a ping
+  that rises with each new floor in endless, and a heartbeat that quickens as the
+  hazard closes in below.
+- **C64 touches:** the background colour flashes for an extra life, a record or a
+  death; a hard landing shakes the screen up and down, as the fine-scroll register
+  did; raster bars roll behind a cleared level. The first few runs show the
+  controls on the level's opening.
 
-Each player's robot has its own colour: player 1 mint green, player 2 ice blue,
-player 3 cherry red, player 4 sky blue. The speed questions show each player's
-robot, and the name, lives and robot on screen are in the colours of whoever is
-playing. The colours come from a list of robot looks in `src/gfx.js`, which also
-holds looks for rewards to unlock later. None of them is yellow, purple or orange,
-so a robot never looks like a spark, a crawler or a bolt.
+## Title screen and robot looks
 
-Answer with a number key, or with left/right and fire, which also works on a
-joystick or a touch screen.
+Every run is one player. After choosing a run, the title screen asks one question,
+in the manner of early-80s C64 games: **SPEED (1–8)**. Answer with a number key, or
+with left/right and fire, which also works on a joystick or a touch screen.
+
+The default robot is two-tone green. The colours come from a list of robot looks in
+`src/gfx.js`, which also holds looks for rewards to unlock later. None of them is
+yellow, purple or orange, so a robot never looks like a spark, a crawler or a bolt.
 
 ## World leaderboard and website
 
@@ -248,10 +257,10 @@ npm start        # then visit http://localhost:8000
 
 | Key | Action |
 | --- | --- |
-| ← → or A D | walk (on the title screen: change speed) |
+| ← → or A D | walk (in menus: change; holding repeats) |
 | ↑ ↓ or W S | climb ladders |
 | Z, X or Space | jump |
-| P / Esc | pause (then Resume, Save and quit, Restart run or Quit to title; R restarts and Q quits at once). Saved runs come back under CONTINUE SAVED RUN on the title screen. Extra life every 3,000 points and for every fifth level cleared (up to 6) |
+| P / Esc | pause (then Resume, Save and quit, Restart run or Quit to title; R restarts and Q quits at once). Saved runs come back with C (CONTINUE SAVED RUN) on the title screen; P or Esc on the title opens a pause menu with RESET THE C64. Extra life every 3,000 points and for every fifth level cleared (up to 6) |
 | B | boss key: hides the game behind a dull spreadsheet, paused and silent; B again to come back |
 | M | sound on/off |
 | T | next title tune (on the title screen) |

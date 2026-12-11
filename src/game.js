@@ -536,13 +536,19 @@
       if ((row - Level.FLOORS[0]) % FLOOR_ROWS === 0) {
         // 100 points for each floor higher than you've been
         const height = (Level.FLOORS[0] - row + e.risen) / FLOOR_ROWS;
-        if (height > e.climbed) { addScore(100 * (height - e.climbed)); e.climbed = height; }
+        if (height > e.climbed) { addScore(100 * (height - e.climbed)); e.climbed = height; sound.sfx('floor', 60 + (height % 12) * 2); }
         if (row <= Level.FLOORS[3]) shiftEndless();
       }
     }
     endlessHere();
     // touching the lava is the end
     e.tick++;
+    // the hazard close below: a heartbeat, quicker the closer it gets
+    const gap = e.lavaY - player.y;
+    if (Player.alive(player) && gap < 56) {
+      e.beat = (e.beat || 0) - 1;
+      if (e.beat <= 0) { sound.sfx('heart'); e.beat = Math.round(12 + Math.max(0, gap) * 0.6); }
+    }
     let caught = Player.alive(player) && player.y - 2 > e.lavaY;
     if (!caught && Player.alive(player) && e.hazard.id === 'hell') {
       for (let i = 0; i < HANDS; i++) {
@@ -550,7 +556,10 @@
         if (h.reach > 4 && Math.abs(player.x - h.x) <= 5 && player.y > e.lavaY - h.reach + 2) caught = true;
       }
     }
-    if (caught) { sound.sfx(e.hazard.die); if (Player.kill(player, 'lava')) startDying(); }
+    if (caught) {
+      sound.sfx(e.hazard.die);
+      if (Player.kill(player, 'lava')) { game.shake = 0.5; game.flash = { colour: K.RED, t: 0.3 }; startDying(); }
+    }
   }
   // What rises from below, drawn in 4-pixel strips like the C64's wide pixels.
   function drawLava() {
@@ -671,6 +680,8 @@
     const lava = (replay ? replay.mode : mode) === 'lava';
     game.run = { code, seed: Runs.runSeed(code), daily: code.startsWith('DAILY-'), mode: lava ? 'lava' : '' };
     if (!replay) fetchWorldCut(game.run.daily, lava);
+    // how many runs this browser has started: the first few show the controls
+    try { game.runsPlayed = Number(localStorage.getItem('botman.runs')) || 0; if (!replay) localStorage.setItem('botman.runs', String(++game.runsPlayed)); } catch (e) { game.runsPlayed = 99; }
     game.players = speeds.slice(0, lava ? 1 : 4).map((speed) => ({ score: 0, lives: lava ? 0 : 3, level: 1, speed, got: null }));
     game.replay = replay ? { frames: Runs.unpackFrames(replay.frames), i: 0, rep: replay, resume: !!replay.resume } : null;
     game.record = replay ? null : { code, speeds: speeds.slice(0, lava ? 1 : 4), frames: [], track: speeds.length === 1 && !lava ? [] : null, when: Date.now(), mode: game.run.mode };
@@ -767,7 +778,7 @@
     if (items === RUN_PAUSE && hit('KeyQ')) pick = 3;
     if (items === RUN_PAUSE && hit('KeyR')) pick = 2;
     const what = items[pick];
-    if (what === 'RESUME') game.paused = false;
+    if (what === 'RESUME') { game.paused = false; sound.sfx('pauseOff'); }
     if (what === 'SAVE AND QUIT') saveAndQuit();
     if (what === 'RESTART RUN') restartRun();
     if (what === 'QUIT TO TITLE') quitToTitle();
@@ -1421,14 +1432,14 @@
   function updateMenu() {
     const m = game.menu;
     if (m.step === 'mode' && (game.paused || hit('Escape', 'KeyP'))) {
-      if (!game.paused) { game.paused = true; game.pauseSel = 0; sound.sfx('climb', 64); return; }
-      if (hit('Escape', 'KeyP')) { game.paused = false; return; }
+      if (!game.paused) { game.paused = true; game.pauseSel = 0; sound.sfx('pauseOn'); return; }
+      if (hit('Escape', 'KeyP')) { game.paused = false; sound.sfx('pauseOff'); return; }
       updatePauseMenu(); return;
     }
     if (m.step !== 'mode' && hit('Escape')) {
       m.step = m.lava && m.step === 'speed' ? 'play' : menuBack[m.step] || 'mode';
       if (m.step === 'play' || m.step === 'mode') m.run = null;
-      m.value = 1; sound.sfx('climb', 60); return;
+      m.value = 1; sound.sfx('back'); return;
     }
     if (m.step === 'code') { updateCodeEntry(m); return; }
     if (m.step === 'rcode') { updateReplayCodeEntry(m); return; }
@@ -1565,7 +1576,7 @@
       }
       else if (e === 'died' && game.state === 'play') startDying();
       else if (e === 'dazed') sound.song('death');
-      else if (e === 'bounce') { sound.sfx('boing'); sound.sfx('crash'); sound.sfx('clang'); }
+      else if (e === 'bounce') { sound.sfx('boing'); sound.sfx('crash'); sound.sfx('clang'); game.shake = 0.25; }
       else if (e === 'plunge') whistle();
       else if (e === 'clank') sound.sfx('clank');
       else if (e === 'power') sound.sfx('power');
@@ -1585,7 +1596,8 @@
     if (game.lives >= MAX_LIVES || game.endless) return; // endless lava: one life, no more
     game.lives += 1;
     game.lifeFlash = 3;
-    sound.sfx('power'); // its own rising fanfare, not a bolt's bling
+    game.flash = { colour: K.LGREEN, t: 0.5 };
+    sound.sfx('oneup'); // its own rising fanfare, not a bolt's bling
   }
   // The score to beat on this run code: fixed when the run began (from the record,
   // or the replay being watched), 0 when there was none.
@@ -1599,6 +1611,7 @@
     if (target > 0 && !game.beatTarget && game.score > target) {
       game.beatTarget = true;
       game.hiFlash = 4;
+      game.flash = { colour: K.YELLOW, t: 0.8 };
       giveLife();
       sound.sfx('power');
       for (let k = 0; k < 4; k++) burst(player.x + (k - 1.5) * 10, player.y - 10 - k * 3, [K.YELLOW, K.WHITE, K.LRED, K.CYAN, K.LGREEN], 12);
@@ -1621,6 +1634,8 @@
       b.got = true;
       addScore(100);
       sound.sfx('bolt');
+      // the last bolt of a level: a twinkle on top
+      if (!game.endless && game.bolts.every((x) => x.got)) sound.sfx('lastBolt');
       burst(bx, by, [K.YELLOW, K.WHITE, K.ORANGE], 10);
       triggerEffects(game.bolts.indexOf(b), true);
     }
@@ -1738,6 +1753,8 @@
     pollGamepads();
     if (game.lifeFlash > 0) game.lifeFlash -= dt;
     if (game.hiFlash > 0) game.hiFlash -= dt;
+    if (game.flash && game.flash.t > 0) game.flash.t -= dt;
+    if (game.shake > 0) game.shake -= dt;
     game.time += dt;
     for (const q of game.particles) { q.vy += 200 * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt; }
     game.particles = game.particles.filter((q) => q.life > 0);
@@ -1814,7 +1831,7 @@
           if (r.i >= r.frames.length) { game.state = 'replayEnd'; game.timer = 2; break; }
           inp = Runs.decodeInput(r.frames[r.i++]);
         } else {
-          if (input.pause()) { game.paused = !game.paused; game.pauseSel = 0; sound.sfx('climb', 64); }
+          if (input.pause()) { game.paused = !game.paused; game.pauseSel = 0; sound.sfx(game.paused ? 'pauseOn' : 'pauseOff'); }
           if (game.paused) { updatePauseMenu(); break; }
           inp = liveInput();
           if (game.record) {
@@ -1995,6 +2012,24 @@
       }
       for (let r = l.top - 1; r < l.bottom; r++) ctx.drawImage(ladder, OX + l.x * TILE, OY + r * TILE);
     }
+  }
+
+  // Raster bars: three bands of shaded colour gliding up and down behind the
+  // girders, as demo coders did by changing the background colour on each line.
+  const CLEAR_BARS = [
+    [K.BLUE, K.LBLUE, K.CYAN, K.WHITE, K.CYAN, K.LBLUE, K.BLUE],
+    [K.RED, K.LRED, K.ORANGE, K.YELLOW, K.ORANGE, K.LRED, K.RED],
+    [K.GREEN, K.LGREEN, K.CYAN, K.WHITE, K.CYAN, K.LGREEN, K.GREEN],
+  ];
+  function drawRasterBars() {
+    const t = game.time;
+    CLEAR_BARS.forEach((bar, i) => {
+      const mid = 104 + Math.sin(t * 2.2 + i * 2.1) * 70;
+      bar.forEach((c, k) => {
+        ctx.fillStyle = C64[c];
+        ctx.fillRect(OX, OY + Math.round(mid + (k - 3) * 2), SCREEN_W, 2);
+      });
+    });
   }
 
   function drawBolts() {
@@ -2214,8 +2249,8 @@
       centre('STICK UP/DOWN: CHANGE LETTER', 20, K.GREY);
       centre('JUMP: NEXT LETTER, THEN DONE', 21, K.GREY);
     } else {
-      centre('UP/DOWN LETTER   LEFT/RIGHT MOVE', 20, K.GREY);
-      centre('OR TYPE THEM.  FIRE WHEN DONE', 21, K.GREY);
+      centre('UP/DOWN: LETTER  LEFT/RIGHT: MOVE', 20, K.GREY);
+      centre('OR TYPE THEM.  FIRE: DONE', 21, K.GREY);
     }
   }
 
@@ -2423,7 +2458,7 @@
         textAt((i + 1) + '  ' + label + extra, 8, MENU_ROW + i, sel ? K.YELLOW : K.LBLUE);
         if (sel) arrow(MENU_ROW + i);
       });
-      if (!game.paused) hint(m.step === 'mode' ? 'FIRE TO PICK  P PAUSE' : 'FIRE TO PICK  ESC BACK');
+      if (!game.paused) hint(m.step === 'mode' ? 'FIRE: PICK  P: PAUSE' : 'FIRE: PICK  ESC: BACK');
       return;
     }
     if (m.step === 'code') {
@@ -2437,7 +2472,7 @@
       textAt('-', 17, 20, K.GREY);
       arrow(20);
       centre('TYPE IT, OR UP/DOWN AND LEFT/RIGHT', 22, K.GREY);
-      hint('FIRE WHEN DONE  ESC TO GO BACK');
+      hint('FIRE: DONE  ESC: BACK');
       return;
     }
     if (m.step === 'rcode') {
@@ -2451,7 +2486,7 @@
       textAt('-', 15, 20, K.GREY); textAt('-', 20, 20, K.GREY);
       arrow(20);
       centre('A FRIEND\'S CODE, OR ONE FROM A TABLE', 22, K.GREY);
-      hint('FIRE WHEN DONE  ESC TO GO BACK');
+      hint('FIRE: DONE  ESC: BACK');
       return;
     }
     const answer = (val, active, col, row, colour) => {
@@ -2471,7 +2506,7 @@
     }
     // Colour-cycling arrow pointing at the current question.
     arrow(m.step === 'players' ? 18 : 20 + m.cur);
-    hint('LEFT/RIGHT TO CHANGE  FIRE TO PICK');
+    hint('LEFT/RIGHT: CHANGE  FIRE: PICK');
   }
 
   function runLabel(code) {
@@ -2663,7 +2698,16 @@
     }
 
     const scroll = game.endless ? Math.round(game.endless.scroll) : 0;
+    // The C64 tricks: the background colour register flashed for a moment (an
+    // extra life, a record, a death), and raster bars rolling behind a cleared level.
+    if (game.flash && game.flash.t > 0 && Math.floor(game.flash.t * 16) % 2 === 0) {
+      ctx.fillStyle = C64[game.flash.colour];
+      ctx.fillRect(OX, OY + 16, SCREEN_W, SCREEN_H - 16);
+    }
+    if (game.state === 'clear') drawRasterBars();
     ctx.save();
+    // a hard landing shakes the screen, up and down only, like the C64's fine scroll
+    if (game.shake > 0) ctx.translate(0, Math.round(Math.sin(game.time * 90) * Math.min(3, game.shake * 12)));
     // endless: the tower shows below the two HUD lines, gliding up as you climb
     if (game.endless) { ctx.beginPath(); ctx.rect(OX, OY + 16, SCREEN_W, SCREEN_H - 16); ctx.clip(); }
     ctx.translate(0, scroll);
@@ -2684,13 +2728,20 @@
     drawLava();
     drawHud();
 
-    const box = (rows) => {
+    const box = (rows, wide) => {
       ctx.fillStyle = C64[K.BLACK];
-      ctx.fillRect(OX + 64, OY + rows[0] * 8 - 4, 192, (rows[1] - rows[0] + 1) * 8 + 8);
+      const w = wide ? 256 : 192;
+      ctx.fillRect(OX + (SCREEN_W - w) / 2, OY + rows[0] * 8 - 4, w, (rows[1] - rows[0] + 1) * 8 + 8);
     };
     switch (game.state) {
       case 'intro':
-        box([10, game.ghost && !game.replay ? 16 : 15]);
+        const teach = game.level === 1 && !game.replay && game.runsPlayed <= 3; // the first few runs: the controls
+        box([10, teach ? 18 : game.ghost && !game.replay ? 16 : 15], true);
+        if (teach) {
+          const touch = document.body.classList.contains('touch');
+          centre(touch ? 'STICK: MOVE   JUMP: JUMP' : 'ARROWS: MOVE   SPACE: JUMP', 17, K.LBLUE);
+          centre(touch ? 'II: PAUSE' : 'DOWN: CROUCH   P: PAUSE', 18, K.LBLUE);
+        }
         if (game.players.length > 1) centre('PLAYER #' + (game.cur + 1), 10, myLook().body);
         centre(game.endless ? game.endless.hazard.intro : 'LEVEL ' + game.level, 11, K.YELLOW);
         centre(game.lv.name, 12, K.ORANGE);
@@ -2726,7 +2777,7 @@
         const str = (sel ? '> ' : '  ') + label + '  ';
         centre(str, row, sel ? K.YELLOW : K.GREY);
       });
-      centre('UP/DOWN  FIRE TO PICK', last, K.DGREY);
+      centre('UP/DOWN: CHOOSE  FIRE: PICK', last, K.DGREY);
       if (game.state === 'play' && game.run) centre(game.run.daily ? 'DAILY RUN ' + game.run.code.slice(6) : 'RUN ' + game.run.code, last + 1, K.GREY);
     }
   }
