@@ -545,19 +545,13 @@
       if ((row - Level.FLOORS[0]) % FLOOR_ROWS === 0) {
         // 100 points for each floor higher than you've been
         const height = (Level.FLOORS[0] - row + e.risen) / FLOOR_ROWS;
-        if (height > e.climbed) { addScore(100 * (height - e.climbed)); e.climbed = height; sound.sfx('floor', 60 + (height % 12) * 2); }
+        if (height > e.climbed) { addScore(100 * (height - e.climbed)); e.climbed = height; }
         if (row <= Level.FLOORS[3]) shiftEndless();
       }
     }
     endlessHere();
     // touching the lava is the end
     e.tick++;
-    // the hazard close below: a heartbeat, quicker the closer it gets
-    const gap = e.lavaY - player.y;
-    if (Player.alive(player) && gap < 56) {
-      e.beat = (e.beat || 0) - 1;
-      if (e.beat <= 0) { sound.sfx('heart'); e.beat = Math.round(12 + Math.max(0, gap) * 0.6); }
-    }
     let caught = Player.alive(player) && player.y - 2 > e.lavaY;
     if (!caught && Player.alive(player) && e.hazard.id === 'hell') {
       for (let i = 0; i < HANDS; i++) {
@@ -568,7 +562,7 @@
     if (caught) {
       sound.sfx(e.hazard.die);
       // whatever rises from below takes every life at once
-      if (Player.kill(player, 'lava')) { game.lives = 0; game.shake = 0.5; game.flash = { colour: K.RED, t: 0.3 }; startDying(); }
+      if (Player.kill(player, 'lava')) { game.lives = 0; game.shake = 0.5; startDying(); }
     }
   }
   // What rises from below, drawn in 4-pixel strips like the C64's wide pixels.
@@ -1554,7 +1548,7 @@
   const SPARK_ROW = 7, SPARK_COL = 5, SPARK_LEGS = 4;
   // The least time a shot may take to reach the player: a moment to notice, plus a
   // few of the player's own steps (so the slower the game, the more time).
-  const fairTime = () => 0.25 + 4 * (game.speed / Player.FPS);
+  const fairTime = () => 0.35 + 5 * (game.speed / Player.FPS);
 
   function die() {
     if (game.state !== 'play') return;
@@ -1639,9 +1633,8 @@
   function giveLife() {
     if (game.lives >= MAX_LIVES) return;
     game.lives += 1;
-    game.lifeFlash = 3;
-    game.flash = { colour: K.LGREEN, t: 0.5 };
-    sound.sfx('oneup'); // its own rising fanfare, not a bolt's bling
+    game.lifeFlash = 3; // EXTRA LIFE! in the HUD, and nothing more
+    sound.sfx('oneup'); // a soft little rising chime
   }
   // The score to beat on this run code: fixed when the run began (from the record,
   // or the replay being watched), 0 when there was none.
@@ -1655,7 +1648,6 @@
     if (target > 0 && !game.beatTarget && game.score > target) {
       game.beatTarget = true;
       game.hiFlash = 4;
-      game.flash = { colour: K.YELLOW, t: 0.8 };
       giveLife();
       sound.sfx('power');
       for (let k = 0; k < 4; k++) burst(player.x + (k - 1.5) * 10, player.y - 10 - k * 3, [K.YELLOW, K.WHITE, K.LRED, K.CYAN, K.LGREEN], 12);
@@ -1732,10 +1724,19 @@
     if (game.sparkTimer <= 0 && game.graceTimer <= 0 && game.sparks.length + game.warnings.length < lv.maxSparks) {
       game.sparkTimer = lv.sparkInterval / pace();
       const fromTop = game.rng() < 0.25;
-      const side = game.rng() < 0.5 ? -1 : 1;
+      let side = game.rng() < 0.5 ? -1 : 1;
+      let x = 16 + Math.floor(game.rng() * (SCREEN_W - 32)), y = 24 + Math.floor(game.rng() * 160);
+      // never right on top of the robot: a spark from above keeps well to one side
+      // of it, and one from the side enters on the far side when the robot is near
+      // that edge and on its row
+      if (fromTop && Math.abs(x - player.x) < 48) x = (x + SCREEN_W / 2) % (SCREEN_W - 32) + 16;
+      if (!fromTop && Math.abs(y - (player.y - PH / 2)) < 24) {
+        const edge = side < 0 ? 0 : SCREEN_W;
+        if (Math.abs(player.x - edge) < 120) side = -side;
+      }
       game.warnings.push(fromTop
-        ? { side: 0, x: 16 + Math.floor(game.rng() * (SCREEN_W - 32)), y: 20, t: 0.8 }
-        : { side, x: side < 0 ? 4 : SCREEN_W - 4, y: 24 + Math.floor(game.rng() * 160), t: 0.8 });
+        ? { side: 0, x, y: 20, t: 0.8 }
+        : { side, x: side < 0 ? 4 : SCREEN_W - 4, y, t: 0.8 });
       sound.sfx('warn');
     }
     for (const w of game.warnings) {
@@ -1752,7 +1753,13 @@
     for (const s of game.sparks) {
       const onScreen = s.x >= 2 && s.x <= SCREEN_W - 2 && s.y >= 8 && s.y <= SCREEN_H - 2;
       if (s.mode === 'drift' && onScreen && Player.alive(player)) {
-        const row = Math.abs(s.y - py) <= SPARK_ROW, col = Math.abs(s.x - px) <= SPARK_COL;
+        // lined up now, or crossed since the last frame (the robot steps 4px at a
+        // time, so a spark and a moving robot can pass without ever being level)
+        const dx = s.x - px, dy = s.y - py;
+        const crossedCol = s.lastDx !== undefined && Math.sign(dx) !== Math.sign(s.lastDx) && Math.abs(dx) < 16;
+        const crossedRow = s.lastDy !== undefined && Math.sign(dy) !== Math.sign(s.lastDy) && Math.abs(dy) < 16;
+        s.lastDx = dx; s.lastDy = dy;
+        const row = Math.abs(dy) <= SPARK_ROW || crossedRow, col = Math.abs(dx) <= SPARK_COL || crossedCol;
         if (row || col) {
           // lined up: it fires at once, with a bang, at full speed, along the row (at
           // leg height, so a jump clears it) or down the column. It only fires from
@@ -1760,20 +1767,35 @@
           // player's steps); closer than that it carries on as it was.
           const v = lv.sparkSpeed * pace() * 1.5;
           const dist = row ? Math.abs(px - s.x) - SPARK_COL : Math.abs(py - s.y) - SPARK_ROW;
-          if (dist < v * fairTime()) { s.x += s.vx * dt; s.y += s.vy * dt; if (overlapsPlayer(s.x, s.y, 2, 2)) die(); continue; }
           s.axis = row ? 'row' : 'col';
           if (row) s.y = player.y - SPARK_LEGS; else s.x = px;
-          const dir = row ? Math.sign(px - s.x) || 1 : Math.sign(py - s.y) || 1;
-          s.vx = row ? dir * v : 0; s.vy = row ? 0 : dir * v;
-          s.mode = 'shot'; s.flash = 0.15;
-          sound.sfx('shot');
+          s.vx = 0; s.vy = 0;
+          // too close to fire fairly: it stops and takes aim (flashing) for long
+          // enough to react, then fires along that line; a robot that keeps
+          // walking is out of it by then
+          const wait = (v * fairTime() - dist) / v;
+          if (wait > 0) { s.mode = 'aim'; s.aimT = wait + 0.1; sound.sfx('clank'); continue; }
+          fireSpark(s, v);
         }
+      }
+      if (s.mode === 'aim') {
+        s.aimT -= dt; s.flash = 0.1;
+        if (s.aimT <= 0) fireSpark(s, lv.sparkSpeed * pace() * 1.5);
       }
       if (s.flash) s.flash = Math.max(0, s.flash - dt);
       s.x += s.vx * dt; s.y += s.vy * dt;
       if (overlapsPlayer(s.x, s.y, 2, 2)) die();
     }
     game.sparks = game.sparks.filter((s) => s.x > -20 && s.x < SCREEN_W + 20 && s.y > 0 && s.y < SCREEN_H + 20);
+  }
+
+  // A spark lets fly along its line (row or column) towards where the robot is.
+  function fireSpark(s, v) {
+    const px = player.x, py = player.y - PH / 2;
+    const dir = s.axis === 'row' ? Math.sign(px - s.x) || 1 : Math.sign(py - s.y) || 1;
+    s.vx = s.axis === 'row' ? dir * v : 0; s.vy = s.axis === 'row' ? 0 : dir * v;
+    s.mode = 'shot'; s.flash = 0.15;
+    sound.sfx('shot');
   }
 
   // In menus, holding an arrow key (or the stick) repeats it, like a keyboard:
@@ -1797,7 +1819,6 @@
     pollGamepads();
     if (game.lifeFlash > 0) game.lifeFlash -= dt;
     if (game.hiFlash > 0) game.hiFlash -= dt;
-    if (game.flash && game.flash.t > 0) game.flash.t -= dt;
     if (game.shake > 0) game.shake -= dt;
     game.time += dt;
     for (const q of game.particles) { q.vy += 200 * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt; }
@@ -2059,24 +2080,6 @@
       }
       for (let r = l.top - 1; r < l.bottom; r++) ctx.drawImage(ladder, OX + l.x * TILE, OY + r * TILE);
     }
-  }
-
-  // Raster bars: three bands of shaded colour gliding up and down behind the
-  // girders, as demo coders did by changing the background colour on each line.
-  const CLEAR_BARS = [
-    [K.BLUE, K.LBLUE, K.CYAN, K.WHITE, K.CYAN, K.LBLUE, K.BLUE],
-    [K.RED, K.LRED, K.ORANGE, K.YELLOW, K.ORANGE, K.LRED, K.RED],
-    [K.GREEN, K.LGREEN, K.CYAN, K.WHITE, K.CYAN, K.LGREEN, K.GREEN],
-  ];
-  function drawRasterBars() {
-    const t = game.time;
-    CLEAR_BARS.forEach((bar, i) => {
-      const mid = 104 + Math.sin(t * 2.2 + i * 2.1) * 70;
-      bar.forEach((c, k) => {
-        ctx.fillStyle = C64[c];
-        ctx.fillRect(OX, OY + Math.round(mid + (k - 3) * 2), SCREEN_W, 2);
-      });
-    });
   }
 
   function drawBolts() {
@@ -2747,13 +2750,6 @@
     }
 
     const scroll = game.endless ? Math.round(game.endless.scroll) : 0;
-    // The C64 tricks: the background colour register flashed for a moment (an
-    // extra life, a record, a death), and raster bars rolling behind a cleared level.
-    if (game.flash && game.flash.t > 0 && Math.floor(game.flash.t * 16) % 2 === 0) {
-      ctx.fillStyle = C64[game.flash.colour];
-      ctx.fillRect(OX, OY + 16, SCREEN_W, SCREEN_H - 16);
-    }
-    if (game.state === 'clear') drawRasterBars();
     ctx.save();
     // a hard landing shakes the screen, up and down only, like the C64's fine scroll
     if (game.shake > 0) ctx.translate(0, Math.round(Math.sin(game.time * 90) * Math.min(3, game.shake * 12)));

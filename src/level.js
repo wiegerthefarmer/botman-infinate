@@ -26,30 +26,35 @@
     return (h ^ (h >>> 16)) >>> 0;
   }
 
-  // Level styles rotate, and later levels mix in more of every feature.
+  // Each level's style comes from its seed (level 1 always opens plainly), so one
+  // run's level 4 isn't another's; later levels mix in more of every feature.
   const STYLES = ['classic', 'ledges', 'chains', 'lifts', 'traps'];
 
-  function difficulty(level) {
-    const style = STYLES[(level - 1) % STYLES.length];
-    const extra = Math.floor((level - 1) / STYLES.length); // each lap adds more
+  function difficulty(level, seed = seedFor(level)) {
+    const pickRnd = mulberry32(seed ^ 0x5717e);
+    const style = level === 1 ? 'classic' : STYLES[Math.floor(pickRnd() * STYLES.length)];
+    const extra = Math.floor((level - 1) / STYLES.length); // every five levels adds more
     return {
       style,
       ledges: (style === 'ledges' ? 5 : level >= 2 ? 1 : 0) + Math.min(extra, 3),
       chains: (style === 'chains' ? 3 : level >= 3 ? 1 : 0) + Math.min(extra, 2),
       poles: (style === 'chains' ? 2 : level >= 6 ? 1 : 0) + Math.min(extra, 1),
       longLadders: style === 'chains' || extra > 0 ? 1 : 0,
-      traps: (style === 'traps' ? 3 : level >= 5 ? 1 : 0) + Math.min(extra, 2),
+      // break-away floors: a stretch of floor that drops away when its bolt is taken,
+      // there from the first level, as in the old cartridge
+      traps: (style === 'traps' ? 4 : 2) + Math.min(extra, 2),
       bridges: style === 'traps' ? 1 : 0,
-      lifts: style === 'lifts' || (extra > 0 && level % 3 === 0),
+      lifts: style === 'lifts' || (extra > 0 && pickRnd() < 0.3),
       maxGapsPerFloor: Math.min(1 + Math.ceil(level / 2), 5),
       laddersPerFloor: level <= 3 ? 2 : 1,
       bolts: 8 + Math.min(level, 12),
       crawlers: Math.min(5, Math.floor((level - 1) / 2)),
       crawlerSpeed: Math.min(18 + level * 2.5, 40), // pixels per second
-      sparkInterval: Math.max(1.3, 4.5 - level * 0.3), // seconds between new sparks
+      // Sparks ease in: one at a time to level 5, two to level 10, three after.
+      sparkInterval: Math.max(1.6, 5 - level * 0.25), // seconds between new sparks
       // Sparks drift in, then turn and dive at the player when lined up, 1.5x faster.
-      sparkSpeed: Math.min(30 + level * 3, 70), // pixels per second, before turning
-      maxSparks: Math.min(1 + Math.floor((level - 1) / 3), 4),
+      sparkSpeed: Math.min(28 + level * 2, 60), // pixels per second, before turning
+      maxSparks: Math.min(1 + Math.floor((level - 1) / 5), 3),
     };
   }
 
@@ -76,7 +81,7 @@
   function build(level, seed) {
     const rnd = mulberry32(seed);
     const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
-    const d = difficulty(level);
+    const d = difficulty(level, seed);
 
     const solid = Array.from({ length: H }, () => new Array(W).fill(false));
     for (const r of FLOORS) for (let x = 0; x < W; x++) solid[r][x] = true;
@@ -100,7 +105,7 @@
     const lifts = [];
     let shaft = null;
     if (d.lifts) {
-      const w = 6, c0 = ri(12, W - 12 - w);
+      const w = 6, c0 = ri(3, W - 3 - w); // anywhere across the screen, not always the middle
       shaft = { from: c0 - 1, to: c0 + w };
       for (let i = 1; i < FLOORS.length; i++) {
         for (let x = c0 - 1; x <= c0 + w; x++) solid[FLOORS[i]][x] = x < c0 || x >= c0 + w; // walls of the shaft stay solid
@@ -238,19 +243,26 @@
       if (effects.filter((e) => e.type === 'vanish').length >= d.traps) break;
       const b = bolts[bi];
       if (b.floor === FLOORS[0]) continue; // the bottom floor never vanishes
-      const dir = rnd() < 0.5 ? -1 : 1;
-      const len = ri(2, 4);
-      const from = dir > 0 ? b.x + 2 : b.x - 1 - len;
-      const to = from + len - 1;
-      if (from < 1 || to > W - 2) continue;
-      const run = runAt(b.floor, from);
-      if (!run || to > run[1] || from < run[0]) continue;
-      let ok = true;
-      for (let x = from - 1; x <= to + 1; x++) {
-        if (bolts.some((o) => o.floor === b.floor && o.x === x)) ok = false;
-        if (ladders.some((l) => Math.abs(l.x - x) <= 1 && b.floor >= l.top && b.floor <= l.bottom)) ok = false;
+      // try either side of the bolt, longest stretch first
+      const first = rnd() < 0.5 ? -1 : 1, longest = ri(2, 4);
+      let placed = null;
+      for (const dir of [first, -first]) {
+        for (let len = longest; len >= 2 && !placed; len--) {
+          const from = dir > 0 ? b.x + 2 : b.x - 1 - len;
+          const to = from + len - 1;
+          if (from < 1 || to > W - 2) continue;
+          const run = runAt(b.floor, from);
+          if (!run || to > run[1] || from < run[0]) continue;
+          let ok = true;
+          for (let x = from - 1; x <= to + 1; x++) {
+            if (bolts.some((o) => o.floor === b.floor && o.x === x)) ok = false;
+            if (ladders.some((l) => Math.abs(l.x - x) <= 1 && b.floor >= l.top && b.floor <= l.bottom)) ok = false;
+          }
+          if (ok) placed = { from, to };
+        }
+        if (placed) break;
       }
-      if (ok) effects.push({ bolt: bi, type: 'vanish', row: b.floor, from, to });
+      if (placed) effects.push({ bolt: bi, type: 'vanish', row: b.floor, from: placed.from, to: placed.to });
     }
     for (let n = 0; n < d.bridges; n++) {
       // find a gap in an upper floor and tie it to a bolt without an effect

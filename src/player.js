@@ -94,6 +94,22 @@
     return null;
   }
 
+  // A moving ladder close enough to catch: within a tile sideways and a little
+  // beyond either end, since it won't wait to be lined up exactly.
+  function liftAt(env, x, y, not) {
+    for (const l of env.ladders) {
+      if (!l.lift || l === not) continue;
+      if (Math.abs(l.x * env.TILE + env.TILE / 2 - x) <= env.TILE && y >= l.top * env.TILE - 6 && y <= l.bottom * env.TILE + 6) return l;
+    }
+    return null;
+  }
+  function grabLift(p, l, env, ev) {
+    p.state = 'climb'; p.ladder = l; p.fireLatch = false;
+    p.x = l.x * env.TILE + env.TILE / 2;
+    p.y = Math.max(l.top * env.TILE, Math.min(l.bottom * env.TILE, p.y));
+    ev.push('catch');
+  }
+
   // The left and right edges of the screen join up, like a tunnel: walking (or
   // jumping) off one side brings the robot in at the other. Only a tumbling robot
   // still bounces off the sides (clampX).
@@ -215,6 +231,9 @@
         const y0 = p.y;
         p.y += FALL_Y;
         p.fallDist += FALL_Y;
+        // falling past a moving ladder catches it
+        const lift = liftAt(env, p.x, p.y);
+        if (lift) { grabLift(p, lift, env, ev); break; }
         const land = landing(env, p.x, y0, p.y);
         if (land >= 0) {
           p.y = land;
@@ -244,6 +263,8 @@
         }
         // Passing a ladder mid-jump catches it.
         {
+          const lift = liftAt(env, p.x, p.y, dy > 0 ? null : p.leftLadder);
+          if (lift) { grabLift(p, lift, env, ev); break; }
           const l = ladderAt(env, p.x, p.y, !!(p.jumpDir && dx), dy > 0, p.leftLadder);
           if (l) {
             p.state = 'climb'; p.ladder = l; p.fireLatch = false;
@@ -389,7 +410,10 @@
     p.walkPhase ^= 1;
     p.state = 'walk';
     ev.push('step');
-    if (!supported(env, p.x, p.y)) startFall(p);
+    if (!supported(env, p.x, p.y)) {
+      const lift = liftAt(env, p.x, p.y); // walked off onto a moving ladder: hold on
+      if (lift) grabLift(p, lift, env, ev); else startFall(p);
+    }
   }
 
   // Which drawing to show: name, mirrored?, quarter-turns of rotation.
