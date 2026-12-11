@@ -7,6 +7,7 @@
   const { C64, sprite, SHARED, LOOKS, text, colour: K } = root.Gfx;
   const reducedMotion = root.matchMedia('(prefers-reduced-motion: reduce)');
   const landscapeControls = root.matchMedia('(orientation: landscape) and (max-height: 600px)');
+  const portrait = root.matchMedia('(orientation: portrait)');
   const stick = document.getElementById('stick');
   const jump = document.getElementById('fire');
   const corner = document.querySelector('.playbtns');
@@ -143,13 +144,18 @@
     }
   }
 
-  function workshop(x, y, t, scene, cheer, repairing) {
+  function workshop(x, y, t, scene, cheer, repairing, fromLeft = false) {
     const { max, held, done } = build(scene);
     const arriving = scene.transfers.filter((tr) => tr.age >= SHIPPED && tr.age < PRESSED);
     const press = repairing || scene.transfers.some((tr) => tr.age >= PRESSED - 0.1 && tr.age < PRESSED + 0.15);
     room(x, y, repairing || arriving.length > 0 || !!done, 'REBUILD BAY');
-    belt(x + 86, y + 39, 20, t);
-    for (const tr of arriving) cargo('bolt', x + 104 - ((tr.age - SHIPPED) / (PRESSED - SHIPPED)) * 22, y + 35);
+    if (fromLeft) {
+      belt(x + 2, y + 39, 64, t);
+      for (const tr of arriving) cargo('bolt', x + 4 + ((tr.age - SHIPPED) / (PRESSED - SHIPPED)) * 70, y + 35);
+    } else {
+      belt(x + 86, y + 39, 20, t);
+      for (const tr of arriving) cargo('bolt', x + 104 - ((tr.age - SHIPPED) / (PRESSED - SHIPPED)) * 22, y + 35);
+    }
     // the press, and under it the next bot, built up from the feet as parts arrive
     rect(K.DGREY, x + 66, y + 16, 26, 3);
     rect(K.LGREY, x + 77, y + 19, 4, press ? 6 : 2);
@@ -205,6 +211,31 @@
     const left = (width / pixels - total) / 2;
     const y = Math.floor((bounds.top - 6) / pixels - h);
     return { pixels, h, positions: STATIONS.map((_, i) => [left + i * (CARD_WIDTH + CARD_GAP), y]) };
+  }
+
+  // Portrait phones: the four rooms in a 2x2 grid in the space above the game.
+  const GRID_GAP = 8;
+  function portraitGrid(bounds, width) {
+    if (!portrait.matches) return null;
+    const ceiling = Math.max(8, corner.getBoundingClientRect().bottom + 4);
+    const avail = bounds.top - ceiling - 6;
+    const gridW = 2 * ROOM + GRID_GAP, gridH = 2 * ROOM_H + ROOM_GAP;
+    const pixels = Math.min(3, (width - 8) / gridW, avail / gridH);
+    if (pixels < 1) return null;
+    const x = Math.round((width / pixels - gridW) / 2);
+    const y = Math.round(ceiling / pixels + (avail / pixels - gridH) / 2);
+    return { pixels, x, y };
+  }
+
+  function drawGrid(grid, scene, t, receiving, shipping, cheer) {
+    const { x, y } = grid, x2 = x + ROOM + GRID_GAP, y2 = y + ROOM_H + ROOM_GAP;
+    // the belt runs on from the store across to the press
+    belt(x + ROOM - 2, y + 35, GRID_GAP + 6, t);
+    for (const age of shipping) cargo('bolt', x + ROOM - 2 + ((age - TELEPORT) / (SHIPPED - TELEPORT)) * (GRID_GAP + 4), y + 32);
+    stores(x, y, scene, t, receiving, cheer);
+    workshop(x2, y, t, scene, cheer, scene.repairing, true);
+    tvRoom(x, y2, scene, t, cheer);
+    botBay(x2, y2, scene, t, cheer);
   }
 
   function touchRail(bounds, width) {
@@ -280,11 +311,12 @@
     if (!scene) return;
     const bounds = view.getBoundingClientRect();
     const touch = document.body.classList.contains('touch') && !scene.menu;
-    const rail = touch ? touchRail(bounds, canvas.clientWidth) : null;
+    const grid = touch ? portraitGrid(bounds, canvas.clientWidth) : null;
+    const rail = touch && !grid ? touchRail(bounds, canvas.clientWidth) : null;
     // desktop: the rooms stack in one column to the right of the game
     const side = canvas.clientWidth - bounds.right;
     const fit = Math.min(3, (side - 8) / (ROOM + 14), (canvas.clientHeight - 16) / COLUMN_H);
-    const pixels = rail ? rail.pixels : fit >= 1 ? fit : 2;
+    const pixels = grid ? grid.pixels : rail ? rail.pixels : fit >= 1 ? fit : 2;
     const w = Math.ceil(canvas.clientWidth / pixels), h = Math.ceil(canvas.clientHeight / pixels);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     ctx.imageSmoothingEnabled = false;
@@ -296,20 +328,24 @@
       return;
     }
     const centre = (left + right) / 2;
-    if (!rail && (compact || touch)) {
+    if (!rail && !grid && (compact || touch)) {
       rect(K.BLACK, 0, 0, w, h);
       masthead(w, top, touch, centre);
       return;
     }
 
     const t = reducedMotion.matches ? 0 : scene.clock;
-    parallax(w, h, reducedMotion.matches ? 0 : scene.x, reducedMotion.matches ? 0 : scene.height, !rail);
+    parallax(w, h, reducedMotion.matches ? 0 : scene.x, reducedMotion.matches ? 0 : scene.height, !rail && !grid);
     masthead(w, top, touch, centre);
     const receiving = scene.transfers.filter((tr) => tr.age < TELEPORT).map((tr) => tr.age);
     const shipping = scene.transfers.filter((tr) => tr.age >= TELEPORT && tr.age < SHIPPED).map((tr) => tr.age);
     const cheer = scene.state === 'clear' || scene.lifeFlash;
     if (rail) {
       drawRail(rail, scene, t, receiving, cheer);
+      return;
+    }
+    if (grid) {
+      drawGrid(grid, scene, t, receiving, shipping, cheer);
       return;
     }
 

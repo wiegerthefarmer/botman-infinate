@@ -48,24 +48,27 @@
   //  11: fewer crawler patrols, with room to pass at ladder landings.
   //  12: lifts dock at platforms, long falls tumble before impact, and the
   //      (at most two) crawler patrols cover their whole floor again.
-  //  13: swinging ropes over wide gaps.
+  //  13: a featured style with swinging ropes over wide gaps (level 5, then every 9th).
   const RULES = 13;
-  const PRACTICE_STYLES = ['classic', 'mirror', 'bridge', 'lifts', 'stones', 'switchback', 'offset', 'ledges', 'chains', 'ropes', 'traps', 'pieces', 'roomy', 'towers', 'open', 'busy'];
+  const PRACTICE_STYLES = ['classic', 'mirror', 'bridge', 'lifts', 'stones', 'switchback', 'offset', 'ledges', 'chains', 'ropes', 'traps', 'pieces', 'roomy', 'towers', 'open', 'busy', 'swings'];
   const ROTATION = [
     ['classic', 'mirror'], ['bridge'], ['lifts'], ['stones'],
     ['roomy', 'ropes'], ['towers', 'open', 'busy'], ['switchback', 'offset'], ['ledges', 'pieces', 'traps', 'chains'],
   ];
 
-  function styleV8(level, seed, kind, requested) {
+  // Rules 13 adds the swinging-rope style to the rotation, after the stones.
+  const ROTATION13 = [...ROTATION.slice(0, 4), ['swings'], ...ROTATION.slice(4)];
+  function styleV8(level, seed, kind, requested, rules) {
     if (requested) return requested;
     if (kind === 'endless') return difficulty(level, seed, 7, kind).style;
-    const options = ROTATION[(level - 1) % ROTATION.length];
+    const rotation = rules >= 13 ? ROTATION13 : ROTATION;
+    const options = rotation[(level - 1) % rotation.length];
     return options[Math.floor(mulberry32(seed ^ 0x8b07)() * options.length)];
   }
   function difficulty(level, seed = seedFor(level), rules = RULES, kind, requested) {
     if (kind === 'bonus') return rules >= 4 ? difficultyBonus4(level) : difficultyBonus(level);
     if (rules >= 8) {
-      const selected = styleV8(level, seed, kind, requested);
+      const selected = styleV8(level, seed, kind, requested, rules);
       return { ...difficultyV5(level, seed, selected), rules: 8 };
     }
     if (rules < 2) return difficultyV1(level);
@@ -163,7 +166,7 @@
     const cost = { lifts: 2, stones: 1.5, chains: 1, ropes: 1, traps: 1 }[style] || 0;
     let left = Math.max(0, budget - cost);
     let crawlers = Math.min(4, Math.max(0, Math.floor((left - 2.5) / 2.5)));
-    if (style === 'roomy' || style === 'ropes') crawlers = Math.min(crawlers, 1);
+    if (style === 'roomy' || style === 'ropes' || style === 'swings') crawlers = Math.min(crawlers, 1);
     left -= crawlers * 1.5;
     const hazard = Math.max(0, left);
     const ropes = style === 'ropes';
@@ -179,7 +182,7 @@
       lifts: style === 'lifts',
       pieces: style === 'pieces' ? 3 : !ropes && level >= 6 && rnd() < 0.3 ? 1 : 0,
       // hills: the roomy levels are full of them, and most others get one or two
-      hills: style === 'roomy' ? 4 : ['lifts', 'stones', 'ropes'].includes(style) || level < 2 ? 0 : rnd() < 0.6 ? 1 + Math.floor(rnd() * 2) : 0,
+      hills: style === 'roomy' ? 4 : ['lifts', 'stones', 'ropes', 'swings'].includes(style) || level < 2 ? 0 : rnd() < 0.6 ? 1 + Math.floor(rnd() * 2) : 0,
       ropesOnly: ropes,
       laddersPerFloor: ropes ? 0 : style === 'roomy' || level > 3 ? 1 : 2,
       crawlers,
@@ -272,6 +275,7 @@
     busy: ['CROWDED HOUSE', 'BUSY BEES', 'PACKED IN', 'CLUTTER', 'JAM PACKED', 'LITTLE STEPS', 'HUSTLE', 'ELBOW ROOM'],
     mirror: ['MIRROR MIRROR', 'BOTH SIDES NOW', 'LOOKING GLASS', 'TWIN PEAKS', 'HALF AND HALF', 'EVEN STEVEN', 'SEESAW', 'BALANCING ACT'],
     roomy: ['OPEN PLAN', 'ROOM TO BREATHE', 'UPHILL', 'HILL STREET', 'ROLLING HILLS', 'SLOPES', 'FRESH AIR', 'WIDE OPEN'],
+    swings: ['HANG TIME', 'SWING SHIFT', 'LET GO!', 'IN THE SWING', 'BACK AND FORTH', 'PENDULUM', 'ROPE TRICK', 'TICK TOCK'],
     traps: ['MIND THE GAP', 'NOW YOU SEE IT', 'BOOBY TRAPS', 'TRAPDOOR TANGO', 'LOOSE BOLTS', 'FALSE FLOOR', 'SPRUNG!', 'WATCH YOUR STEP'],
   };
   function levelName(level, seed, style, bonusName) {
@@ -494,7 +498,7 @@
     // two solid tiles on both sides so there is always somewhere to land.
     for (let i = 1; i < FLOORS.length; i++) {
       const r = FLOORS[i];
-      const n = ri(1, d.maxGapsPerFloor);
+      const n = d.style === 'swings' ? 1 : ri(1, d.maxGapsPerFloor); // room for the ropes
       for (let g = 0; g < n; g++) {
         const w = ri(2, MAX_GAP);
         const x0 = ri(3, W - 3 - w);
@@ -505,8 +509,9 @@
       }
     }
 
-    // Rules 13: swinging ropes over gaps too wide to jump, hanging from the girder above.
-    const swings = rules >= 13 && !kind && !d.islands ? swingGaps(solid, level, rnd, ri) : [];
+    // Rules 13: the swinging-rope style, a rope over a too-wide gap on each upper floor.
+    // (the style is only in the rules 13 rotation, or picked in Practice)
+    const swings = !kind && d.style === 'swings' ? swingGaps(solid, rnd, ri) : [];
 
     // Open levels (rules 5): each upper floor is a few separate platforms, each
     // over a platform on the floor below and joined to it by its own ladder.
@@ -835,11 +840,10 @@
   // solid girder for two tiles either side and girder above to hang from. The rope
   // swings far enough to come within reach of the girder's edge on both sides.
   const SWING_LEN = 28;
-  function swingGaps(solid, level, rnd, ri) {
-    if (level < 2) return [];
-    const want = level < 5 ? (rnd() < 0.6 ? 1 : 0) : ri(1, 2);
+  function swingGaps(solid, rnd, ri) {
+    const want = FLOORS.length - 2; // every upper floor but the top
     const swings = [];
-    for (let tries = 0; tries < 40 && swings.length < want; tries++) {
+    for (let tries = 0; tries < 80 && swings.length < want; tries++) {
       const i = ri(1, FLOORS.length - 2), r = FLOORS[i], above = FLOORS[i + 1];
       if (swings.some((sw) => sw.row === r)) continue;
       const w = ri(6, 7), x0 = ri(4, W - 4 - w); // a full jump covers 44px: 6 tiles is too far
@@ -971,6 +975,7 @@
       if (l.pole && !near(l.top)) return false;
       if (!l.rope && !l.pole && !near(l.top) && !near(l.bottom)) return false;
     }
+    if (lv.style === 'swings' && !(lv.swings || []).length) return false;
     // a swing's edges and anchor must still be girder (hills or traps could change them)
     for (const sw of lv.swings || []) {
       const above = sw.ay / TILE - 1, anchor = Math.floor(sw.ax / TILE);
