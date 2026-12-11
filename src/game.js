@@ -607,6 +607,7 @@
     game.record = null;
     if (!rec || !rec.frames.length) return null;
     const best = game.players.reduce((a, P) => (P.score > a.score ? P : a), game.players[0]);
+    if (game.endless) best.level = Math.max(1, game.endless.climbed); // endless: how many floors, not levels
     const rep = {
       id: newReplayCode(),
       code: rec.code, speeds: rec.speeds, name: loadName() || '???',
@@ -1064,6 +1065,7 @@
   const BOARDS = () => (Online.on ? ['world', 'daily', 'endless-daily', 'endless'] : ['local']);
   const BOARD_NAMES = { local: 'YOURS', world: 'WORLD', daily: 'DAILY', endless: 'TOP CLIMB', 'endless-daily': 'ENDLESS' };
   const boardFor = (tab) => ({ world: 'all', daily: 'daily', endless: 'endless', 'endless-daily': 'endless-daily' }[tab] || 'all');
+  const endlessTab = (tab) => tab === 'endless' || tab === 'endless-daily';
   const isDailyTab = (tab) => tab === 'daily' || tab === 'endless-daily';
 
   // fromMenu: picked from the title menu, so it stays until left, and the music
@@ -1197,7 +1199,7 @@
       return;
     }
     const run = ch.run;
-    centre(run.name + '  ' + pad(run.score, 6) + '  LEVEL ' + pad(run.level, 2), 8, K.CYAN);
+    centre(run.name + '  ' + pad(run.score, 6) + (run.mode === 'lava' ? '  FLOORS ' + pad(run.level, 3) : '  LEVEL ' + pad(run.level, 2)), 8, K.CYAN);
     centre('RUN ' + shortCode(run.code) + '  SPEED ' + run.speeds.join(','), 10, K.LBLUE);
     const blink = Math.floor(game.time * 3) % 2 === 0;
     if (run.track) centre('GHOST:  ' + (ch.ghost ? '>ON<   OFF ' : ' ON   >OFF<'), 15, blink ? K.YELLOW : K.WHITE);
@@ -2107,7 +2109,7 @@
     centre('GAME OVER', 3, K.LRED);
     if (game.players.length > 1) centre('PLAYER #' + (i + 1), 6, lookOf(i).body);
     centre('A NEW HIGH SCORE!', 8, BANNER[Math.floor(game.time * 10) % BANNER.length]);
-    centre(pad(P.score, 6) + '   LEVEL ' + pad(P.level, 2), 10, K.WHITE);
+    centre(pad(P.score, 6) + (game.endless ? '   FLOORS ' + pad(game.endless.climbed, 3) : '   LEVEL ' + pad(P.level, 2)), 10, K.WHITE);
     centre('ENTER YOUR INITIALS', 13, K.CYAN);
     const x0 = OX + (SCREEN_W - 3 * 24) / 2;
     en.letters.forEach((ch, k) => {
@@ -2147,14 +2149,14 @@
         if (sel) ctx.drawImage(sprite('arrow', C64_CYCLE[Math.floor(game.time * 30) % C64_CYCLE.length], SHARED.bolt), OX + 24, OY + (6 + k * 2) * 8 + 1);
       }
     } else {
-      if (isDailyTab(sb.tab)) centre((sb.tab === 'daily' ? 'DAILY RUN ' : 'ENDLESS DAILY ') + Runs.dailyCode().slice(6), 6, K.LGREEN);
+      if (isDailyTab(sb.tab)) centre((sb.tab === 'daily' ? 'DAILY RUN ' : 'ENDLESS ') + Runs.dailyCode().slice(6), 6, K.LGREEN);
       const top = scoresTop(sb);
       if (sb.loading) centre('LOADING...', 12, K.GREY);
       else if (sb.error) centre("COULDN'T REACH THE WORLD TABLE", 12, K.LRED);
       else if (sb.rows && !sb.rows.length) centre(isDailyTab(sb.tab) ? 'NOBODY HAS PLAYED TODAY YET' : 'NO RUNS YET', 12, K.GREY);
       (sb.rows || []).forEach((e, k) => {
         const on = (game.onlineNames || []).includes(e.name); // playing right now: a star
-        const line = pad(k + 1, 2).replace(/^0/, ' ') + '.' + (on ? '*' : ' ') + e.name.padEnd(3) + ' ' + pad(e.score, 6) + ' LV' + pad(e.level, 2) + ' ' + shortCode(e.code).padEnd(9);
+        const line = pad(k + 1, 2).replace(/^0/, ' ') + '.' + (on ? '*' : ' ') + e.name.padEnd(3) + ' ' + pad(e.score, 6) + (endlessTab(sb.tab) ? ' FL' : ' LV') + pad(e.level, 2) + ' ' + shortCode(e.code).padEnd(9);
         const sel = k === sb.sel;
         centre(line, top + k, sel ? (blink ? K.YELLOW : K.WHITE) : COLOURS[k]);
         if (sel) ctx.drawImage(sprite('arrow', C64_CYCLE[Math.floor(game.time * 30) % C64_CYCLE.length], SHARED.bolt), OX + 24, OY + (top + k) * 8 + 1);
@@ -2616,7 +2618,7 @@
         const n = game.players.length;
         box([9, 14 + n]);
         centre('GAME OVER', 9, K.LRED);
-        game.players.forEach((P, i) => centre((n > 1 ? 'PLAYER #' + (i + 1) + '  ' : '') + pad(P.score, 6) + '  LEVEL ' + pad(P.level, 2), 11 + i, n > 1 ? lookOf(i).body : K.WHITE));
+        game.players.forEach((P, i) => centre((n > 1 ? 'PLAYER #' + (i + 1) + '  ' : '') + pad(P.score, 6) + (game.endless ? '  FLOORS ' + pad(game.endless.climbed, 3) : '  LEVEL ' + pad(P.level, 2)), 11 + i, n > 1 ? lookOf(i).body : K.WHITE));
         if (game.timer <= 0 && Math.floor(game.time * 2) % 2 === 0) centre('PRESS FIRE', 13 + n, K.LGREEN);
         break;
       }
