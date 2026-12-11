@@ -1633,7 +1633,7 @@
       if (!show) continue;
       const g = game.scheme.girder;
       for (let x = e.from; x <= e.to; x++) burst(x * TILE + 4, e.row * TILE + 2, e.type === 'bridge' ? [K.WHITE, g[2]] : [g[0], g[1], g[2]], 6);
-      sound.sfx(e.type === 'bridge' ? 'power' : 'crash');
+      sound.sfx(e.type === 'bridge' ? 'power' : 'crumble');
     }
   }
 

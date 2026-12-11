@@ -157,3 +157,16 @@ test('the opening notes fall when the title robot rises (0.48, 1.56, 2.64 s) and
     assert.strictEqual((t.intro.tracks[0].length * row).toFixed(2), '4.20');
   }
 });
+
+test('sound effects play on their own chip: the music never drops out under them', () => {
+  const e = new M.Engine(44100);
+  e.command({ cmd: 'song', name: 'bumblebee' });
+  e.render(new Float32Array(4410));
+  const before = e.chip.v.map((v) => v.freq);
+  for (const name of ['shot', 'crumble', 'step', 'jump']) e.command({ cmd: 'sfx', name });
+  e.render(new Float32Array(441));
+  // the music's voices still play their own notes; the effects are on the other chip
+  assert.ok(e.fxChip.v.some((v) => v.env > 0), 'effects sound');
+  assert.ok(e.chip.v.every((v, i) => e.music[i].inst && v.freq > 0), 'music voices still playing');
+  assert.ok(before.length === 3);
+});
