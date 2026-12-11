@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <canvas id="crew" aria-hidden="true" hidden></canvas>
   <main>
     <canvas id="game" width="384" height="272" aria-label="Botman Infinite game screen"></canvas>
     <div class="playbtns">
@@ -46,6 +47,56 @@
         <div class="modal-row"><button id="modal-ok">COPY</button><button id="modal-close">CLOSE</button></div>
       </div>
     </div>
+    <dialog id="practice" class="game-dialog" aria-labelledby="practice-title">
+      <form id="practice-form">
+        <h2 id="practice-title">Practice</h2>
+        <p id="practice-status" role="status">Try one generated level. Scores stay in this session.</p>
+        <label>Mode <select id="practice-mode"><option value="normal">Normal level</option><option value="endless">Endless hazard</option></select></label>
+        <label id="practice-style-row">Style <select id="practice-style"></select></label>
+        <label id="practice-hazard-row" hidden>Hazard <select id="practice-hazard"></select></label>
+        <label>Seed <input id="practice-seed" type="text" maxlength="16" spellcheck="false" autocomplete="off" aria-describedby="practice-seed-hint"></label>
+        <small id="practice-seed-hint">Enter a run code or a number from 0 to 4294967295.</small>
+        <div class="practice-numbers">
+          <label>Level <input id="practice-level" type="number" min="1" max="9999" value="8" required></label>
+          <label>Speed <input id="practice-speed" type="number" min="1" max="8" value="4" required></label>
+        </div>
+        <p id="practice-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button type="button" id="practice-random">New seed</button>
+          <button type="button" id="practice-close">Back</button>
+          <button type="submit" class="primary">Play</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="patch-notes" class="game-dialog" aria-labelledby="patch-title">
+      <h2 id="patch-title">Patch notes</h2>
+      <article>
+        <h3>Rules 8</h3>
+        <ul>
+          <li data-demo="RULES 8: TRY ANY STYLE IN PRACTICE">Practice any seeded style or one tower section with your choice of Endless hazard.</li>
+          <li data-demo="NEW: TRANSFER SHIFT AND UNDER COVER">Ride a timed ladder across a shaft in Transfer Shift. Use sheltered landings between exposed crossings in Under Cover.</li>
+          <li data-demo="NEW: SWITCHBACK AND OFFSET TOWERS">Switchback and Offset Towers add new routes. Normal runs alternate featured challenges and quieter stages.</li>
+          <li data-demo="RULES 8: TRAP ORDERS CHECKED">Towers, Open and Busy get their own hazard settings. The generator checks reachable orders of pickup effects.</li>
+        </ul>
+      </article>
+      <article>
+        <h3>Rules 7</h3>
+        <ul>
+          <li data-demo="BRIDGE SHIFT: THE CYAN BOLT BUILDS">A cyan bolt closes the gap in Bridge Shift. Trap placement uses a seeded shuffle.</li>
+          <li data-demo="THE CREW CHEERS, SORTS AND REBUILDS">The parallax crew cheers, stores bolts, tends the nursery and rebuilds Botman.</li>
+        </ul>
+      </article>
+      <article>
+        <h3>Rules 6</h3>
+        <ul>
+          <li>Endless hazards have distinct deaths. In Hell, the rising ground carries Botman and the hands are the danger.</li>
+        </ul>
+      </article>
+      <div class="dialog-actions">
+        <a href="https://github.com/wiegerthefarmer/jumpman-infinate/issues" target="_blank" rel="noopener noreferrer">Feedback on GitHub</a>
+        <form method="dialog"><button>Back</button></form>
+      </div>
+    </dialog>
     <div class="controls" aria-label="Touch controls">
       <div class="stick" id="stick" aria-label="Joystick: drag to move and climb"><div class="knob" id="knob"></div></div>
       <button class="fire" id="fire" aria-label="Jump">JUMP</button>
@@ -59,6 +110,7 @@
   <script src="src/sid.js"></script>
   <script src="src/gfx.js"></script>
   <script src="src/build.js"></script>
+  <script src="src/crew.js"></script>
   <script src="src/game.js"></script>
 </body>
 </html>

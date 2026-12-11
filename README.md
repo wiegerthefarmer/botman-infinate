@@ -66,6 +66,12 @@ designs are original.
 - **Screen:** the C64 border frames the demo and the menus. During play it goes,
   and the game screen fills the window.
 
+On wide screens, the tower's maintenance crew works around the playfield. They
+cheer for the climber, file away the bolts, care for baby robots, and prepare
+replacement parts. If there are players online, their initials appear in the
+crew gallery. The crew's instructions say **CLIMB FOR GOOD**. The cargo's
+destination is sealed.
+
 ## Movement
 
 The robot moves in fixed steps on a frame counter, as early-80s C64 platform
@@ -151,8 +157,18 @@ of girder that drops when its bolt is taken) turn up from the first level:
   up or split open, with sloped sides, a tall ladder up the middle, and ladders and
   ropes in pairs. Different every time, and one of the styles level 1 can start with.
 
-Every level is checked so that all bolts can be reached even after every trap has
-gone off, and so that from anywhere you can reach you can always get back. One-way
+- **Bridge Shift:** two routes lead to a cyan bolt that opens the bridge to the
+  far deck. It first appears on level two of a rules 7 Normal run and returns
+  with different seeded layouts.
+- **Transfer Shift:** ride a short moving ladder from a lower landing to a deck
+  on the other side of its shaft. It can carry you back down, too.
+- **Under Cover:** stone-catching shelves give you sheltered stretches between
+  exposed crossings.
+- **Switchback and Offset Towers:** climb alternating shelves or work two
+  staggered towers with tall ladders.
+
+Every level is checked for bolt reachability and return routes after its traps
+have gone off. Bridge Shift checks access to the switch and both deck states. One-way
 chains and poles never leave you stranded.
 
 ## Runs, the daily run and replays
@@ -182,10 +198,18 @@ The title screen asks one short question at a time:
    But falling into the hazard takes every life at once. There's no break between
    levels: the climb never stops. 100 points a floor, plus bolts. Endless runs have
    their own world tables: ENDLESS (today's) and TOP CLIMB (the best on any day).
-2. **Replays:** every run you play is recorded as your joystick input, frame by
-   frame, and saved when it ends (the last 12 are kept). Type a replay code here to
-   challenge it.
+2. **Replays:** browse the 12 latest world runs or enter a replay code to watch or
+   challenge a run. The game records joystick inputs and uploads the replay with
+   the finished run's score.
 3. **High scores:** the WORLD, DAILY, ENDLESS and TOP CLIMB tables, until you press Esc.
+
+4. **Practice:** pick a Normal style or one of the six Endless hazards. Choose a
+   seed, level number, and speed. A Normal practice round ends after you collect
+   all the bolts. An Endless round ends when you reach the highest landing in its
+   tower section or lose your last life. Practice scores stay off the tables.
+5. **Patch notes:** read the latest changes and open the GitHub Issues link to
+   give feedback. The demo cycles through highlights and opens the full notes
+   with N.
 
 Esc goes back one question. A saved run shows as a flashing **C  CONTINUE SAVED RUN**
 line (press C or click it). P or Esc on the title pauses, with **Reset the C64**
@@ -203,16 +227,15 @@ it. The challenge screen shows whose run it is and lets you:
   or off (left/right);
 - **watch it** (W).
 
-R on any table row or saved replay opens its challenge. Until the world database
-is switched on, codes find runs on this device only.
+R on a world table row opens its challenge. Replay codes look up runs in the world database.
 
 With the world database on, the replays screen lists the latest runs anyone has
 played, newest first; picking one (or a score on the high-score tables) offers to
 race it, with its ghost on or off, or to watch it.
 
 On the replays screen you can also **watch** a run (hold fire to speed it up),
-**share** it (S shows its code; I lets you type one, or paste an old long replay
-text) and **delete** it.
+**share** it (S shows its code). Press I to enter a world replay code or play an
+old long replay text.
 
 ## Music, sound and C64 touches
 
@@ -246,7 +269,11 @@ text) and **delete** it.
   kept count as rules 1; rules 2 brought the calmer sparks; new runs are rules 3
   (the danger budget, the new styles and bonus stages). Rules 4 added rope levels, mirrored levels, hills in most styles and four kinds of
   bonus stage; rules 5 adds towers, open and busy levels. Rules 6 brought falling stones more often and hell's ground safe to stand on.
-  Daily runs use rules 6 from 2026-12-11, as do new random runs.
+  Rules 7 introduced Bridge Shift and a seeded trap shuffle. Rules 8 adds Transfer
+  Shift, Under Cover, Switchback and Offset Towers, alternates featured and quieter
+  Normal levels, and checks reachable pickup orders. New random and shared-code
+  Normal runs use rules 8. The December 11 daily uses rules 7, and dailies from
+  December 12 use rules 8.
 - **Sparks:** they ease in (one at a time to level 5, two to level 10, about seven
   seconds apart at first, closing to two and a half by level 15), never
   appear right beside the robot, and always fire when the robot crosses their line,
@@ -270,22 +297,21 @@ leaderboard on a free Firebase project:
 - an all-time table and a table for each day's daily run;
 - every posted score comes with its replay, so anyone can watch how it was earned.
 
-The setup steps are in [`docs/ONLINE.md`](docs/ONLINE.md). Until it's set up, scores
-and replays stay on each player's device.
+The setup steps are in [`docs/ONLINE.md`](docs/ONLINE.md). Offline play keeps the
+local score table and any game saved with Save and quit.
 
 ## High scores
 
 The top 8 scores are kept in your browser. If you make the table, you enter three
 initials: up/down changes a letter, left/right moves between letters, and fire
 finishes; typing works too. Your initials are remembered after the first time
-and also sign your saved runs. With the world database on, only the world tables are shown and the title shows
+and also sign your world runs. With the world database on, only the world tables are shown and the title shows
 the WORLD BEST. Whenever a score makes the world's top 10 (today's, on a daily
 run), you enter initials, already filled in with the ones you used last.
 
-Each score keeps its run code and its recording. On the table (yours and the world
-tables alike), pick a score with up/down and press fire, or click it, to watch that
-run; press R to play the same run yourself from the start, at the same speeds.
-Scores saved before this was added show no code and can't be watched.
+World scores link to the recording. Pick a score with up/down and press fire, or
+click it, to open its watch and race options. On the local table, press R to play
+the selected score's run code again if it has one.
 
 **Ghost:** when you play a run code again on your own (one player), a see-through
 grey robot races you: your best run so far on that code, where it was at that same

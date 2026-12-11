@@ -22,13 +22,20 @@ service cloud.firestore {
     }
 
     // A table row: the score, and the replay code of the run it came from.
-    function validRow() {
+    function validRow(row, lava) {
       let d = request.resource.data;
+      let runPath = /databases/$(database)/documents/runs/$(row);
       return d.keys().hasOnly(['name', 'score', 'level', 'code', 'speeds', 'run', 'created', 'v'])
         && d.keys().hasAll(['name', 'score', 'level', 'code', 'speeds', 'run', 'created', 'v'])
-        && validHead(d)
-        && d.run is string && d.run.matches('^[0-9]{12}$')
-        && exists(/databases/$(database)/documents/runs/$(d.run));
+        && row.matches('^[0-9]{12}$') && d.run == row
+        && !exists(runPath) && matchesRun(d, getAfter(runPath).data, lava);
+    }
+
+    function matchesRun(row, run, lava) {
+      return row.name == run.name && row.score == run.score && row.level == run.level
+        && row.code == run.code && row.speeds == run.speeds
+        && row.created == run.created && row.v == run.v
+        && run.get('mode', '') == (lava ? 'lava' : '');
     }
 
     // Stored runs, by replay code (a 12-digit number): the recording and, for
@@ -53,7 +60,7 @@ service cloud.firestore {
     // The all-time table.
     match /scores/{row} {
       allow read: if true;
-      allow create: if validRow();
+      allow create: if validRow(row, false);
       allow update, delete: if false;
     }
 
@@ -73,7 +80,7 @@ service cloud.firestore {
     // The endless (lava) all-time table.
     match /endless/{row} {
       allow read: if true;
-      allow create: if validRow();
+      allow create: if validRow(row, true);
       allow update, delete: if false;
     }
 
@@ -82,7 +89,7 @@ service cloud.firestore {
     match /{board}/{row} {
       allow read: if board.matches('^(endless-)?daily-[0-9]{4}-[0-9]{2}-[0-9]{2}$') || board.matches('^endless-[0-9]{4}-[0-9]{2}-[0-9]{2}$');
       allow create: if (board.matches('^daily-[0-9]{4}-[0-9]{2}-[0-9]{2}$') || board.matches('^endless-[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
-        && validRow()
+        && validRow(row, board.matches('^endless-.*$'))
         && request.resource.data.code == 'DAILY-' + board.replace('daily-', '').replace('endless-', '');
       allow update, delete: if false;
     }

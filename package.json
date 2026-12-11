@@ -5,6 +5,12 @@
   "description": "An endless girder-climbing platformer in the style of 1980s Commodore 64 games",
   "scripts": {
     "start": "python3 -m http.server 8000",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "firebase:login": "firebase login",
+    "firebase:projects": "firebase projects:list",
+    "firebase:deploy-rules": "firebase deploy --only firestore:rules"
+  },
+  "devDependencies": {
+    "firebase-tools": "15.39.0"
   }
 }

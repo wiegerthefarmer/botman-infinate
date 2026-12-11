@@ -5,8 +5,8 @@ Two parts, both free:
 1. **The website**, on GitHub Pages, published from this repository.
 2. **The world leaderboard**, on Google Firebase (Cloud Firestore, free "Spark" plan).
 
-The game works without either. Until the leaderboard is set up it keeps scores and
-replays on each player's device, as it does now.
+The game works without either. Offline play keeps a local score table and
+supports Save and quit.
 
 ## 1. The website (GitHub Pages)
 
@@ -53,22 +53,42 @@ To stop other websites from using your key, you can restrict it. In the
 the browser key for the project, and under **Application restrictions** choose
 **Websites** and add `https://wiegerthefarmer.github.io/*`.
 
+### Publish Firestore rules from the repository
+
+Run `npm ci` to install the pinned Firebase CLI. Sign in with a Google account
+that can deploy rules to `botman-infinite`, then verify that project appears in
+the list.
+
+```sh
+npm run firebase:login
+npm run firebase:projects
+```
+
+When a change edits `docs/firestore.rules`, run `npm run firebase:deploy-rules`
+after verification and confirm the CLI reports a successful deploy. Changes
+that leave the rules file untouched do not require a Firebase deployment. The command uses the default project in
+[`.firebaserc`](../.firebaserc) and publishes the rules file named in
+[`firebase.json`](../firebase.json). Publishing replaces the project's active
+Firestore rules with that file. Keep console edits in sync with the repository.
+
 ## How it works
 
 - When a run ends, the game stores it under its 12-digit replay code
   (`runs/<code>`), with its recording and, for one-player runs, the robot's path
   for ghosts. Its score goes on the all-time table (`scores`), and a daily run's
   also on that day's table (`daily-YYYY-MM-DD`); each table row names the replay
-  code. Ghost paths use compact position differences to make longer runs fit;
-  older saved paths remain readable. Firestore rules still limit recordings to
-  under 300,000 characters and paths to under 400,000 characters. Sharing a
-  saved run (S on the replays screen) stores it too.
+  code. A single commit writes the replay and all its rows. Each new row uses
+  the replay code as its document ID and must match the replay's metadata and
+  mode. Ghost paths use compact position differences to make longer runs fit.
+  Firestore rules limit recordings to under 300,000 characters and paths to
+  under 400,000 characters. If posting fails, select Retry on the results screen.
 - Anyone can then type the replay code under **Challenge a replay** to race that
   run (ghost on or off) or watch it.
 - Each open page checks in once a minute (`presence/<id>`, with the player's
   initials if known), so the title can show how many people are on, and who.
-- **After changing `docs/firestore.rules`, publish it again** in the Firebase
-  console (Firestore Database → Rules), or new kinds of data will be refused.
+- **Publish the updated `docs/firestore.rules` alongside the updated game** in
+  the Firebase console (Firestore Database → Rules). Players with an older build
+  open will need to reload before they can submit scores.
 - The first time you post, the game asks for your three initials. After that it
   remembers them.
 - The high-score screen has three tables: **YOURS** (this device), **WORLD**

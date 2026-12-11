@@ -429,6 +429,16 @@
   }
 
   // Which drawing to show: name, mirrored?, quarter-turns of rotation.
+  function moveLift(lift, player, tileSize) {
+    if (lift.y + lift.dir * 2 < lift.minY || lift.y + lift.h + lift.dir * 2 > lift.maxY) lift.dir = -lift.dir;
+    lift.y += lift.dir * 2;
+    lift.top = lift.y / tileSize;
+    lift.bottom = (lift.y + lift.h) / tileSize;
+    if (player.state === 'climb' && player.ladder === lift) {
+      player.y = Math.max(lift.y, Math.min(lift.y + lift.h, player.y + lift.dir * 2));
+    }
+  }
+
   function pose(p) {
     switch (p.state) {
       case 'walk': return { name: WALK_CYCLE[(p.walkCycle || 0) % 4], flip: p.face < 0, rot: 0 };
@@ -452,7 +462,7 @@
 
   // How tall the robot is right now: lying flat it's only two pixels high.
   const height = (p) => (p.state === 'crouch' ? 2 : PH);
-  const api = { height, FPS, STEP_X, CLIMB_Y, FALL_Y, JUMP_DX, JUMP_DY, LETHAL_FALL, LEDGE_BAND, LIE_FRAMES, ARRIVE_FRAMES, ASSEMBLY, ASSEMBLED, PW, PH, create, update, pose, kill, alive, supported, ladderFor };
+  const api = { height, FPS, STEP_X, CLIMB_Y, FALL_Y, JUMP_DX, JUMP_DY, LETHAL_FALL, LEDGE_BAND, LIE_FRAMES, ARRIVE_FRAMES, ASSEMBLY, ASSEMBLED, PW, PH, create, update, moveLift, pose, kill, alive, supported, ladderFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Player = api;
 })(typeof window !== 'undefined' ? window : globalThis);

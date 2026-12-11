@@ -41,9 +41,27 @@
   //   5: three more styles: towers (a few very tall ladders), open (floors broken
   //      into separate platforms) and busy (lots of short platforms).
   //   6: falling stones more often; in hell only the hands kill (the game's side).
-  const RULES = 6;
-  function difficulty(level, seed = seedFor(level), rules = RULES, kind) {
+  //   7: bridge stages in Normal runs and a cross-browser seeded shuffle.
+  //   8: a paced Normal rotation, route-focused terrain, and clean style settings.
+  const RULES = 8;
+  const PRACTICE_STYLES = ['classic', 'mirror', 'bridge', 'lifts', 'stones', 'switchback', 'offset', 'ledges', 'chains', 'ropes', 'traps', 'pieces', 'roomy', 'towers', 'open', 'busy'];
+  const ROTATION = [
+    ['classic', 'mirror'], ['bridge'], ['lifts'], ['stones'],
+    ['roomy', 'ropes'], ['towers', 'open', 'busy'], ['switchback', 'offset'], ['ledges', 'pieces', 'traps', 'chains'],
+  ];
+
+  function styleV8(level, seed, kind, requested) {
+    if (requested) return requested;
+    if (kind === 'endless') return difficulty(level, seed, 7, kind).style;
+    const options = ROTATION[(level - 1) % ROTATION.length];
+    return options[Math.floor(mulberry32(seed ^ 0x8b07)() * options.length)];
+  }
+  function difficulty(level, seed = seedFor(level), rules = RULES, kind, requested) {
     if (kind === 'bonus') return rules >= 4 ? difficultyBonus4(level) : difficultyBonus(level);
+    if (rules >= 8) {
+      const selected = styleV8(level, seed, kind, requested);
+      return { ...difficultyV5(level, seed, selected), rules: 8 };
+    }
     if (rules < 2) return difficultyV1(level);
     if (rules >= 6) {
       // falling stones turn up more: about one level in six from level 3
@@ -129,10 +147,10 @@
   // poles, not a ladder in sight) and hills turning up in most styles.
   const STYLES4 = ['classic', 'ledges', 'chains', 'lifts', 'traps', 'stones', 'pieces', 'roomy', 'ropes', 'roomy', 'mirror', 'mirror'];
   const GENTLE4 = ['classic', 'ledges', 'traps', 'pieces', 'roomy', 'ropes', 'mirror', 'mirror'];
-  function difficultyV4(level, seed) {
+  function difficultyV4(level, seed, selected) {
     const rnd = mulberry32(seed ^ 0x4a11e);
     const pool = level === 1 ? ['classic', 'mirror', 'mirror'] : level <= 3 ? GENTLE4 : STYLES4;
-    const style = pool[Math.floor(rnd() * pool.length)];
+    const style = selected || pool[Math.floor(rnd() * pool.length)];
     const d = difficultyV3(level, seed);
     // spend the budget again for this style (ropes cost like chains)
     const budget = 2 + level * 0.8;
@@ -168,11 +186,11 @@
   // Rules 5: as 4, but about a third of levels from level 2 on take one of three
   // more styles instead.
   const STYLES5 = ['towers', 'open', 'busy'];
-  function difficultyV5(level, seed) {
-    const d = difficultyV4(level, seed);
+  function difficultyV5(level, seed, selected) {
+    const d = difficultyV4(level, seed, selected);
     const rnd = mulberry32(seed ^ 0x55aa);
-    if (level < 2 || rnd() >= 0.33) return { ...d, rules: 5 };
-    const style = STYLES5[Math.floor(rnd() * STYLES5.length)];
+    if (selected ? !STYLES5.includes(selected) : level < 2 || rnd() >= 0.33) return { ...d, rules: 5 };
+    const style = selected || STYLES5[Math.floor(rnd() * STYLES5.length)];
     const few = Math.min(d.crawlers, 1);
     if (style === 'towers') {
       // a few very tall ladders, reaching up through several floors
@@ -359,11 +377,109 @@
     };
   }
 
-  function build(level, seed, rules, kind) {
+  function buildBridge(level, seed) {
+    const rnd = mulberry32(seed ^ 0xb71d6e);
+    const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+    const solid = Array.from({ length: H }, () => new Array(W).fill(false));
+    const deck = ri(6, 8), landing = ri(14, 16), edge = ri(13, 16), far = ri(24, 28);
+    const nearLadder = ri(5, 7), stairLadder = ri(9, 11), lowerLadder = ri(16, 21);
+    const girder = (row, left, right) => solid[row].fill(true, left, right + 1);
+    girder(FLOORS[0], 0, W - 1);
+    girder(deck, 3, edge);
+    girder(deck, far, 36);
+    girder(landing, 8, 23);
+    const flip = rnd() < 0.5;
+    const column = (x) => flip ? W - 1 - x : x;
+    if (flip) solid.forEach((row) => row.reverse());
+    const bolt = (x, floor) => ({ x: column(x), row: floor - 1, floor });
+    const ladder = (x, top, bottom) => ({ x: column(x), top, bottom });
+
+    return {
+      level, seed, W, H, TILE, FLOORS, rules: 7, style: 'bridge', name: 'BRIDGE SHIFT',
+      solid, start: { x: column(25), row: FLOORS[0] }, flexible: true,
+      ladders: [ladder(nearLadder, deck, FLOORS[0]), ladder(stairLadder, deck, landing), ladder(lowerLadder, landing, FLOORS[0])],
+      bolts: [
+        bolt(ri(3, 4), deck), bolt(ri(12, 14), landing), bolt(ri(20, 22), landing),
+        bolt(ri(11, 15), FLOORS[0]), bolt(ri(31, 34), FLOORS[0]),
+        bolt(far + 1, deck), bolt(ri(far + 3, 33), deck), bolt(35, deck),
+      ],
+      effects: [{ type: 'bridge', bolt: 0, row: deck, from: Math.min(column(edge + 1), column(far - 1)), to: Math.max(column(edge + 1), column(far - 1)) }],
+      ledges: [], lifts: [], ramps: [], crawlers: [],
+      sparkInterval: Math.max(4, 8 - level * 0.18), sparkSpeed: Math.min(52, 28 + level), maxSparks: level < 14 ? 1 : 2,
+    };
+  }
+
+  const ROUTE_NAMES = { lifts: 'TRANSFER SHIFT', stones: 'UNDER COVER', switchback: 'SWITCHBACK', offset: 'OFFSET TOWERS' };
+
+  function buildRoute(level, seed, d) {
+    const rnd = mulberry32(seed ^ 0x8de1);
+    const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+    const shift = ri(-2, 2), flip = rnd() < 0.5;
+    const solid = Array.from({ length: H }, () => new Array(W).fill(false));
+    const col = (x) => flip ? W - 1 - x - shift : x + shift;
+    const ladders = [], bolts = [], lifts = [];
+    const platform = (r, a, b) => {
+      const left = Math.min(col(a), col(b)), right = Math.max(col(a), col(b));
+      solid[r].fill(true, left, right + 1);
+    };
+    const ladder = (x, top, bottom) => ladders.push({ x: col(x), top, bottom });
+    const bolt = (x, floor) => bolts.push({ x: col(x), row: floor - 1, floor });
+    solid[FLOORS[0]].fill(true);
+
+    if (d.style === 'lifts') {
+      // A lower landing on one side of the shaft and a high deck on the other.
+      // The moving ladder is the only connector between the two.
+      const low = ri(17, 19), high = ri(5, 7), shaft = ri(18, 22);
+      platform(low, 4, shaft - 1);
+      platform(high, shaft + 1, 36);
+      ladder(ri(8, 11), low, FLOORS[0]);
+      const minY = (high - 1) * TILE, maxY = low * TILE, h = 3 * TILE;
+      lifts.push({ x: col(shaft), minY, maxY, h, y: minY + 2 * ri(0, (maxY - h - minY) / 2), dir: rnd() < 0.5 ? -1 : 1 });
+      bolt(ri(5, 7), low); bolt(ri(13, shaft - 2), low); bolt(ri(shaft + 2, 27), high); bolt(ri(32, 35), high);
+    } else if (d.style === 'stones') {
+      // The upper shelves catch stones over the lower approaches, then spill
+      // them into the open lane between the two shelters.
+      platform(18, 4, 34);
+      platform(12, 4, ri(13, 15)); platform(12, ri(23, 25), 34);
+      platform(5, 7, 12); platform(5, 27, 32);
+      ladder(6, 18, FLOORS[0]); ladder(11, 12, 18); ladder(28, 12, 18);
+      ladder(10, 5, 12); ladder(30, 5, 12);
+      bolt(8, 18); bolt(19, 18); bolt(31, 18);
+      bolt(6, 12); bolt(33, 12); bolt(8, 5); bolt(32, 5);
+    } else if (d.style === 'switchback') {
+      const shelves = [[20, 3, ri(30, 32)], [14, 9, 36], [9, ri(2, 3), 30], [4, 6, 34]];
+      for (const [row, left, right] of shelves) platform(row, left, right);
+      ladder(ri(5, 7), 20, FLOORS[0]); ladder(ri(27, 29), 14, 20);
+      ladder(ri(10, 12), 9, 14); ladder(ri(26, 28), 4, 9);
+      bolt(9, 20); bolt(26, 20); bolt(14, 14); bolt(33, 14);
+      bolt(5, 9); bolt(24, 9); bolt(10, 4); bolt(31, 4);
+    } else {
+      platform(17, 3, 13); platform(8, 5, ri(16, 18));
+      platform(20, 23, 35); platform(12, ri(20, 23), 33); platform(4, 24, 36);
+      ladder(ri(7, 10), 8, FLOORS[0]); ladder(ri(27, 30), 4, FLOORS[0]);
+      bolt(4, 17); bolt(12, 17); bolt(15, 8); bolt(25, 20);
+      bolt(32, 12); bolt(26, 4); bolt(34, 4);
+    }
+
+    bolt(17, FLOORS[0]); bolt(34, FLOORS[0]);
+    return {
+      level, seed, W, H, TILE, FLOORS, rules: 8, style: d.style, name: ROUTE_NAMES[d.style],
+      solid, start: { x: col(5), row: FLOORS[0] }, flexible: true, ladders, bolts, lifts,
+      ledges: [], effects: [], ramps: [], crawlers: [],
+      sparkInterval: Math.max(4.5, d.sparkInterval), sparkSpeed: d.sparkSpeed,
+      maxSparks: d.stones ? 0 : d.lifts || level < 12 ? 1 : 2,
+      stones: d.stones, stoneInterval: d.stoneInterval, stoneSpeed: d.stoneSpeed,
+    };
+  }
+
+  function build(level, seed, rules, kind, style) {
     const rnd = mulberry32(seed);
     const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
-    const d = difficulty(level, seed, rules, kind);
-    if (d.style === 'mirror') return buildMirror(level, seed, d);
+    if (rules === 7 && !kind && level % 6 === 2) return buildBridge(level, seed);
+    const d = difficulty(level, seed, rules, kind, style);
+    if (d.style === 'bridge') return { ...buildBridge(level, seed), rules };
+    if (rules >= 8 && kind !== 'endless' && ROUTE_NAMES[d.style]) return buildRoute(level, seed, d);
+    if (d.style === 'mirror') return rules >= 8 ? { ...buildMirror(level, seed, d), rules } : buildMirror(level, seed, d);
 
     const solid = Array.from({ length: H }, () => new Array(W).fill(false));
     for (const r of FLOORS) for (let x = 0; x < W; x++) solid[r][x] = true;
@@ -616,7 +732,13 @@
       while (b < W - 1 && solid[r][b + 1]) b++;
       return [a, b];
     };
-    const shuffled = bolts.map((_, i) => i).sort(() => rnd() - 0.5);
+    const shuffled = bolts.map((_, i) => i);
+    if (rules >= 7) {
+      for (let i = shuffled.length - 1; i > 0; i--) {
+        const other = ri(0, i);
+        [shuffled[i], shuffled[other]] = [shuffled[other], shuffled[i]];
+      }
+    } else shuffled.sort(() => rnd() - 0.5); // preserve old seeded layouts
     for (const bi of shuffled) {
       if (effects.filter((e) => e.type === 'vanish').length >= d.traps) break;
       const b = bolts[bi];
@@ -783,6 +905,17 @@
     // Worst case: every booby trap has gone off, and no bridge has appeared.
     const worst = lv.solid.map((row) => row.slice());
     for (const e of lv.effects || []) if (e.type === 'vanish') applyEffect(worst, e);
+    if (lv.style === 'bridge') {
+      // Check the closed deck and the opened deck separately. This style has
+      // one permanent switch, and the destination has to depend on it.
+      const bridge = lv.effects[0];
+      const trigger = lv.bolts[bridge.bolt];
+      const closed = reachable(lv, worst, true);
+      if (!closed.seen.has(trigger.floor + ',' + trigger.x)) return false;
+      if (lv.bolts.every((b) => closed.seen.has(b.floor + ',' + b.x))) return false;
+      for (const k of closed.seen) if (!closed.home.has(k)) return false;
+      applyEffect(worst, bridge);
+    }
     const { seen, home } = reachable(lv, worst, true);
     if (!lv.bolts.length || !lv.bolts.every((b) => seen.has(b.floor + ',' + b.x))) return false;
     // No dead ends: from anywhere you can get to, you can get back to the start.
@@ -801,14 +934,38 @@
       for (let r = lo; r <= hi && !ok; r++) ok = [-1, 0, 1].some((dx) => at(r, lf.x + dx));
       if (!ok) return false;
     }
-    return true;
+    return !(lv.rules >= 8) || validateEffects(lv);
+  }
+
+  // Follow the reachable pickup orders. Multiple effects from a single bolt
+  // happen together, and applying them in a different order can change access.
+  function validateEffects(lv) {
+    if (lv.effects.length < 2) return true;
+    const triggers = [...new Set(lv.effects.map((effect) => effect.bolt))];
+    const visited = new Set();
+    const key = (bolt) => bolt.floor + ',' + bolt.x;
+    const visit = (solid, pending) => {
+      const signature = pending.join(',') + '|' + solid.map((row) => row.map(Number).join('')).join('/');
+      if (visited.has(signature)) return true;
+      visited.add(signature);
+      const { seen, home } = reachable(lv, solid, true);
+      if ([...seen].some((spot) => !home.has(spot))) return false;
+      const next = pending.filter((i) => seen.has(key(lv.bolts[i])));
+      if (!next.length) return !pending.length && lv.bolts.every((b, i) => triggers.includes(i) || seen.has(key(b)));
+      return next.every((i) => {
+        const after = solid.map((row) => row.slice());
+        for (const effect of lv.effects) if (effect.bolt === i) applyEffect(after, effect);
+        return visit(after, pending.filter((id) => id !== i));
+      });
+    };
+    return visit(lv.solid, triggers);
   }
 
   // kind 'bonus': a bonus stage (rules 3).
-  function generateLevel(level, seed, rules = RULES, kind) {
+  function generateLevel(level, seed, rules = RULES, kind, style) {
     let s = seed === undefined ? seedFor(level) : seed >>> 0;
     for (let attempt = 0; attempt < 50; attempt++) {
-      const lv = build(level, s, rules, kind);
+      const lv = build(level, s, rules, kind, style);
       if (validate(lv)) return lv;
       s = (s + 0x9e3779b9) >>> 0;
     }
@@ -816,7 +973,7 @@
   }
 
 
-  const api = { W, H, TILE, FLOORS, MAX_GAP, STYLES, RULES, levelName, seedFor, difficulty, generateLevel, validate, reachable, applyEffect };
+  const api = { W, H, TILE, FLOORS, MAX_GAP, STYLES, PRACTICE_STYLES, RULES, levelName, seedFor, difficulty, generateLevel, validate, reachable, applyEffect };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Level = api;
 })(typeof window !== 'undefined' ? window : globalThis);
