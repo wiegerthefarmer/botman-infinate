@@ -191,7 +191,7 @@
   };
 
   // Shared colours: [multicolor 1, multicolor 2].
-  const SHARED = { player: [DGREY, WHITE], crawler: [DGREY, WHITE], bolt: [ORANGE, WHITE], spark: [YELLOW, WHITE] };
+  const SHARED = { player: [GREY, WHITE], crawler: [DGREY, WHITE], bolt: [ORANGE, WHITE], spark: [YELLOW, WHITE] };
 
   // Robot looks: the paint a robot wears. As on the C64, a sprite has its own
   // colour while the two trim colours are shared, so a look is mostly its body
