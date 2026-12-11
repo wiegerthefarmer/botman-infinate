@@ -319,3 +319,18 @@ test('rules 11 separates crawler patrols and reserves ladder approaches without 
   assert.ok(retained > 0);
   assert.ok(removed > 0);
 });
+
+test('rules 12 Transfer Shift lifts dock beside a solid platform at both ends', () => {
+  for (let seed = 0; seed < 40; seed++) {
+    const lv = L.generateLevel(13, seed, 12, undefined, 'lifts');
+    assert.ok(lv.lifts.length);
+    for (const lift of lv.lifts) {
+      assert.strictEqual(lift.docks, true);
+      for (const y of [lift.minY, lift.maxY]) {
+        assert.strictEqual(y % L.TILE, 0);
+        const row = lv.solid[y / L.TILE];
+        assert.ok(row[lift.x - 1] || row[lift.x + 1]);
+      }
+    }
+  }
+});
