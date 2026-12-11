@@ -790,11 +790,9 @@
     };
     // a tap on the picture isn't a fire press here (the JUMP button is)
     if (pressed.Tap) delete pressed.Enter;
-    if (hit('ArrowUp')) { cycle(1); en.repeatAt = game.time + 0.4; }
-    if (hit('ArrowDown')) { cycle(-1); en.repeatAt = game.time + 0.4; }
-    // holding up or down (the stick, on a phone) runs through the letters
-    const dir = held('ArrowUp') ? 1 : held('ArrowDown') ? -1 : 0;
-    if (dir && en.repeatAt !== undefined && game.time >= en.repeatAt) { cycle(dir); en.repeatAt = game.time + 0.09; }
+    // (holding up or down repeats, as in every menu, so it runs through the letters)
+    if (hit('ArrowUp')) cycle(1);
+    if (hit('ArrowDown')) cycle(-1);
     if (hit('ArrowRight') && en.pos < 2) en.pos++;
     if (hit('ArrowLeft', 'Backspace') && en.pos > 0) en.pos--;
     // Typing works too (Z and X are letters here, not fire).
@@ -1579,6 +1577,19 @@
     game.sparks = game.sparks.filter((s) => s.x > -20 && s.x < SCREEN_W + 20 && s.y > 0 && s.y < SCREEN_H + 20);
   }
 
+  // In menus, holding an arrow key (or the stick) repeats it, like a keyboard:
+  // once at once, again after 0.4 s, then about eleven times a second.
+  const REPEAT_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+  const repeatAt = {};
+  function keyRepeat() {
+    const menus = game.state !== 'play' || game.paused;
+    for (const k of REPEAT_KEYS) {
+      if (!menus || !held(k)) { delete repeatAt[k]; continue; }
+      if (pressed[k] || repeatAt[k] === undefined) { repeatAt[k] = game.time + 0.4; continue; }
+      if (game.time >= repeatAt[k]) { pressed[k] = true; repeatAt[k] = game.time + 0.09; }
+    }
+  }
+
   function update(dt) {
     if (boss.on) { pressed = {}; anyPressed = false; click = null; return; }
     pollGamepads();
@@ -1587,6 +1598,7 @@
     game.time += dt;
     for (const q of game.particles) { q.vy += 200 * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt; }
     game.particles = game.particles.filter((q) => q.life > 0);
+    keyRepeat();
 
     // Watching a replay: Esc, P, Q or Start leaves it at any point.
     if (game.replay && !game.replay.resume && ['intro', 'play', 'dying', 'clear', 'over'].includes(game.state) && hit('Escape', 'KeyP', 'KeyQ', 'PadStart')) {
