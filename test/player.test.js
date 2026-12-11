@@ -18,14 +18,14 @@ function run(p, env, inp, frames) {
   return events;
 }
 
-test('walking moves 4px per step, one step every <speed> frames, alternating two poses', () => {
+test('walking moves 4px per step, one step every <speed> frames, a four-pose stride', () => {
   const env = world({ speed: 4 });
   const p = P.create(100, 80, 1);
   const poses = [];
   for (let i = 0; i < 16; i++) { P.update(p, { right: true }, env); poses.push(P.pose(p).name); }
   assert.strictEqual(p.x, 116); // 4 steps in 16 frames
   const stepPoses = poses.filter((_, i) => i % 4 === 3);
-  assert.deepStrictEqual(stepPoses, ['walk1', 'walk2', 'walk1', 'walk2']);
+  assert.deepStrictEqual(stepPoses, ['walk2', 'walk3', 'walk2', 'walk1']);
   run(p, env, NONE, 4);
   assert.strictEqual(P.pose(p).name, 'stand');
 });
@@ -325,4 +325,14 @@ test('holding a diagonal on a ladder keeps climbing and steps off at the floor i
   for (let i = 0; i < 40 && q.state === 'climb'; i++) run(q, env, { down: true, right: true }, 4);
   assert.strictEqual(q.y, 80, 'on the floor below');
   assert.ok(q.x > 100);
+});
+
+test('jumping straight up to the edge of a floor climbs onto it', () => {
+  // the floor at y=120 starts at x=104; below its edge, a step 16px lower (more than a jump's height)
+  const env = world({ gaps: [[15, 0, 12]] });
+  env.solid = ((orig) => (c, r) => orig(c, r) || (r === 17 && c <= 13))(env.solid);
+  const p = P.create(102, 136, 1);                  // on the step, just under the higher floor's edge
+  run(p, env, (i) => (i < 4 ? { fire: true } : NONE), 4 * 20);
+  assert.strictEqual(p.state, 'stand');
+  assert.strictEqual(p.y, 120, 'climbed onto the floor above');
 });

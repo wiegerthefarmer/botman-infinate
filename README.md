@@ -139,20 +139,33 @@ chains and poles never leave you stranded.
 ## Runs, the daily run and replays
 
 Every run has a code, like `K7QF-2M9X`, that decides all of its levels and sparks.
-The title screen offers seven choices (eight with a saved run to continue):
-1. **New run:** a fresh random code.
-2. **Daily run:** today's code (by UTC date). Everyone gets the same levels.
-3. **Enter a run code:** play a friend's run.
-4. **Challenge a replay:** type a replay code (below) and race that run.
-5. **Replays:** every run you play is recorded as your joystick input, frame by
-   frame, and saved when it ends (the last 12 are kept).
-6. **High scores:** the WORLD (all-time) and TODAY (daily run) tables, until you press Esc.
-7. **Reset the C64:** back to the power-on screen, as if switched off and on.
+The title screen asks one short question at a time:
+1. **Play**, then **Normal** or **Endless**, then which run:
+   - **Random run:** a fresh random code.
+   - **Daily run:** today's code (by UTC date). Everyone gets the same levels.
+   - **Enter a run code:** play a friend's run.
+
+   Normal asks how many players and each one's speed. **Endless** is always
+   today's tower, the same for everyone, so it skips the run question: one player
+   and one life on a never-ending tower: climb as high as you can while the hazard
+   rises from below (lava for now; it could as well be water or a black hole),
+   faster the higher you get. 100 points a floor, plus bolts. Endless runs have
+   their own world tables: ENDLESS (all-time) and END DAILY.
+2. **Replays:** every run you play is recorded as your joystick input, frame by
+   frame, and saved when it ends (the last 12 are kept). Type a replay code here to
+   challenge it.
+3. **High scores:** the WORLD, DAILY, ENDLESS and END DAILY tables, until you press Esc.
+
+Esc goes back one question. A saved run shows as a flashing **C  CONTINUE SAVED RUN**
+line (press C or click it). P or Esc on the title pauses, with **Reset the C64**
+(back to the power-on screen); that's also on the pause menu during a run.
+Below the title one line takes turns: the best score, the players online, and
+their initials.
 
 **Replay codes.** Every saved run gets a 12-digit replay code, like a friend code
 (`1974-4974-2679`). It's shown after the game, on the replays screen, and on the
 tables. When the world database is switched on, runs are stored there under their
-codes, so a friend only needs the code: they pick **Challenge a replay** and type
+codes, so a friend only needs the code: they open **Replays**, pick I TYPE A CODE, and type
 it. The challenge screen shows whose run it is and lets you:
 - **race it** (fire): the same run code at the same speed, with its **ghost** on
   or off (left/right);

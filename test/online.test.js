@@ -143,3 +143,19 @@ test("the best score on one run code, and a run's target travels with it", async
   assert.strictEqual((await o.fetchRun('222222222222')).target, 4000);
   assert.strictEqual((await o.fetchRun('111111111111')).target, 0);
 });
+
+test('endless (lava) runs go on their own tables, all-time and daily, and say so', async () => {
+  const fake = fakeFirestore();
+  const o = create({ projectId: 'demo', apiKey: 'k' }, fake.fetch);
+  await o.submit({ id: '444444444444', name: 'WAV', score: 1500, level: 16, code: 'DAILY-2026-12-11', speeds: [4], replay: 'A', track: '', mode: 'lava' });
+  await o.submit({ id: '555555555555', name: 'BOB', score: 900, level: 3, code: 'K7QF-2M9X', speeds: [4], replay: 'B', track: '' });
+  assert.strictEqual(fake.store.endless.length, 1);
+  assert.strictEqual(fake.store['endless-2026-12-11'].length, 1);
+  assert.strictEqual(fake.store.scores.length, 1);                // only the normal run
+  assert.ok(!fake.store['daily-2026-12-11']);
+  assert.deepStrictEqual((await o.top('endless')).map((r) => r.name), ['WAV']);
+  assert.deepStrictEqual((await o.top('endless-daily', '2026-12-11')).map((r) => r.name), ['WAV']);
+  assert.strictEqual((await o.fetchRun('444444444444')).mode, 'lava');
+  assert.strictEqual((await o.fetchRun('555555555555')).mode, '');
+  assert.deepStrictEqual(await o.bestForCode('DAILY-2026-12-11', 'lava'), { name: 'WAV', score: 1500 });
+});
