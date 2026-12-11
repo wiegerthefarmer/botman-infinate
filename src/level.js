@@ -106,7 +106,8 @@
       stones: style === 'stones',
       sparkInterval: Math.max(2.5, 7.5 - hazard * 0.45), // seconds between new bullets
       sparkSpeed: Math.min(26 + level * 1.8, 58),
-      maxSparks: style === 'stones' ? 0 : Math.min(3, 1 + Math.floor(Math.max(0, hazard - 3) / 3)),
+      // more than one can be about from the start; what's spaced out is how often
+      maxSparks: style === 'stones' ? 0 : Math.min(4, 2 + Math.floor(hazard / 6)),
       stoneInterval: Math.max(1.4, 4.2 - hazard * 0.25), // seconds between falling stones
       stoneSpeed: Math.min(30 + level * 1.5, 55),
     };

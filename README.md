@@ -217,7 +217,8 @@ text) and **delete** it.
 - **Easing in:** every level has a danger budget that grows slowly with the level.
   Its style spends some (a lift shaft or falling stones cost the most), crawlers
   take some, and what's left sets how often bullets come and how many at once. So
-  early levels have no crawlers and one bullet every five or six seconds, and a
+  early levels have no crawlers and a new bullet only every five or six seconds
+  (though two can be about at once), and a
   level with moving ladders or stones is calmer in other ways.
 - **Bonus stages:** after every fifth level, a bonus stage: no dangers, sixteen
   bolts and 30 seconds. Every bolt in time: a big bonus and an extra life. Falling

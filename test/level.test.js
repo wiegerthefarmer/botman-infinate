@@ -129,7 +129,7 @@ test('rules 3: a danger budget eases the game in, and the new styles all appear'
   for (const n of [1, 2, 3]) for (let k = 0; k < 30; k++) {
     const d = L.difficulty(n, 500 + k * 7919, 3);
     assert.strictEqual(d.crawlers, 0, 'level ' + n);
-    assert.ok(d.maxSparks <= 1 && d.sparkInterval >= 5.5, 'level ' + n + ': ' + d.sparkInterval);
+    assert.ok(d.maxSparks >= 2 && d.sparkInterval >= 5.5, 'level ' + n + ': ' + d.sparkInterval);
   }
   // a level with a lift shaft or falling stones has fewer other dangers
   const at = (style) => { for (let k = 0; k < 400; k++) { const d = L.difficulty(12, k * 104729, 3); if (d.style === style) return d; } };
