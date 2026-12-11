@@ -116,6 +116,7 @@
 
   function catchDuringFall(p, inp, env, ev) {
     if (!(env.rules >= 10) || !inp.up) return false;
+    if (env.rules >= 11 && p.state === 'tumble' && p.tumbleCause !== 'fall') return false;
     const ladder = liftAt(env, p.x, p.y) || ladderAt(env, p.x, p.y, false, true);
     if (!ladder) return false;
     const tumbling = p.state === 'tumble';

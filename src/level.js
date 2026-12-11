@@ -45,7 +45,8 @@
   //   8: a paced Normal rotation, route-focused terrain, and clean style settings.
   //   9: bouncing stones, with the same seeded layouts as rules 8.
   //  10: fewer simultaneous bullets and more time to dodge.
-  const RULES = 10;
+  //  11: fewer crawler patrols, with room to pass at ladder landings.
+  const RULES = 11;
   const PRACTICE_STYLES = ['classic', 'mirror', 'bridge', 'lifts', 'stones', 'switchback', 'offset', 'ledges', 'chains', 'ropes', 'traps', 'pieces', 'roomy', 'towers', 'open', 'busy'];
   const ROTATION = [
     ['classic', 'mirror'], ['bridge'], ['lifts'], ['stones'],
@@ -963,6 +964,35 @@
     return visit(lv.solid, triggers);
   }
 
+  function spacedCrawlers(lv) {
+    const crawlers = [];
+    for (const crawler of lv.crawlers) {
+      if (crawlers.length === 2) break;
+      const { row } = crawler;
+      if (crawlers.some((other) => other.row === row)) continue;
+
+      // Reserve two tiles beside each ladder landing and avoid low ceilings
+      // and sections that can disappear after a pickup.
+      const from = Math.floor(crawler.minX / TILE);
+      const to = Math.floor(crawler.maxX / TILE);
+      const ladders = lv.ladders.filter((ladder) => row >= ladder.top - 1 && row <= ladder.bottom + 1);
+      const traps = lv.effects.filter((effect) => effect.type === 'vanish' && effect.row === row);
+      let bestStart = -1, bestLength = 0, start = from;
+      for (let col = from; col <= to + 1; col++) {
+        const clear = col <= to && !lv.solid[row - 1]?.[col] && !lv.solid[row - 2]?.[col] &&
+          !ladders.some((ladder) => Math.abs(ladder.x - col) <= 2) &&
+          !traps.some((trap) => col >= trap.from && col <= trap.to);
+        if (clear) continue;
+        if (col - start > bestLength) { bestStart = start; bestLength = col - start; }
+        start = col + 1;
+      }
+      if (bestLength < 4) continue;
+      const minX = bestStart * TILE + 6, maxX = (bestStart + bestLength) * TILE - 6;
+      crawlers.push({ ...crawler, minX, maxX, x: Math.max(minX, Math.min(maxX, crawler.x)) });
+    }
+    return crawlers;
+  }
+
   // kind 'bonus': a bonus stage (rules 3).
   function generateLevel(level, seed, rules = RULES, kind, style) {
     let s = seed === undefined ? seedFor(level) : seed >>> 0;
@@ -973,6 +1003,7 @@
           lv.maxSparks = Math.min(2, lv.maxSparks);
           lv.sparkInterval = Math.max(5, lv.sparkInterval);
         }
+        if (rules >= 11) lv.crawlers = spacedCrawlers(lv);
         return lv;
       }
       s = (s + 0x9e3779b9) >>> 0;
