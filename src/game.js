@@ -1511,7 +1511,7 @@
     n.sel = (n.sel + vertical + 3) % 3;
     const fire = !click && input.start();
     if (row === 20 || (fire && n.sel === 1)) {
-      window.open('https://github.com/wiegerthefarmer/jumpman-infinate/issues', '_blank', 'noopener,noreferrer');
+      window.open('https://github.com/wiegerthefarmer/botman-infinate/issues', '_blank', 'noopener,noreferrer');
       return;
     }
     if (fire && n.sel === 2) { game.state = n.back; return; }
