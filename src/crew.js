@@ -313,14 +313,16 @@
     const stickBox = stick.getBoundingClientRect(), jumpBox = jump.getBoundingClientRect();
     if (!stickBox.width || !jumpBox.width) return null;
     const gap = 6, colH = 2 * ROOM_H + ROOM_GAP;
-    const leftTop = gap, rightTop = corner.getBoundingClientRect().bottom + gap;
+    // (the pause and boss buttons sit in the two top corners: both columns start below them)
+    const leftTop = corner.getBoundingClientRect().bottom + gap, rightTop = leftTop;
     // (the stick and the button sit inside the notch's safe area: so do the rooms)
     const leftW = bounds.left - gap - stickBox.left, rightW = jumpBox.right - bounds.right - gap;
     const leftH = stickBox.top - gap - leftTop, rightH = jumpBox.top - gap - rightTop;
     const pixels = Math.min(3, leftW / ROOM, rightW / ROOM, leftH / colH, rightH / colH);
     if (pixels < 1) return null;
     const place = (left, w, top, h) => [Math.round((left + (w - ROOM * pixels) / 2) / pixels), Math.round((top + (h - colH * pixels) / 2) / pixels)];
-    return { pixels, left: place(stickBox.left, leftW, leftTop, leftH), right: place(bounds.right + gap, rightW, rightTop, rightH) };
+    const h = Math.min(leftH, rightH); // the same height on both sides, so the rooms line up
+    return { pixels, left: place(stickBox.left, leftW, leftTop, h), right: place(bounds.right + gap, rightW, rightTop, h) };
   }
 
   function drawSides(sides, scene, t, receiving, cheer) {
@@ -393,7 +395,7 @@
   }
 
   function masthead(w, top, touch, centre = w / 2) {
-    if (top < 9) return;
+    if (top < 9 || (touch && landscapeControls.matches)) return; // (landscape phones: no room for it)
     const name = 'BOTMAN INFINITE';
     const portrait = touch && !landscapeControls.matches;
     const x = portrait ? 8 : centre - name.length * 4;
