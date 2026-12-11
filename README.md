@@ -142,7 +142,7 @@ Every run has a code, like `K7QF-2M9X`, that decides all of its levels and spark
 The title screen asks one short question at a time:
 1. **Play**, then **Normal** or **Endless**, then which run:
    - **Random run:** a fresh random code.
-   - **Daily run:** today's code (by UTC date). Everyone gets the same levels.
+   - **Daily run:** today's code; it changes at midnight US Eastern time. Everyone gets the same levels.
    - **Enter a run code:** play a friend's run.
 
    Every run is one player; you only pick a speed. **Endless** is always

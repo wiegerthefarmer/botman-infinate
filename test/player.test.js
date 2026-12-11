@@ -18,14 +18,14 @@ function run(p, env, inp, frames) {
   return events;
 }
 
-test('walking moves 4px per step, one step every <speed> frames, a four-pose stride', () => {
+test('walking moves 4px per step, one step every <speed> frames, the classic two-step stride', () => {
   const env = world({ speed: 4 });
   const p = P.create(100, 80, 1);
   const poses = [];
   for (let i = 0; i < 16; i++) { P.update(p, { right: true }, env); poses.push(P.pose(p).name); }
   assert.strictEqual(p.x, 116); // 4 steps in 16 frames
   const stepPoses = poses.filter((_, i) => i % 4 === 3);
-  assert.deepStrictEqual(stepPoses, ['walk2', 'walk3', 'walk2', 'walk1']);
+  assert.deepStrictEqual(stepPoses, ['walk2', 'walk1', 'walk2', 'walk1']);
   run(p, env, NONE, 4);
   assert.strictEqual(P.pose(p).name, 'stand');
 });

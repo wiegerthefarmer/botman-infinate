@@ -15,7 +15,12 @@ test('new codes look like XXXX-XXXX and survive normalising', () => {
 });
 
 test('the daily code is the same for everyone on a date', () => {
-  assert.strictEqual(R.dailyCode(new Date('2026-12-10T23:59:00Z')), 'DAILY-2026-12-10');
+  // it turns over at midnight US Eastern time, winter and summer
+  assert.strictEqual(R.dailyCode(new Date('2026-12-11T01:57:00Z')), 'DAILY-2026-12-10'); // 8:57 pm EST
+  assert.strictEqual(R.dailyCode(new Date('2026-12-11T04:59:00Z')), 'DAILY-2026-12-10');
+  assert.strictEqual(R.dailyCode(new Date('2026-12-11T05:00:00Z')), 'DAILY-2026-12-11'); // midnight EST
+  assert.strictEqual(R.dailyCode(new Date('2026-07-04T03:59:00Z')), 'DAILY-2026-07-03');
+  assert.strictEqual(R.dailyCode(new Date('2026-07-04T04:00:00Z')), 'DAILY-2026-07-04'); // midnight EDT
   assert.strictEqual(R.normaliseCode('daily-2026-12-10'), 'DAILY-2026-12-10');
 });
 
