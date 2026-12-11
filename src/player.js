@@ -97,6 +97,7 @@
   // A moving ladder close enough to catch: within a tile sideways and a little
   // beyond either end, since it won't wait to be lined up exactly.
   function liftAt(env, x, y, not) {
+    if (env.rules !== undefined && env.rules < 2) return null; // rules 1: only by pressing up or down
     for (const l of env.ladders) {
       if (!l.lift || l === not) continue;
       if (Math.abs(l.x * env.TILE + env.TILE / 2 - x) <= env.TILE && y >= l.top * env.TILE - 6 && y <= l.bottom * env.TILE + 6) return l;

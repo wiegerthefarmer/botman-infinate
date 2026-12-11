@@ -207,7 +207,12 @@ text) and **delete** it.
   twinkle on a level's last bolt. Endless keeps quiet, so you can concentrate.
 - **C64 touches:** a hard landing shakes the screen up and down, as the fine-scroll
   register did. The first few runs show the controls on the level's opening.
-- **Sparks:** they ease in (one at a time to level 5, two to level 10), never
+- **Rules versions:** every run remembers which version of the game's rules it was
+  played under, so a run recorded before a change (and its replay and ghost) still
+  plays back exactly, and racing it uses its rules. Runs from before versions were
+  kept count as rules 1; new runs are rules 2.
+- **Sparks:** they ease in (one at a time to level 5, two to level 10, about seven
+  seconds apart at first, closing to two and a half by level 15), never
   appear right beside the robot, and always fire when the robot crosses their line,
   even while walking; one that's too close stops and takes aim first, so there's
   time to get out of the way.

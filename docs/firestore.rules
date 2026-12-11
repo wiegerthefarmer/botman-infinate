@@ -36,13 +36,15 @@ service cloud.firestore {
     match /runs/{id} {
       allow read: if true;
       allow create: if id.matches('^[0-9]{12}$')
-        && request.resource.data.keys().hasOnly(['name', 'score', 'level', 'code', 'speeds', 'replay', 'track', 'target', 'mode', 'created', 'v'])
+        && request.resource.data.keys().hasOnly(['name', 'score', 'level', 'code', 'speeds', 'replay', 'track', 'target', 'mode', 'rules', 'created', 'v'])
         // an endless (lava) run says so; a normal run has no mode
         && (!('mode' in request.resource.data) || request.resource.data.mode == 'lava')
         && request.resource.data.keys().hasAll(['name', 'score', 'level', 'code', 'speeds', 'replay', 'track', 'created', 'v'])
         && validHead(request.resource.data)
         && request.resource.data.replay is string && request.resource.data.replay.size() > 0 && request.resource.data.replay.size() < 300000
         && request.resource.data.track is string && request.resource.data.track.size() < 400000
+        // which version of the game's rules it was played under (none means 1)
+        && (!('rules' in request.resource.data) || (request.resource.data.rules is int && request.resource.data.rules >= 2 && request.resource.data.rules <= 99))
         // the best score on the code when the run began (what it had to beat), if known
         && (!('target' in request.resource.data) || (request.resource.data.target is int && request.resource.data.target >= 0 && request.resource.data.target <= 9999999));
       allow update, delete: if false;
