@@ -285,7 +285,9 @@ old long replay text.
   enter. Spawns are at least four seconds apart and sparks flash before firing
   along the robot's row or column.
 - **Falls and repairs:** hold Up within reach of a ladder or rope to save a
-  fall. In rules 12, a drop beyond 44 pixels shows a warning. Landing after
+  fall. In rules 12, a drop beyond 44 pixels shows a "!" over Botman and a
+  flashing HARD LANDING bar in the status line, and a fall-induced tumble
+  flashes HOLD UP TO GRAB there. Landing after
   45–56 pixels damages the legs and slows walking by 25%. Past 56 pixels,
   Botman starts tumbling in midair. You can still catch a ladder or rope from
   a fall-induced tumble. Crouch and press Jump to call the Bolt Store, then

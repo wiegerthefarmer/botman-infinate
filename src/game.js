@@ -3021,6 +3021,14 @@
 
   function pad(n, len) { return String(n).padStart(len, '0'); }
 
+  function fallAlert() {
+    if (!(game.run?.rules >= 12) || (game.state !== 'play' && game.state !== 'dying')) return null;
+    const p = player;
+    if ((p.state === 'fall' || p.state === 'jump') && p.fallDist > Player.LETHAL_FALL) return { text: '! HARD LANDING !', colour: K.YELLOW };
+    if (p.state === 'tumble' && p.tumbleCause === 'fall') return { text: '! HOLD UP TO GRAB !', colour: K.LRED };
+    return null;
+  }
+
   function drawHud() {
     text(ctx, 'SCORE ' + pad(game.score, 6), OX, OY, K.WHITE);
     if (game.players.length > 1) text(ctx, 'PLAYER ' + (game.cur + 1), OX + 16 * 8, OY, myLook().body);
@@ -3040,7 +3048,14 @@
     const mid = watchingReplay() ? 'REPLAY ' + (game.replay.paused ? REPLAY_RATES[game.replay.rate] : replayRate()) + 'X' : clock || game.lv.name;
     const beat = game.hiFlash > 0, extra = beat || game.lifeFlash > 0;
     const shown = beat ? (Math.floor(game.time * 3) % 2 ? 'NEW HIGH SCORE!' : '+1 LIFE!') : extra ? 'EXTRA LIFE!' : mid;
-    if (watchingReplay()) {
+    const alert = fallAlert();
+    if (alert) { // rules 12: a hard landing ahead, or a tumble that can still be caught
+      const col = Math.floor((10 + 33) / 2 - alert.text.length / 2);
+      const on = Math.floor(game.time * 8) % 2 === 0;
+      ctx.fillStyle = C64[on ? alert.colour : K.BLACK];
+      ctx.fillRect(OX + (col - 1) * 8, OY + 8, (alert.text.length + 2) * 8, 8);
+      text(ctx, alert.text, OX + col * 8, OY + 8, on ? K.BLACK : alert.colour);
+    } else if (watchingReplay()) {
       text(ctx, mid, OX + 104, OY + 8, K.YELLOW);
       text(ctx, game.replay.paused ? 'RESUME' : 'P:PAUSE', OX + 192, OY + 8, K.LBLUE);
     } else {
