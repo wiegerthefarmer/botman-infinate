@@ -327,8 +327,8 @@ old long replay text.
   and is pressed into the next bot, built up from the feet. A finished bot
   rides the lift to the Bot Bay, or is cashed in when the bay is full. In the
   TV Room the crew watch a live close-up of Botman, and panic when he's in
-  trouble. Under the rooms, a narrow KIT strip shows the current bot's
-  shields, boots level and rotor level.
+  trouble. A display case in the Bolt Store shows what the current bot has
+  fitted: shields, boots level and rotor level.
 - **Bolt Store:** 30 banked bolts automatically build one extra life if there
   is room in the Bot Bay. In rules 12, with the Bot Bay full (six lives), those
   30 bolts are cashed in for 1,000 points instead. Spending bolts on repairs or upgrades reduces that
@@ -346,7 +346,7 @@ old long replay text.
   life gives 30 bolts, a whole bot's worth of parts. Unspent, it builds the
   life again when you leave the store. The bot shows what it has: a blue
   outline for a shield, orange, red or yellow boots for each boots level, and
-  a folded rotor on its head. The KIT strip under the crew's rooms shows the
+  a folded rotor on its head. The display case in the Bolt Store shows the
   same, with counts. On a phone held sideways, the icons are on the Bot Bay
   card.
 
