@@ -189,3 +189,25 @@ test('sound effects play on their own chip: the music never drops out under them
   assert.ok(e.chip.v.every((v, i) => e.music[i].inst && v.freq > 0), 'music voices still playing');
   assert.ok(before.length === 3);
 });
+
+test('the title tune continues from its current position and fades out in a submenu', () => {
+  const engine = new M.Engine(44100);
+  engine.playTheme(0);
+  engine.playSong('main');
+  const song = engine.song;
+  const { tracks, speed } = song.def;
+  const frames = tracks[0].length * speed;
+  for (let frame = 0; frame < frames - 50; frame++) engine.tick();
+  const row = song.row;
+  engine.command({ cmd: 'finishTheme', value: true });
+  assert.strictEqual(engine.song, song);
+  assert.strictEqual(song.row, row);
+  engine.tick();
+  assert.strictEqual(engine.musicGain, 0.5);
+  for (let frame = 0; frame < frames; frame++) engine.tick();
+  assert.strictEqual(engine.song, null);
+  assert.strictEqual(engine.musicGain, 0);
+  engine.command({ cmd: 'finishTheme', value: false });
+  assert.strictEqual(engine.song.def, song.def);
+  assert.strictEqual(engine.musicGain, 1);
+});
