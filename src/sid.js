@@ -158,14 +158,15 @@
       lead2: { ad: 0x08, sr: 0xa8, table: [{ w: SAW, n: 12 }, { w: SAW }], vib: [8, 0.18, 5] },
       jingle: { ad: 0x05, sr: 0x99, table: [{ w: PULSE, n: 12 }, { w: PULSE }], arp: [0, 12], pw: 0x600, pwSweep: 0x40 },
       tri: { ad: 0x08, sr: 0xa8, table: [{ w: TRI }] },
-      // In the manner of Rob Hubbard's mid-80s drivers: a short punchy bass that
-      // shares its voice with the drums, fast octave arpeggios retriggered on every
-      // eighth, and leads that glide from note to note with a deep, late vibrato.
-      hbass: { ad: 0x08, sr: 0x49, gate: 3, pw: 0x400, pwSweep: 0x20, table: [{ w: PULSE, n: 12 }, { w: SAW }] },
-      harpMin: { ad: 0x00, sr: 0x98, gate: 4, pw: 0x300, pwSweep: 0x70, table: [{ w: PULSE }], arp: [0, 3, 7, 12] },
-      harpMaj: { ad: 0x00, sr: 0x98, gate: 4, pw: 0x300, pwSweep: 0x70, table: [{ w: PULSE }], arp: [0, 4, 7, 12] },
-      hlead: { ad: 0x09, sr: 0xa9, pw: 0x280, pwSweep: 0x38, table: [{ w: PULSE, n: 12 }, { w: PULSE }], vib: [10, 0.32, 5], glide: 3 },
-      hlead2: { ad: 0x09, sr: 0xa9, table: [{ w: SAW, n: 12 }, { w: SAW }], vib: [8, 0.28, 4], glide: 2 },
+      // Classical colours: a plucked, harpsichord-like pulse, a soft rolling
+      // triangle for Alberti bass, a sustained string line, a flute with a gentle
+      // vibrato, and a short pizzicato for the sneaking march of the endless tune.
+      harpsi: { ad: 0x01, sr: 0x6a, pw: 0x180, table: [{ w: PULSE, n: 12 }, { w: PULSE }] },
+      alberti: { ad: 0x02, sr: 0x68, gate: 3, table: [{ w: TRI }] },
+      strings: { ad: 0x58, sr: 0xa9, pw: 0x700, pwSweep: 0x10, table: [{ w: PULSE }], vib: [14, 0.14, 7] },
+      flute: { ad: 0x28, sr: 0xa9, table: [{ w: TRI }], vib: [10, 0.2, 6], glide: 2 },
+      pizz: { ad: 0x00, sr: 0x30, gate: 2, pw: 0x300, table: [{ w: PULSE }] },
+      bassoon: { ad: 0x04, sr: 0x78, gate: 5, pw: 0x500, table: [{ w: PULSE }] },
       // Plain, nearly square pulse for the opening's long held notes: instant
       // attack, steady sustain, quick release; no filter, sweep or vibrato.
       hold: { ad: 0x00, sr: 0x91, pw: 0x888, table: [{ w: PULSE }] },
@@ -326,9 +327,10 @@
       const rnd = mulberry(Math.imul(index, 2654435761) ^ 0x51d1);
       const pick = (a) => a[Math.floor(rnd() * a.length)];
       // Mostly major keys and bright progressions; the odd heroic minor one.
-      // every third tune is in the Hubbard manner: fast and busy, now and then minor
-      const hubbard = index % 3 === 2;
-      const minor = rnd() < 0.15 || (hubbard && mulberry(index * 7919)() < 0.3);
+      // every third tune takes its manner from classical music: Alberti bass,
+      // flowing eighths and a turn to the dominant key in its second half
+      const classical = index % 3 === 2;
+      const minor = rnd() < 0.15 || (classical && mulberry(index * 7919)() < 0.25);
       const key = pick([0, 2, 4, 5, 7, 9, 10]);
       const scale = minor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11];
       const progs = minor
@@ -394,15 +396,15 @@
         return bars;
       }
 
-      // the Hubbard tunes run twice as fast, with busier, syncopated lines
-      const BUSY = ['x.xxx.x.x.xxx.x.', 'x.x.xx.xx.x.x.xx', 'xx.x.x.xx.x.xx.x', 'x..x..x.xx.x.x..'];
-      const R = hubbard ? BUSY : RHYTHMS;
+      // the classical tunes flow in even eighths, with the odd dotted figure
+      const FLOWING = ['x.x.x.x.x.x.x...', 'x...x.x.x.x.x...', 'x..xx.x.x.x.x...', 'x.x.x...x.x.x.x.'];
+      const R = classical ? FLOWING : RHYTHMS;
       const ra = pick(R);
       let rb = pick(R);
       if (rb === ra) rb = R[(R.indexOf(ra) + 1) % R.length];
-      if (hubbard) {
+      if (classical) {
         return {
-          style: 'hubbard', speed: 3, bass: 'hubbard', arps: 'hubbard', leads: ['hlead', 'hlead2'], lift: 5,
+          style: 'classical', speed: 6, bass: 'alberti', arps: 'strings', leads: ['harpsi', 'flute'], lift: 7,
           chords,
           melodyA: melody(60, 79, ra, pick(CADENCES)),
           melodyB: melody(62, 81, rb, pick(CADENCES)),
@@ -420,12 +422,13 @@
     }
 
     function buildMain(spec) {
-      const bassBar = ([root]) => {
+      const bassBar = ([root, q]) => {
         const r2 = nn(24 + root), r3 = nn(36 + root), f2 = nn(31 + root);
-        if (spec.bass === 'hubbard') {
-          // octave-bouncing sixteenths with the kick and snare on the same voice
-          const b = (n) => n + ':hbass';
-          return `K ${b(r3)} ${b(r2)} ${b(r3)} S ${b(r3)} ${b(r2)} ${b(r3)} K ${b(r2)} ${b(r3)} ${b(r2)} S ${b(f2)} ${b(r3)} ${b(r2)}`;
+        if (spec.bass === 'alberti') {
+          // the broken chord of the classical keyboard: low, high, middle, high
+          const lo = 36 + root, mid = lo + (q === 'm' ? 3 : 4), hi = lo + 7;
+          const figure = [lo, hi, mid, hi].map(nn);
+          return [0, 1, 2, 3].map((k) => figure.map((n, j) => (k === 0 && j === 0 ? n + ':alberti' : n)).join(' ')).join(' ');
         }
         if (spec.bass === 'drive') return `K ${r2}:bass ${r2} ${r2} S ${r2}:bass ${r2} ${r2} K ${r2}:bass ${r2} ${r2} S ${r2}:bass ${r3} ${r2}`;
         if (spec.bass === 'walk') return `K . ${r2}:bass . S . ${f2}:bass . K . ${r3}:bass . S . ${f2}:bass ${r2}`;
@@ -433,9 +436,10 @@
       };
       const arpBar = ([root, q]) => {
         const c = nn((root >= 7 ? 36 : 48) + root) + ':' + (q === 'm' ? 'arpMin' : 'arpMaj');
-        if (spec.arps === 'hubbard') {
-          const h = nn((root >= 7 ? 48 : 60) + root) + ':' + (q === 'm' ? 'harpMin' : 'harpMaj');
-          return `${c} . ${h} . ${h} . ${h} . ${h} . ${h} . ${h} . ${h} .`;
+        if (spec.arps === 'strings') {
+          // a sustained line: the chord's root, then its third, half a bar each
+          const r4 = 48 + root, t4 = r4 + (q === 'm' ? 3 : 4);
+          return `${nn(r4)}:strings . . . . . . . ${nn(t4)} . . . . . . .`;
         }
         if (spec.arps === 'pulse') return `${c} . . . ${c} . . . ${c} . . . ${c} . . .`;
         if (spec.arps === 'held') return `${c} . . . . . . . . . . . . . . -`;
@@ -446,22 +450,20 @@
       // chord the opening built, on the high "do" just above its last note.
       const melodyA = spec.melodyA.slice();
       melodyA[0] = melodyA[0].replace(/^\S+/, nn(homeChord(spec)[0] + 12));
-      if (spec.style === 'hubbard') {
-        // the second time round, everything goes up a fourth, then a drum fill
-        // leads back to the top
+      if (spec.style === 'classical') {
+        // the second half turns to the dominant key, a fifth up, as classical
+        // pieces do, and the tune comes home again at the top
         const up = spec.lift;
         const lifted = spec.chords.map(([r, q]) => [(r + up) % 12, q]);
         const shift = (bar) => bar.replace(/([a-g]#?)(\d)/g, (m) => nn(note(m) + up));
-        const bass = [...spec.chords, ...lifted].map(bassBar);
-        bass[15] = bass[15].replace(/^(\S+ \S+ \S+ \S+ \S+ \S+ \S+ \S+ \S+ \S+ \S+ \S+) .*$/, '$1 S S K S');
         return {
           speed: spec.speed, loopRow: 0,
           tracks: [
-            parse(bass.join(' ')),
+            parse([...spec.chords, ...lifted].map(bassBar).join(' ')),
             parse([...spec.chords, ...lifted].map(arpBar).join(' ')),
             parse([...lead(melodyA, spec.leads[0]), ...lead(spec.melodyB.map(shift), spec.leads[1])].join(' ')),
           ],
-          filter: { mask: 1, cutoff: 0x300, res: 12, mode: LP, wobble: 0x1a0 },
+          filter: { mask: 0, cutoff: 0x400, res: 0, mode: LP },
         };
       }
       const groove = [...spec.chords, ...spec.chords];
@@ -563,51 +565,37 @@
       return { speed: DEATH.speed, tracks: [parse(toll), parse(melody), parse(rock)], filter: { mask: 0, cutoff: 0x400, res: 0, mode: LP } };
     }
 
-    // Endless: a driving climb in A minor, in the Hubbard manner (written for this
-    // game). A pumping octave bass with the drums on its voice, arpeggios on every
-    // eighth, a gliding lead; then the whole tune again a fourth higher, and a
-    // middle part where the lead holds long notes over busy arpeggios.
+    // Endless: Grieg's In the Hall of the Mountain King (1875, public domain),
+    // in its own key of B minor. It creeps in on pizzicato with a bassoon-like
+    // tune, the strings double it an octave below, then the whole theme goes up a
+    // fifth. The game speeds the tempo up as the climb gets higher, as the piece
+    // itself gathers speed.
     function climbSong() {
-      const bassBar = (r) => {
-        const r2 = nn(24 + pcOf(r)), r3 = nn(36 + pcOf(r)), f2 = nn(31 + pcOf(r)), b = (n) => n + ':hbass';
-        return `K ${b(r3)} ${b(r2)} ${b(r3)} S ${b(r3)} ${b(r2)} ${b(r3)} K ${b(r2)} ${b(r3)} ${b(r2)} S ${b(f2)} ${b(r3)} ${b(r2)}`;
-      };
-      const arpBar = ([r, q]) => {
-        const h = nn((pcOf(r) >= 7 ? 48 : 60) + pcOf(r)) + ':' + (q === 'm' ? 'harpMin' : 'harpMaj');
-        return `${h} . ${h} . ${h} . ${h} . ${h} . ${h} . ${h} . ${h} .`;
-      };
-      const up = (bar, k) => bar.replace(/([a-g]#?)(\d)(?![a-z])/g, (m) => nn(note(m) + k));
-      const A = [['a', 'm'], ['a', 'm'], ['f', 'M'], ['g', 'M'], ['a', 'm'], ['a', 'm'], ['f', 'M'], ['e', 'M']];
-      const B = [['d', 'm'], ['a', 'm'], ['d', 'm'], ['e', 'M'], ['f', 'M'], ['g', 'M'], ['a', 'm'], ['e', 'M']];
-      const tuneA = [
-        'a4:hlead . . . e5 . . . a5 . g5 . e5 . . .',
-        'c5 . d5 . e5 . . . g5 . e5 . d5 . c5 .',
-        'a4 . . . c5 . . . f5 . e5 . c5 . a4 .',
-        'b4 . . . d5 . g5 . . . . . . . . -',
-        'a4 . . . e5 . . . a5 . b5 . c6 . . .',
-        'b5 . a5 . g5 . e5 . g5 . a5 . . . . .',
-        'f5 . e5 . c5 . a4 . c5 . f5 . e5 . c5 .',
-        'e5 . . . . . . . g#4 . b4 . e5 . . -',
+      const phrase = [
+        'b4 . c#5 . d5 . e5 . f#5 . d5 . f#5 . . .',
+        'f5 . c#5 . f5 . . . e5 . c5 . e5 . . .',
+        'b4 . c#5 . d5 . e5 . f#5 . d5 . f#5 . b5 .',
+        'a5 . f#5 . d5 . f#5 . a5 . . . . . . -',
       ];
-      const tuneB = [
-        'd5:hlead2 . . . . . . . f5 . . . a5 . . .',
-        'e5 . . . . . . . c5 . . . a4 . . .',
-        'f5 . . . . . a5 . d6 . . . c6 . a5 .',
-        'g#5 . . . . . . . . . . . b5 . . .',
-        'c6 . . . a5 . . . f5 . . . c6 . . .',
-        'b5 . . . g5 . . . d5 . . . b5 . . .',
-        'a5 . . . c6 . . . e6 . . . d6 . c6 .',
-        'b5 . . . . . . . g#5 . . . e5 . . -',
+      const bass = [
+        'b2 . . . f#2 . . . b2 . . . f#2 . . .',
+        'c#3 . . . g#2 . . . c3 . . . g2 . . .',
+        'b2 . . . f#2 . . . b2 . . . f#2 . . .',
+        'f#2 . . . c#3 . . . f#2 . . . . . . .',
       ];
-      const lift = (chords) => chords.map(([r, q]) => [nn(pcOf(r) + 5).replace(/\d+$/, ''), q]);
-      const chords = [...A, ...lift(A), ...B, ...A];
-      const bass = chords.map(([r]) => bassBar(r));
-      bass[23] = bass[23].replace(/^((?:\S+ ){12})\S+ \S+ \S+ \S+$/, '$1S S K S'); // a fill into the last part
-      const lead = [...tuneA, ...tuneA.map((b, i) => (i === 0 ? up(b, 5).replace(':hlead', ':hlead2') : up(b, 5))), ...tuneB, ...tuneA];
+      const move = (bars, k, inst) => bars.map((bar, i) => {
+        const b = k ? bar.replace(/([a-g]#?)(\d)/g, (m) => nn(note(m) + k)) : bar;
+        return i === 0 && inst ? b.replace(/^(\S+)/, '$1:' + inst) : b;
+      });
+      const rest = Array(4).fill('- . . . . . . . . . . . . . . .');
       return {
-        speed: 3, loopRow: 0,
-        tracks: [parse(bass.join(' ')), parse(chords.map(arpBar).join(' ')), parse(lead.join(' '))],
-        filter: { mask: 1, cutoff: 0x300, res: 12, mode: LP, wobble: 0x1a0 },
+        speed: 6, loopRow: 0,
+        tracks: [
+          parse([...move(bass, 0, 'pizz'), ...move(bass, 0, 'pizz'), ...move(bass, 7, 'pizz'), ...move(bass, 7, 'pizz')].join(' ')),
+          parse([...rest, ...move(phrase, -12, 'strings'), ...move(phrase, -5, 'strings'), ...move(phrase, -5, 'strings')].join(' ')),
+          parse([...move(phrase, 0, 'bassoon'), ...move(phrase, 0, 'bassoon'), ...move(phrase, 7, 'harpsi'), ...move(phrase, 7, 'harpsi')].join(' ')),
+        ],
+        filter: { mask: 0, cutoff: 0x400, res: 0, mode: LP },
       };
     }
 
@@ -667,6 +655,7 @@
         else if (m.cmd === 'sfx') this.playSfx(m.name, m.note, m.opts);
         else if (m.cmd === 'silence') this.sfx = [null, null, null];
         else if (m.cmd === 'mute') this.muted = !!m.value;
+        else if (m.cmd === 'tempo' && this.song) this.song.speed = m.value;
       }
 
       playTheme(index) {
@@ -759,7 +748,7 @@
             }
           }
           if (this.song) {
-            s.tick = (s.tick + 1) % s.def.speed;
+            s.tick = (s.tick + 1) % (s.speed || s.def.speed);
             const f = s.filter;
             this.chip.cutoff = f.cutoff + (f.wobble ? Math.round(Math.sin(this.frameCount / 23) * f.wobble) : 0);
           }
@@ -861,6 +850,7 @@
       else if (m.cmd !== 'sfx' && m.cmd !== 'silence') { this.pending = this.pending.filter((p) => p.cmd === 'mute'); this.pending.push(m); }
     }
     song(name) { this.send({ cmd: 'song', name }); }
+    tempo(value) { this.send({ cmd: 'tempo', value }); }
     theme(index) { this.send({ cmd: 'theme', index }); }
     stop() { this.send({ cmd: 'stop' }); }
     sfx(name, note, opts) { this.send({ cmd: 'sfx', name, note, opts }); }

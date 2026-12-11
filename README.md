@@ -191,11 +191,13 @@ text) and **delete** it.
 ## Music, sound and C64 touches
 
 - **Music:** every title tune opens with its slow do... mi... so... and then a
-  generated theme. Every third tune is in the manner of Rob Hubbard's mid-80s
-  music: a fast octave-bouncing bass sharing its voice with the drums, octave
-  arpeggios on every eighth, a lead that glides between notes with a deep, late
-  vibrato, the whole tune again a fourth higher, and a drum fill back to the top.
-  Endless climbs to its own tune in the same style, written for this game.
+  generated theme. Every third tune takes its manner from classical music: a
+  rolling Alberti bass, a plucked harpsichord-like melody in flowing eighths over a
+  sustained string line, and a second half that turns to the dominant key, a fifth
+  up, before coming home. Endless climbs to Grieg's *In the Hall of the Mountain
+  King* (public domain): pizzicato bass and a bassoon-like tune, strings doubling
+  it, then the theme a fifth higher, and it gathers speed as you climb, as the
+  piece does.
 - **Sound cues:** a blip going back in menus, two-note blips for pause and resume,
   a rising fanfare for an extra life, a twinkle on a level's last bolt, a ping
   that rises with each new floor in endless, and a heartbeat that quickens as the

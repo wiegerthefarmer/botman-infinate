@@ -543,6 +543,9 @@
     endlessHere();
     // touching the lava is the end
     e.tick++;
+    // the Mountain King gathers speed as the climb gets higher
+    const tempo = e.climbed >= 45 ? 3 : e.climbed >= 25 ? 4 : e.climbed >= 10 ? 5 : 6;
+    if (game.state === 'play' && tempo !== e.tempo) { e.tempo = tempo; sound.tempo(tempo); }
     // the hazard close below: a heartbeat, quicker the closer it gets
     const gap = e.lavaY - player.y;
     if (Player.alive(player) && gap < 56) {
@@ -1821,7 +1824,7 @@
         game.timer -= dt;
         if (game.timer <= 0) {
           game.state = 'play';
-          if (game.endless) sound.song('climb'); // endless climbs to its own driving tune
+          if (game.endless) { sound.song('climb'); game.endless.tempo = undefined; } // endless climbs to the Mountain King
         }
         break;
       case 'play': {
