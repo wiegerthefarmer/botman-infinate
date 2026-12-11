@@ -18,7 +18,7 @@ test('no gap is wider than the player can jump, and the bottom floor is whole', 
   for (let n = 1; n <= 300; n++) {
     const lv = L.generateLevel(n);
     assert.ok(lv.solid[L.FLOORS[0]].every(Boolean));
-    if (n === 1) continue; // level 1 is built by hand, open in the middle for its big ladder
+    if (lv.bent) continue; // mirrored levels open up in the middle for their big ladder
     for (const r of L.FLOORS) {
       let run = 0;
       const lifts = lv.lifts || [];
@@ -49,9 +49,9 @@ test('styles vary from run to run, and every feature shows up', () => {
   }
   assert.ok(fourth.size >= 4, 'level 4 styles: ' + [...fourth]);
   assert.ok(shafts.size >= 3, 'lift shafts in different places: ' + [...shafts]);
-  // level 1 always starts plainly, but with break-away floors
+  // level 1 starts gently (plain or mirrored), with break-away floors (rules 2)
   for (let k = 0; k < 20; k++) {
-    const lv = L.generateLevel(1, 77 + k * 104729);
+    const lv = L.generateLevel(1, 77 + k * 104729, 2);
     assert.strictEqual(lv.style, 'classic');
     assert.ok(lv.effects.some((e) => e.type === 'vanish'), 'level 1 has a break-away floor');
   }
@@ -172,17 +172,22 @@ test('rules 4: levels of only ropes and poles, hills in most styles, four kinds 
   assert.strictEqual(names.size, 4, [...names].join(', '));
 });
 
-test('rules 4: level 1 is always the same hand-built level, with ladders and ropes', () => {
-  const a = L.generateLevel(1, 1, 4), b = L.generateLevel(1, 987654321, 4);
-  assert.deepStrictEqual(a.solid, b.solid);
-  assert.deepStrictEqual(a.ladders, b.ladders);
-  assert.strictEqual(a.name, 'FIRST SHIFT');
-  assert.ok(L.validate(a));
-  assert.ok(a.ladders.some((l) => l.rope) && a.ladders.some((l) => !l.rope && !l.pole));
-  assert.ok(a.ramps.length >= 4, 'sloped girders');
-  // mirrored: every girder has its twin on the other side
-  for (let r = 0; r < L.H; r++) for (let c = 0; c < L.W; c++) assert.strictEqual(a.solid[r][c], a.solid[r][L.W - 1 - c], 'row ' + r + ' col ' + c);
-  assert.ok(a.effects.some((e) => e.type === 'vanish'), 'floors that drop away');
-  // earlier rules keep their own level 1, made from the seed
-  assert.notDeepStrictEqual(L.generateLevel(1, 1, 3).solid, L.generateLevel(1, 987654321, 3).solid);
+test('rules 4: mirrored levels, different every run, with slopes, a tall middle ladder and ropes', () => {
+  let n = 0, ropes = 0, slopes = 0;
+  const firsts = new Set();
+  for (let k = 0; k < 120; k++) {
+    const lv = L.generateLevel(1 + (k % 12), (k * 7919 + 13) >>> 0, 4);
+    if (lv.level === 1) firsts.add(JSON.stringify(lv.solid));
+    if (lv.style !== 'mirror') continue;
+    n++;
+    assert.ok(L.validate(lv));
+    for (let r = 0; r < L.H; r++) for (let c = 0; c < L.W; c++) assert.strictEqual(lv.solid[r][c], lv.solid[r][L.W - 1 - c], 'mirrored');
+    assert.ok(lv.ladders.some((l) => l.x === L.W / 2 && l.bottom === L.FLOORS[0] && l.top < L.FLOORS[1]), 'a tall ladder up the middle');
+    if (lv.ladders.some((l) => l.rope)) ropes++;
+    if (lv.ramps.length) slopes++;
+  }
+  assert.ok(n >= 15, 'mirrored levels: ' + n);
+  assert.ok(ropes >= n * 0.6, 'with ropes: ' + ropes + ' of ' + n);
+  assert.ok(slopes >= n * 0.5, 'with slopes: ' + slopes + ' of ' + n);
+  assert.ok(firsts.size > 1, 'level 1 differs from run to run');
 });

@@ -117,11 +117,11 @@
   }
   // Rules 4: as 3, plus a ropes-and-poles style (up by the chains, down by the
   // poles, not a ladder in sight) and hills turning up in most styles.
-  const STYLES4 = ['classic', 'ledges', 'chains', 'lifts', 'traps', 'stones', 'pieces', 'roomy', 'ropes', 'roomy'];
-  const GENTLE4 = ['classic', 'ledges', 'traps', 'pieces', 'roomy', 'ropes'];
+  const STYLES4 = ['classic', 'ledges', 'chains', 'lifts', 'traps', 'stones', 'pieces', 'roomy', 'ropes', 'roomy', 'mirror', 'mirror'];
+  const GENTLE4 = ['classic', 'ledges', 'traps', 'pieces', 'roomy', 'ropes', 'mirror', 'mirror'];
   function difficultyV4(level, seed) {
     const rnd = mulberry32(seed ^ 0x4a11e);
-    const pool = level === 1 ? ['classic'] : level <= 3 ? GENTLE4 : STYLES4;
+    const pool = level === 1 ? ['classic', 'mirror', 'mirror'] : level <= 3 ? GENTLE4 : STYLES4;
     const style = pool[Math.floor(rnd() * pool.length)];
     const d = difficultyV3(level, seed);
     // spend the budget again for this style (ropes cost like chains)
@@ -212,6 +212,7 @@
     stones: ['ROCK AND ROLL', 'STONE ME', 'ROCKFALL', 'HARD HAT ZONE', 'FALLING BITS', 'PLINK PLONK', 'LOOK UP!', 'LOOSE GRAVEL'],
     pieces: ['PIECEWORK', 'BIT BY BIT', 'HALFWAY HOUSE', 'MIX AND MATCH', 'ODDS AND ENDS', 'STEP BY STEP', 'ZIG ZAG', 'PATCHWORK'],
     ropes: ['LEARN THE ROPES', 'ROPE A DOPE', 'HANG ON', 'NO LADDERS', 'POLE VAULT', 'FIREMAN', 'KNOTTY', 'TIGHTROPE'],
+    mirror: ['MIRROR MIRROR', 'BOTH SIDES NOW', 'LOOKING GLASS', 'TWIN PEAKS', 'HALF AND HALF', 'EVEN STEVEN', 'SEESAW', 'BALANCING ACT'],
     roomy: ['OPEN PLAN', 'ROOM TO BREATHE', 'UPHILL', 'HILL STREET', 'ROLLING HILLS', 'SLOPES', 'FRESH AIR', 'WIDE OPEN'],
     traps: ['MIND THE GAP', 'NOW YOU SEE IT', 'BOOBY TRAPS', 'TRAPDOOR TANGO', 'LOOSE BOLTS', 'FALSE FLOOR', 'SPRUNG!', 'WATCH YOUR STEP'],
   };
@@ -224,10 +225,111 @@
     return pick(NAME_PARTS.adj) + ' ' + pick(NAME_PARTS.noun);
   }
 
+  // Mirrored levels (rules 4): built on the left half and copied to the right, each
+  // floor flat, dipping in the middle, arching up, or split open; sloped where it
+  // steps; a tall ladder up the middle; ladders and ropes in matching pairs.
+  function buildMirror(level, seed, d) {
+    const rnd = mulberry32(seed ^ 0x3133);
+    const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+    const pick = (a) => a[Math.floor(rnd() * a.length)];
+    const solid = Array.from({ length: H }, () => new Array(W).fill(false));
+    const put = (r, c, v = true) => { solid[r][c] = v; solid[r][W - 1 - c] = v; };
+    for (let x = 0; x < W; x++) solid[FLOORS[0]][x] = true;
+    const mid = W / 2 - 1; // the last column of the left half
+    for (let i = 1; i < FLOORS.length; i++) {
+      const r = FLOORS[i], top = i === FLOORS.length - 1;
+      const shape = pick(top ? ['flat', 'dip', 'dip', 'split'] : ['flat', 'dip', 'arch', 'split', 'arch']);
+      const h = ri(1, 2), cw = ri(3, 7);
+      for (let c = 0; c <= mid; c++) {
+        const dist = mid - c; // from the middle
+        const step = dist < cw ? h : dist < cw + h ? cw + h - dist : 0;
+        if (shape === 'split') { if (dist >= cw) put(r, c); continue; }
+        put(r + (shape === 'dip' ? step : shape === 'arch' ? -step : 0), c);
+      }
+      // a gap or two out on the sides
+      if (rnd() < 0.6) { const g = ri(2, 3), x0 = ri(3, mid - cw - h - g - 2); if (x0 > 2) for (let x = x0; x < x0 + g; x++) put(r, x, false); }
+    }
+    const rowAt = (c, r0) => { for (let rr = r0 - 2; rr <= r0 + 2; rr++) if (solid[rr] && solid[rr][c]) return rr; return -1; };
+    const ladders = [], used = new Set();
+    // the tall ladder up the middle, to a floor two or three up
+    const centre = W / 2, topI = ri(2, FLOORS.length - 1);
+    let cTop = -1;
+    for (let i = topI; i >= 1 && cTop < 0; i--) cTop = rowAt(centre, FLOORS[i]);
+    if (cTop > 0) { ladders.push({ x: centre, top: cTop, bottom: FLOORS[0] }); used.add(centre); used.add(centre - 1); }
+    const flatAt = (r, c) => solid[r][c] && solid[r][c - 1] && solid[r][c + 1];
+    const pair = (l) => { ladders.push(l); ladders.push({ ...l, x: W - 1 - l.x }); used.add(l.x); used.add(W - 1 - l.x); };
+    const free = (c) => ![...used].some((u) => Math.abs(u - c) < 3);
+    // a pair of ladders up from every floor (following the floor where it bends)
+    for (let i = 0; i < FLOORS.length - 1; i++) {
+      for (let tries = 0; tries < 300; tries++) {
+        const c = ri(2, mid - 2);
+        const bottom = rowAt(c, FLOORS[i]), top = rowAt(c, FLOORS[i + 1]);
+        if (bottom < 0 || top < 0 || !flatAt(bottom, c) || !flatAt(top, c) || !free(c)) continue;
+        let clear = true;
+        for (let rr = top + 1; rr < bottom; rr++) if (solid[rr][c]) clear = false;
+        if (clear) { pair({ x: c, top, bottom }); break; }
+      }
+    }
+    // ropes in pairs, hanging from the floors
+    for (let n = 0; n < 2 + ri(0, 1); n++) {
+      for (let tries = 0; tries < 300; tries++) {
+        const i = ri(1, FLOORS.length - 1), c = ri(1, mid - 2);
+        const top = rowAt(c, FLOORS[i]), below = rowAt(c, FLOORS[i - 1]);
+        if (top < 0 || below < 0 || below - top < 5 || !flatAt(top, c) || !flatAt(below, c) || !free(c)) continue;
+        let clear = true;
+        for (let rr = top + 1; rr < below; rr++) if (solid[rr][c] || solid[rr][c - 1] || solid[rr][c + 1]) clear = false;
+        if (clear) { pair({ x: c, top, bottom: below - ri(1, 2), rope: true }); break; }
+      }
+    }
+    const start = { x: rnd() < 0.5 ? 2 : W - 3, row: FLOORS[0] };
+    // bolts in pairs, on anything that can be stood on
+    const bolts = [];
+    const spot = (r, c) => solid[r][c] && !(solid[r - 1] && solid[r - 1][c]) && !ladders.some((l) => l.x === c && r >= l.top && r <= l.bottom) && !(r === start.row && (Math.abs(c - start.x) < 4 || Math.abs(W - 1 - c - start.x) < 4));
+    for (let tries = 0; tries < 2000 && bolts.length < d.bolts; tries++) {
+      const r = ri(3, H - 1), c = ri(1, mid);
+      if (!spot(r, c) || bolts.some((b) => b.floor === r && (b.x === c || b.x === W - 1 - c))) continue;
+      bolts.push({ x: c, row: r - 1, floor: r }, { x: W - 1 - c, row: r - 1, floor: r });
+    }
+    // a pair of floors that drop away when their bolts are taken
+    const effects = [];
+    for (let k = 0; k + 1 < bolts.length && effects.length < 2; k += 2) {
+      const b = bolts[k];
+      if (b.floor === FLOORS[0] || !FLOORS.includes(b.floor)) continue;
+      const from = b.x + 2, to = from + 1;
+      if (to > mid - 1 || !solid[b.floor][from] || !solid[b.floor][to] || !solid[b.floor][to + 1]) continue;
+      if (ladders.some((l) => Math.abs(l.x - from) <= 2 || Math.abs(l.x - to) <= 2 || Math.abs(l.x - (W - 1 - from)) <= 2)) continue;
+      effects.push({ bolt: k, type: 'vanish', row: b.floor, from, to }, { bolt: k + 1, type: 'vanish', row: b.floor, from: W - 1 - to, to: W - 1 - from });
+    }
+    // crawlers on long flat runs
+    const crawlers = [], runs = [];
+    for (const r of FLOORS.slice(1)) {
+      let st = -1;
+      for (let x = 0; x <= W; x++) { const on = x < W && solid[r][x]; if (on && st < 0) st = x; if (!on && st >= 0) { if (x - st >= 6) runs.push({ row: r, from: st, to: x - 1 }); st = -1; } }
+    }
+    for (let i = 0; i < d.crawlers && runs.length; i++) {
+      const run = runs.splice(ri(0, runs.length - 1), 1)[0];
+      const minX = run.from * TILE + 6, maxX = (run.to + 1) * TILE - 6;
+      crawlers.push({ row: run.row, minX, maxX, x: minX + rnd() * (maxX - minX), dir: rnd() < 0.5 ? -1 : 1, speed: d.crawlerSpeed });
+    }
+    const ramps = [];
+    for (let r = 2; r < H - 1; r++) for (let c = 0; c < W; c++) {
+      if (!solid[r][c]) continue;
+      if (c > 0 && !solid[r][c - 1] && solid[r + 1][c - 1]) ramps.push({ r, c, slope: 1 });
+      else if (c < W - 1 && !solid[r][c + 1] && solid[r + 1][c + 1]) ramps.push({ r, c, slope: -1 });
+    }
+    return {
+      level, seed, W, H, TILE, FLOORS, style: 'mirror', name: levelName(level, seed, 'mirror'),
+      solid, ladders, ledges: [], effects, lifts: [], bolts, crawlers, start,
+      sparkInterval: d.sparkInterval, sparkSpeed: d.sparkSpeed, maxSparks: d.maxSparks,
+      rules: 4, stones: false, stoneInterval: d.stoneInterval, stoneSpeed: d.stoneSpeed, bonus: false, ropesOnly: false, ramps, bent: true,
+    };
+  }
+
   function build(level, seed, rules, kind) {
     const rnd = mulberry32(seed);
     const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
     const d = difficulty(level, seed, rules, kind);
+    if (d.style === 'mirror') return buildMirror(level, seed, d);
 
     const solid = Array.from({ length: H }, () => new Array(W).fill(false));
     for (const r of FLOORS) for (let x = 0; x < W; x++) solid[r][x] = true;
@@ -597,7 +699,8 @@
   function validate(lv) {
     const plain = lv.ladders.filter((l) => !l.rope && !l.pole);
     // (a ropes-only level has no ladders: the reachability checks below decide)
-    for (let i = 0; i < FLOORS.length - 1 && !lv.ropesOnly; i++) {
+    // (nor does a mirrored level, whose floors bend: its ladders follow them)
+    for (let i = 0; i < FLOORS.length - 1 && !lv.ropesOnly && !lv.bent; i++) {
       if (!plain.some((l) => l.bottom === FLOORS[i])) return false;
     }
     // Worst case: every booby trap has gone off, and no bridge has appeared.
@@ -624,73 +727,8 @@
     return true;
   }
 
-  // Level 1 (rules 4): always the same, built by hand, so it can be learned by heart
-  // and played again and again. Mirrored left and right, with a tall ladder up the
-  // middle to a dip in the top floor, two little hills, ropes down both sides and a
-  // pair of floors that drop away. The map is rows 4 to 24, '=' a girder; the
-  // sides of any step up or down are drawn sloped.
-  const FIRST_SHIFT = {
-    map: [
-      '============                ============', //  4: the top floor dips in the middle
-      '            =              =            ', //  5
-      '             ==============             ', //  6
-      '                                        ', //  7
-      '                                        ', //  8
-      '===============          ===============', //  9
-      '                                        ', // 10
-      '                                        ', // 11
-      '                                        ', // 12
-      '            ======    ======            ', // 13: two little hills
-      '============      ====      ============', // 14
-      '                                        ', // 15
-      '                                        ', // 16
-      '                                        ', // 17
-      '                                        ', // 18
-      '============  ============  ============', // 19
-      '                                        ', // 20
-      '                                        ', // 21
-      '                                        ', // 22
-      '                                        ', // 23
-      '========================================', // 24
-    ],
-    ladders: [[20, 6, 24], [10, 14, 19], [29, 14, 19], [5, 9, 14], [34, 9, 14], [8, 4, 9], [31, 4, 9]], // x, top, bottom
-    chains: [[2, 9, 12], [37, 9, 12], [7, 19, 22], [32, 19, 22]],      // x, the girder it hangs from, its end
-    poles: [],
-    bolts: [[2, 24], [37, 24], [4, 19], [35, 19], [17, 19], [22, 19], [1, 14], [38, 14], [14, 13], [25, 13],
-      [11, 9], [28, 9], [3, 4], [36, 4], [16, 6], [23, 6]],             // x, girder row
-    traps: [[4, 19, 14, 15], [5, 19, 24, 25]],                          // bolt, row, from, to: drops when it's taken
-    start: { x: 20, row: 24 },
-  };
-  function firstShift(seed) {
-    const L = FIRST_SHIFT, d = difficultyV4(1, seed);
-    const solid = Array.from({ length: H }, () => new Array(W).fill(false));
-    L.map.forEach((line, i) => { for (let x = 0; x < W; x++) solid[4 + i][x] = line[x] === '='; });
-    // a girder with an empty space beside it and a girder one row down there is the
-    // top of a step: drawn as a slope
-    const ramps = [];
-    for (let r = 2; r < H - 1; r++) for (let c = 0; c < W; c++) {
-      if (!solid[r][c]) continue;
-      if (c > 0 && !solid[r][c - 1] && solid[r + 1][c - 1]) ramps.push({ r, c, slope: 1 });
-      else if (c < W - 1 && !solid[r][c + 1] && solid[r + 1][c + 1]) ramps.push({ r, c, slope: -1 });
-    }
-    const ladders = [
-      ...L.ladders.map(([x, top, bottom]) => ({ x, top, bottom })),
-      ...L.chains.map(([x, top, bottom]) => ({ x, top, bottom, rope: true })),
-      ...L.poles.map(([x, top, bottom]) => ({ x, top, bottom, pole: true })),
-    ];
-    return {
-      level: 1, seed, W, H, TILE, FLOORS, style: 'classic', name: 'FIRST SHIFT',
-      solid, ladders, ledges: [], lifts: [], crawlers: [], start: { ...L.start },
-      bolts: L.bolts.map(([x, r]) => ({ x, row: r - 1, floor: r })),
-      effects: L.traps.map(([bolt, row, from, to]) => ({ bolt, type: 'vanish', row, from, to })),
-      sparkInterval: d.sparkInterval, sparkSpeed: d.sparkSpeed, maxSparks: d.maxSparks,
-      rules: 4, stones: false, stoneInterval: d.stoneInterval, stoneSpeed: d.stoneSpeed, bonus: false, ropesOnly: false, ramps,
-    };
-  }
-
   // kind 'bonus': a bonus stage (rules 3).
   function generateLevel(level, seed, rules = RULES, kind) {
-    if (level === 1 && rules >= 4 && !kind) return firstShift(seed === undefined ? seedFor(1) : seed >>> 0);
     let s = seed === undefined ? seedFor(level) : seed >>> 0;
     for (let attempt = 0; attempt < 50; attempt++) {
       const lv = build(level, s, rules, kind);
@@ -701,7 +739,7 @@
   }
 
 
-  const api = { W, H, TILE, FLOORS, MAX_GAP, STYLES, RULES, FIRST_SHIFT, levelName, seedFor, difficulty, generateLevel, validate, reachable, applyEffect };
+  const api = { W, H, TILE, FLOORS, MAX_GAP, STYLES, RULES, levelName, seedFor, difficulty, generateLevel, validate, reachable, applyEffect };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Level = api;
 })(typeof window !== 'undefined' ? window : globalThis);
