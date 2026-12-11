@@ -53,6 +53,8 @@
   }
 
   function supported(env, x, y) {
+    // (env.ground: a surface anywhere, not on the tile grid: hell's rising ground)
+    if (env.ground !== undefined && y === env.ground) return true;
     if (y % env.TILE) return false;
     const r = y / env.TILE;
     const col = (px) => { const c = Math.floor(px / env.TILE); return ((c % env.W) + env.W) % env.W; }; // the edges join up
@@ -126,10 +128,13 @@
 
   // Did moving from y0 down to y1 cross a girder top that supports us? Returns that y or -1.
   function landing(env, x, y0, y1) {
+    let at = -1;
     for (let y = Math.floor(y0 / env.TILE + 1) * env.TILE; y <= y1; y += env.TILE) {
-      if (y > y0 && supported(env, x, y)) return y;
+      if (y > y0 && supported(env, x, y)) { at = y; break; }
     }
-    return -1;
+    const g = env.ground;
+    if (g !== undefined && g > y0 && g <= y1 && (at < 0 || g < at)) at = g;
+    return at;
   }
 
   function startJump(p, dir) {

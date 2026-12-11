@@ -191,6 +191,11 @@
       clank: { ad: 0x03, sr: 0x00, gate: 2, pw: 0x300, table: [{ w: NOISE, f: 0x5000 }, { w: PULSE }, { w: PULSE, n: -5 }] },
       // a bullet firing: a sharp crack of noise falling away, over a low thump
       shot: { ad: 0x08, sr: 0x00, gate: 2, pw: 0x800, table: [{ w: NOISE, f: 0xc000 }, { w: NOISE, f: 0x7000 }, { w: NOISE, f: 0x3800 }, { w: PULSE, f: 0x0500 }, { w: NOISE, f: 0x1c00 }, { w: NOISE, f: 0x1400 }, { w: NOISE, f: 0x0e00 }] },
+      // a stretch of floor giving way: a low rumble of grit falling away
+      crumble: {
+        ad: 0x04, sr: 0x00, gate: 28,
+        table: [0x2400, 0x2000, 0x1a00, 0x1600, 0x1300, 0x1000, 0x0d00, 0x0b00, 0x0900].map((f) => ({ w: NOISE, f })),
+      },
       power: { ad: 0x05, sr: 0x99, gate: 22, pw: 0x400, pwSweep: 0x60, table: [{ w: PULSE }], arp: [0, 4, 7, 12], slide: 0.25 },
       // Death tumble, as measured: a converging two-octave "boing" per bounce, a
       // crash and a two-tone clang on each girder, a whistle that falls with height.
@@ -243,6 +248,7 @@
       clank: { inst: 'clank', note: note('g3'), len: 6, voice: 0 },
       power: { inst: 'power', note: note('c4'), len: 40, voice: 2 },
       shot: { inst: 'shot', note: 0, len: 18, voice: 2 },
+      crumble: { inst: 'crumble', note: 0, len: 40, voice: 1 },
       back: { inst: 'blip', note: note('g4'), len: 8, voice: 0 },
       pauseOn: { inst: 'pauseOn', note: note('c4'), len: 12, voice: 2 },
       pauseOff: { inst: 'pauseOff', note: note('c4'), len: 12, voice: 2 },
@@ -634,6 +640,10 @@
     class Engine {
       constructor(sampleRate) {
         this.chip = new SidChip(sampleRate);
+        // Sound effects play on a second chip of their own, so the music never
+        // drops out under them (a C64 would steal a music voice; this one doesn't).
+        this.fxChip = new SidChip(sampleRate);
+        this.fxChip.filtMask = 0;
         this.samplesPerFrame = sampleRate / FRAME_HZ;
         this.countdown = 0;
         this.music = [0, 1, 2].map(() => ({ inst: null, n: 0, frame: 0, gate: false, retrig: false, pw: 0x800, pwDir: 1 }));
@@ -695,8 +705,7 @@
         if (tok.i || ch.inst.pwSweep === undefined) ch.pw = ch.inst.pw || 0x800;
       }
 
-      runChannel(i, ch) {
-        const chip = this.chip;
+      runChannel(i, ch, chip = this.chip) {
         const v = chip.v[i];
         const I = ch.inst;
         if (!I) { chip.setControl(i, v.ctrl & ~GATE); return; }
@@ -748,27 +757,23 @@
           }
         }
         for (let i = 0; i < 3; i++) {
+          this.runChannel(i, this.music[i]);
           const fx = this.sfx[i];
           if (fx) {
-            // Sound effects are never filtered.
-            this.chip.filtMask &= ~(1 << i);
-            this.runChannel(i, fx);
-            if (fx.frame >= fx.len) {
-              this.sfx[i] = null;
-              if (this.song) this.chip.filtMask = this.song.filter.mask;
-            }
+            this.runChannel(i, fx, this.fxChip);
+            if (fx.frame >= fx.len) this.sfx[i] = null;
           } else {
-            this.runChannel(i, this.music[i]);
+            this.fxChip.setControl(i, this.fxChip.v[i].ctrl & ~GATE);
           }
         }
-        this.chip.vol = this.muted ? 0 : 15;
+        this.chip.vol = this.fxChip.vol = this.muted ? 0 : 15;
       }
 
       render(out) {
         for (let k = 0; k < out.length; k++) {
           if (this.countdown <= 0) { this.tick(); this.countdown += this.samplesPerFrame; }
           this.countdown--;
-          out[k] = this.chip.clock();
+          out[k] = Math.max(-1, Math.min(1, this.chip.clock() + this.fxChip.clock()));
         }
       }
     }
