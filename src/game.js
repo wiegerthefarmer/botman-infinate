@@ -3854,10 +3854,15 @@
       centre(message, 24, K.YELLOW);
     }
 
-    const box = (rows, wide) => {
+    const box = (rows, wide, frame) => {
       ctx.fillStyle = C64[K.BLACK];
-      const w = wide ? 256 : 192;
-      ctx.fillRect(OX + (SCREEN_W - w) / 2, OY + rows[0] * 8 - 4, w, (rows[1] - rows[0] + 1) * 8 + 8);
+      const w = wide ? 256 : 192, x = OX + (SCREEN_W - w) / 2, y = OY + rows[0] * 8 - 4, h = (rows[1] - rows[0] + 1) * 8 + 8;
+      ctx.fillRect(x, y, w, h);
+      if (frame === undefined) return;
+      // a two-pixel border, a pixel in from the edge, like a C64 window
+      ctx.fillStyle = C64[frame];
+      ctx.fillRect(x + 1, y + 1, w - 2, 2); ctx.fillRect(x + 1, y + h - 3, w - 2, 2);
+      ctx.fillRect(x + 1, y + 1, 2, h - 2); ctx.fillRect(x + w - 3, y + 1, 2, h - 2);
     };
     switch (game.state) {
       case 'intro':
@@ -3923,7 +3928,7 @@
     if (game.paused && (game.state === 'play' || game.state === 'title')) {
       const items = pauseItems(), last = pauseRow(items.length - 1) + 2;
       const code = game.state === 'play' && game.run;
-      box([10, last + (code ? 1.5 : 0)], true);
+      box([9.5, last + (code ? 1.5 : 0) + 0.5], true, K.LBLUE);
       centre('PAUSED', 10, K.WHITE);
       items.forEach((label, i) => {
         const row = pauseRow(i);
