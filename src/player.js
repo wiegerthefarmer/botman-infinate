@@ -102,7 +102,7 @@
     return ((x % w) + w) % w;
   }
   // Four steps to a stride: one leg out, passing, the other out, passing.
-  const WALK_CYCLE = ['walk1', 'walk2', 'walk3', 'walk2'];
+  const WALK_CYCLE = ['walk1', 'walk2', 'walk1', 'walk2']; // the classic two-step
   function clampX(env, x) {
     return Math.max(PW / 2, Math.min(env.W * env.TILE - PW / 2, x));
   }

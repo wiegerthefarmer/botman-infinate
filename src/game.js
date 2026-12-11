@@ -2440,7 +2440,7 @@
     if (m.kind === 'walk') {
       const step = Math.min(m.steps - 1, Math.floor(u * m.steps));
       x = m.x0 + m.dir * 4 * (step + 1);
-      name = ['walk1', 'walk2', 'walk3', 'walk2'][step % 4];
+      name = ['walk1', 'walk2'][step % 2];
     } else if (m.kind === 'jump') {
       const k = Math.min(Player.JUMP_DY.length - 1, Math.floor(u * Player.JUMP_DY.length));
       for (let i = 0; i <= k; i++) { lift -= Player.JUMP_DY[i]; x += m.dir * Player.JUMP_DX[i]; }

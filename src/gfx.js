@@ -131,20 +131,13 @@
       '...33...', '...11...', '..2222..', '..3223..', '..2222..', '...11...',
       '.222222.', '.2.22.2.', '.1.22.1.', '..1111..', '..2..2..', '.11..11.',
     ],
-    // The walk: a real stride. On each foot-down the robot dips a pixel (head lower,
-    // legs spread, arms swung opposite to the legs); between them it rises up on the
-    // passing leg with the other knee lifted, so it bobs as it goes.
-    walk1: [ // foot down: front leg out, back leg pushing, arms swung wide
-      '........', '...3....', '..2222..', '..2233..', '..2222..', '...11...',
+    walk1: [ // stride: legs apart, arms swinging
+      '...3....', '...1....', '..2222..', '..2233..', '..2222..', '...11...',
       '..2222..', '.2.22.2.', '1..22..1', '..1111..', '.2....2.', '11....11',
     ],
-    walk2: [ // passing: up on one leg, the other knee lifted forward, arms in
+    walk2: [ // passing: legs together, arms in
       '...3....', '...1....', '..2222..', '..2233..', '..2222..', '...11...',
-      '..2222..', '..2222..', '...221..', '..1111..', '...2.21.', '...11...',
-    ],
-    walk3: [ // the other foot down: long stride, back foot on its toe, arms the other way
-      '........', '...3....', '..2222..', '..2233..', '..2222..', '...11...',
-      '..2222..', '2..22.2.', '1..22..1', '..1111..', '.2.....2', '1......1',
+      '..2222..', '..2222..', '...22...', '..1111..', '...22...', '...111..',
     ],
     climbA: [ // back view, left arm reaching up, right arm down, legs apart
       '1..33...', '.2.11...', '..2222..', '..2222..', '..2222..', '...11...',
@@ -235,7 +228,7 @@
     const key = name + ':' + colour + ':' + shared.join(',') + ':' + flip;
     let c = spriteCache.get(key);
     if (c) return c;
-    const rows = ART[name];
+    const rows = ART[name === 'walk3' ? 'walk1' : name]; // (walk3: a pose from older ghosts)
     const w = rows[0].length;
     c = makeCanvas(w * 2, rows.length);
     const g = c.getContext('2d');
