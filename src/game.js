@@ -165,7 +165,7 @@
     if (pauseBtn) {
       pauseBtn.addEventListener('pointerdown', (e) => {
         e.preventDefault(); e.stopPropagation(); sound.init();
-        if (game.state === 'play') { pressed.KeyP = true; anyPressed = true; }
+        if (game.state === 'play' || (game.state === 'title' && game.menu.step === 'mode')) { pressed.KeyP = true; anyPressed = true; }
       });
     }
     // Show the touch controls on touch screens (and on the first touch anywhere),
@@ -746,6 +746,8 @@
   // The game is over: the run is saved, then players who made the table enter
   // their initials, best first (pre-filled with the remembered ones).
   function endGame(quit) {
+    // quitters get nothing: no replay, no tables
+    if (quit) { game.record = null; game.lastReplay = null; toTitle(); return; }
     game.lastReplay = saveRun(quit);
     // Online, the table is the world's (or today's, on a daily run): anyone whose
     // score makes its top 10 enters initials, filled in with the remembered ones.
@@ -1033,8 +1035,8 @@
   // High scores: YOURS (this device), WORLD (all-time) and TODAY (the daily run).
   // With the world database on, only the world tables; this device's own table is
   // only for when it's off.
-  const BOARDS = () => (Online.on ? ['world', 'daily', 'endless', 'endless-daily'] : ['local']);
-  const BOARD_NAMES = { local: 'YOURS', world: 'WORLD', daily: 'DAILY', endless: 'ENDLESS', 'endless-daily': 'END DAILY' };
+  const BOARDS = () => (Online.on ? ['world', 'daily', 'endless-daily', 'endless'] : ['local']);
+  const BOARD_NAMES = { local: 'YOURS', world: 'WORLD', daily: 'DAILY', endless: 'TOP CLIMB', 'endless-daily': 'ENDLESS' };
   const boardFor = (tab) => ({ world: 'all', daily: 'daily', endless: 'endless', 'endless-daily': 'endless-daily' }[tab] || 'all');
   const isDailyTab = (tab) => tab === 'daily' || tab === 'endless-daily';
 
@@ -1201,6 +1203,9 @@
       try { localStorage.setItem('botman.seenBest', String(top.score)); } catch (e) { /* storage unavailable */ }
       game.worldBest = top;
     }, () => {});
+    const today = Runs.dailyCode().slice(6);
+    Online.top('daily', today, 1).then((rows) => { game.dailyBest = (rows && rows[0]) || null; }, () => {});
+    Online.top('endless-daily', today, 1).then((rows) => { game.endlessBest = (rows && rows[0]) || null; }, () => {});
   }
 
   function toTitle(keepMusic) {
@@ -1224,7 +1229,7 @@
     which: ['RANDOM RUN', 'DAILY RUN', 'ENTER A RUN CODE'],
   };
   const MENU_ROW = 17;
-  const CONTINUE_ROW = 14;
+  const CONTINUE_ROW = 20;
   const menuBack = { play: 'mode', which: 'play', code: 'which', rcode: 'mode', players: 'which', speed: 'which' };
 
   // Back to the power-on screen, as if the machine had been switched off and on:
@@ -1290,8 +1295,8 @@
   }
 
   function afterRunPicked(m) {
-    if (m.lava) { m.players = 1; m.step = 'speed'; m.cur = 0; m.value = m.speeds[0]; }
-    else { m.step = 'players'; m.value = m.players; }
+    // one player on every run: straight to the speed question
+    m.players = 1; m.step = 'speed'; m.cur = 0; m.value = m.speeds[0];
   }
 
   // Title-screen questions, answered with a number key, or with left/right and fire.
@@ -2232,22 +2237,23 @@
     centre('(C) 2026', 10, K.CYAN);
     if (game.tuneShown > 0 || game.titleTime < 4) textAt('TUNE ' + pad(game.tune, 3), 31, 10, K.GREY);
     const news = game.bestNews && game.time - game.bestNews.at < 12 ? game.bestNews : null;
-    const modeName = m.lava ? 'ENDLESS  ' : '';
     if (news && !m.run) centre('NEW CHALLENGER! ' + news.name + ' ' + pad(news.score, 6), 11, BANNER[Math.floor(game.time * 10) % BANNER.length]);
-    else centre(m.run ? modeName + runLabel(m.run) : m.step !== 'mode' && m.lava ? 'ENDLESS: ONE LIFE, CLIMB!' : 'AN ENDLESS GIRDER CLIMB', 11, m.run ? K.YELLOW : K.CYAN);
-    // one status line that takes turns: best score, players online, their initials
-    const status = [];
-    const best = game.scores[0], world = game.worldBest;
-    if (Online.on) status.push(['WORLD BEST ' + pad(world ? world.score : 0, 6) + (world ? ' ' + world.name : ''), K.ORANGE]);
-    else status.push([best ? 'HI SCORE ' + pad(best.score, 6) + ' ' + best.name : 'HI SCORE ' + pad(0, 6), K.ORANGE]);
-    if (Online.on && game.online > 0) {
-      const n = game.online;
-      status.push([n + (n === 1 ? ' PLAYER' : ' PLAYERS') + ' ONLINE NOW', K.LGREEN]);
-      const names = (game.onlineNames || []).slice(0, 8);
-      if (names.length) status.push([names.map((x) => '*' + x).join(' '), K.WHITE]);
+    else centre(m.run ? (m.lava ? 'ENDLESS  ' + m.run.slice(6) : runLabel(m.run)) : m.step !== 'mode' && m.lava ? 'ENDLESS: ONE LIFE, CLIMB!' : 'AN ENDLESS GIRDER CLIMB', 11, m.run ? K.YELLOW : K.CYAN);
+    // the best scores: the world's all-time, today's daily run and today's endless
+    const bestLine = (label, r, y, colour) => textAt(label.padEnd(9) + (r ? pad(r.score, 6) + ' ' + r.name : '   ---'), 11, y, colour);
+    if (Online.on) {
+      bestLine('WORLD', game.worldBest, 13, K.ORANGE);
+      bestLine('DAILY', game.dailyBest, 14, K.YELLOW);
+      bestLine('ENDLESS', game.endlessBest, 15, K.LRED);
+      const n = Math.max(game.online || 0, (game.onlineNames || []).length);
+      if (n > 0 && m.step === 'mode') {
+        const names = (game.onlineNames || []).slice(0, 5).map((x) => '*' + x).join(' ');
+        centre(n + ' ONLINE' + (names ? '  ' + names : ''), 22, K.LGREEN);
+      }
+    } else {
+      const best = game.scores[0];
+      centre(best ? 'HI SCORE ' + pad(best.score, 6) + ' ' + best.name : 'HI SCORE ' + pad(0, 6), 13, K.ORANGE);
     }
-    const st = status[Math.floor(game.time / 4) % status.length];
-    centre(st[0], 12, st[1]);
     if (m.step === 'mode' && loadSaved() && !game.paused) {
       const flash = Math.floor(game.time * 2) % 2 === 0;
       centre('C  CONTINUE SAVED RUN', CONTINUE_ROW, flash ? K.LGREEN : K.GREEN);
@@ -2262,7 +2268,7 @@
     };
     if (MENU[m.step]) {
       const q = { play: 'WHICH GAME ?', which: 'WHICH RUN ?' }[m.step];
-      if (q) textAt(q, 8, MENU_ROW - 2, K.LBLUE);
+      if (q) textAt(q, 8, MENU_ROW - 1, K.LBLUE);
       MENU[m.step].forEach((label, i) => {
         const sel = m.value === i + 1;
         const extra = (m.step === 'which' || m.step === 'play') && i === 1 ? '  ' + Runs.dailyCode().slice(6) : '';
@@ -2305,17 +2311,15 @@
         if (blink) { cell(col, row, colour); textAt(String(val), col, row, K.BLACK); } else textAt(String(val), col, row, colour);
       } else if (val) textAt(String(val), col, row, colour);
     };
-    textAt('NUMBER OF PLAYERS (1-4) ?', 8, 18, K.LBLUE);
-    answer(m.step === 'players' ? m.value : m.players, m.step === 'players', 34, 18, K.LBLUE);
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 1; i++) {
       const used = m.step === 'players' || i < m.players;
       const colour = used ? lookOf(i).body : K.DGREY;
-      textAt('PLAYER #' + (i + 1) + ' SPEED (1-8) ?', 9, 20 + i, colour);
+      textAt('SPEED (1-8) ?', 9, 20 + i, colour);
       // each player's robot, in its own colours
       if (used) ctx.drawImage(sprite('life', lookOf(i).body, lookOf(i).trim), OX + 6 * 8 + 4, OY + (20 + i) * 8 + 2);
       const done = m.step === 'speed' && i < m.cur;
       const active = m.step === 'speed' && i === m.cur;
-      if (used && (done || active)) answer(active ? m.value : m.speeds[i], active, 33, 20 + i, colour);
+      if (used && (done || active)) answer(active ? m.value : m.speeds[i], active, 23, 20 + i, colour);
     }
     // Colour-cycling arrow pointing at the current question.
     arrow(m.step === 'players' ? 18 : 20 + m.cur);
@@ -2590,6 +2594,7 @@
     if (view.width !== w * k || view.height !== h * k) { view.width = w * k; view.height = h * k; }
     vctx.imageSmoothingEnabled = false;
     document.body.classList.toggle('playing', playing);
+    document.body.classList.toggle('ontitle', game.state === 'title' && game.menu && game.menu.step === 'mode');
     if (playing) vctx.drawImage(canvas, OX, OY, SCREEN_W, SCREEN_H, 0, 0, w * k, h * k);
     else vctx.drawImage(canvas, 0, 0, w * k, h * k);
   }
