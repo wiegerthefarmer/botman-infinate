@@ -418,43 +418,8 @@
     throw new Error('Could not generate a valid level ' + level);
   }
 
-  // Endless mode: one more floor, to go 5 rows (40px) above the one below it.
-  // `below` is that floor's row of solid tiles. Every floor can be crossed (gaps
-  // are jumpable, and the screen's edges join up), and at least one ladder joins
-  // it to the floor below, so the climb never dead-ends. Index: how many floors up
-  // (it gets gappier the higher you go). Returns solid, ladder columns and bolts.
-  function endlessFloor(seed, index, below) {
-    const rnd = mulberry32(seed);
-    const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
-    const solid = new Array(W).fill(true);
-    const gaps = ri(index < 2 ? 0 : 1, Math.min(4, 1 + Math.floor(index / 4)));
-    for (let g = 0, tries = 0; g < gaps && tries < 40; tries++) {
-      const w = ri(1, MAX_GAP), a = ri(1, W - w - 1);
-      let clear = true;
-      for (let c = a - 2; c < a + w + 2; c++) if (!solid[((c % W) + W) % W]) clear = false;
-      if (!clear) continue;
-      for (let c = a; c < a + w; c++) solid[c] = false;
-      g++;
-    }
-    // ladders up from the floor below: on tiles solid in both floors, well apart
-    const spots = [];
-    for (let c = 1; c < W - 1; c++) if (solid[c] && below[c] && solid[c - 1] && solid[c + 1]) spots.push(c);
-    const ladders = [];
-    const want = index > 10 && rnd() < 0.3 ? 1 : 2;
-    for (let tries = 0; ladders.length < want && tries < 60 && spots.length; tries++) {
-      const c = spots[ri(0, spots.length - 1)];
-      if (ladders.every((x) => Math.abs(x - c) >= 6)) ladders.push(c);
-    }
-    if (!ladders.length) { solid[20] = true; solid[19] = true; solid[21] = true; ladders.push(20); } // (can't happen with a solid floor below)
-    const bolts = [];
-    for (let n = ri(1, 3), tries = 0; bolts.length < n && tries < 40; tries++) {
-      const c = ri(1, W - 2);
-      if (solid[c] && !ladders.includes(c) && !bolts.includes(c)) bolts.push(c);
-    }
-    return { solid, ladders, bolts };
-  }
 
-  const api = { W, H, TILE, FLOORS, MAX_GAP, endlessFloor, STYLES, levelName, seedFor, difficulty, generateLevel, validate, reachable, applyEffect };
+  const api = { W, H, TILE, FLOORS, MAX_GAP, STYLES, levelName, seedFor, difficulty, generateLevel, validate, reachable, applyEffect };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Level = api;
 })(typeof window !== 'undefined' ? window : globalThis);

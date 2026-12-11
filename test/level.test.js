@@ -97,18 +97,13 @@ test('every level has a name that fits the status line, the same each time', () 
   assert.strictEqual(L.generateLevel(1).name, 'FIRST SHIFT');
 });
 
-test('endless mode: every new floor joins the one below by a ladder, and can be crossed', () => {
-  let below = new Array(40).fill(true);
-  for (let i = 0; i < 200; i++) {
-    const f = L.endlessFloor(1234 + i * 7919, i, below);
-    assert.ok(f.ladders.length >= 1, 'floor ' + i + ' has a ladder');
-    for (const c of f.ladders) assert.ok(f.solid[c] && below[c], 'floor ' + i + ': ladder on solid tiles both ends');
-    // no gap wider than a jump
-    let run = 0;
-    for (const t of f.solid) { run = t ? 0 : run + 1; assert.ok(run <= L.MAX_GAP, 'floor ' + i + ': gap too wide'); }
-    for (const c of f.bolts) assert.ok(f.solid[c]);
-    // the same seed makes the same floor
-    assert.deepStrictEqual(L.endlessFloor(1234 + i * 7919, i, below), f);
-    below = f.solid;
+test('endless mode: levels stack, each standing on a whole bottom floor', () => {
+  // endless puts each level on top of the last one's top floor, made whole; that
+  // only works because every level's bottom floor is whole already
+  for (let n = 1; n <= 60; n++) {
+    const lv = L.generateLevel(n, 1234 + n * 7919);
+    assert.ok(lv.solid[L.FLOORS[0]].every(Boolean), 'level ' + n + ': bottom floor whole');
+    assert.ok(L.validate(lv), 'level ' + n + ' can be climbed');
+    for (let r = 0; r < L.FLOORS[L.FLOORS.length - 1]; r++) assert.ok(!lv.solid[r].some(Boolean), 'level ' + n + ': nothing above the top floor');
   }
 });
