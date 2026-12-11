@@ -41,8 +41,6 @@
   let anyPressed = false;
   const GAME_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'];
   addEventListener('keydown', (e) => {
-    if ((practiceDialog.open || patchNotes.open)) return;
-    if (typeof modal !== 'undefined' && modal.open) { if (e.code === 'Escape') modal.hide(); return; }
     if (boss.on) { if (['KeyB', 'Escape', 'Space', 'Enter'].includes(e.code)) boss.toggle(); e.preventDefault(); return; }
     if (e.code === 'KeyB' && !typing()) { boss.toggle(); e.preventDefault(); return; }
     if (!keys[e.code]) { pressed[e.code] = true; anyPressed = true; }
@@ -100,7 +98,7 @@
   const bossBtn = document.getElementById('bossbtn');
   if (bossBtn) bossBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); boss.toggle(); });
   // Letters are typed, not shortcuts, while entering initials or a run code.
-  const typing = () => game.state === 'entry' || (game.state === 'title' && game.menu && game.menu.step === 'code');
+  const typing = () => game.state === 'entry' || game.state === 'replayCode' || (game.state === 'practice' && !!game.practiceMenu.edit) || (game.state === 'title' && game.menu && game.menu.step === 'code');
 
   const sources = { touch: {}, pad: {} };
   function setVirtual(source, code, down) {
@@ -168,7 +166,6 @@
     if (backBtn) {
       backBtn.addEventListener('pointerdown', (e) => {
         e.preventDefault(); e.stopPropagation(); sound.init();
-        if (modal.open) { modal.hide(); return; }
         pressed.Escape = true; anyPressed = true;
       });
     }
@@ -706,7 +703,7 @@
   // and ghost being chased don't change under you; anything new gets the latest.
   // The first day each rules version was used for the daily runs: a day's daily
   // keeps one version all day, so a score and ghost being chased never change.
-  const DAILY_RULES = [['2026-12-11', 7], ['2026-12-12', 8]];
+  const DAILY_RULES = [['2026-12-11', 9]];
   function rulesFor(code, replay, given) {
     if (replay) return replay.rules || 1;
     if (given) return given;
@@ -726,6 +723,7 @@
     try { game.runsPlayed = Number(localStorage.getItem('botman.runs')) || 0; if (!replay && !practice) localStorage.setItem('botman.runs', String(++game.runsPlayed)); } catch (e) { game.runsPlayed = 99; }
     game.players = speeds.slice(0, lava ? 1 : 4).map((speed) => ({ score: 0, lives: 3, level: 1, speed, got: null }));
     game.crewBolts = 0; game.crewLastBolt = -Infinity;
+    game.hazardDeath = null; game.zoom = null;
     game.replay = replay ? { frames: Runs.unpackFrames(replay.frames), i: 0, rep: replay, resume: !!replay.resume } : null;
     game.record = replay || practice ? null : { code, speeds: speeds.slice(0, lava ? 1 : 4), frames: [], track: speeds.length === 1 && !lava ? [] : null, when: Date.now(), mode: game.run.mode, rules: game.run.rules };
     // the best score anyone has posted on this run code: shown as HI, and beating it
@@ -836,7 +834,7 @@
     if (what === 'RESUME') { game.paused = false; sound.sfx('pauseOff'); }
     if (what === 'SAVE AND QUIT') saveAndQuit();
     if (what === 'RESTART RUN' || what === 'RESTART PRACTICE') restartRun();
-    if (what === 'BACK TO PRACTICE') finishPractice('Choose another level or try again.');
+    if (what === 'BACK TO PRACTICE') finishPractice('CHOOSE A LEVEL OR TRY AGAIN.');
     if (what === 'QUIT TO TITLE') quitToTitle();
     if (what === 'RESET THE C64') { game.paused = false; resetC64(); }
   }
@@ -932,7 +930,7 @@
   // The game is over: the run is saved, then players who made the table enter
   // their initials, best first (pre-filled with the remembered ones).
   function endGame(quit) {
-    if (game.practice) { finishPractice('Practice ended. Try the same seed again.'); return; }
+    if (game.practice) { finishPractice('PRACTICE ENDED. TRY AGAIN?'); return; }
     // quitters get nothing: no replay, no tables
     if (quit) { game.record = null; game.lastReplay = null; toTitle(); return; }
     game.lastReplay = saveRun(quit);
@@ -1089,7 +1087,6 @@
 
   function updateReplays() {
     const rv = game.rv;
-    if (modal.open) return;
     const rows = rv.rows;
     let action = null;
     if (click) {
@@ -1105,56 +1102,44 @@
     const fire = hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX');
     const rep = rows[rv.sel];
     if (action === 'back' || hit('Escape') || (fire && (rv.onBack || !rep))) { sound.sfx('back'); toTitle(true); }
-    else if (action === 'import' || hit('KeyI')) modal.show('import', '');
-    else if (rep && (action === 'share' || hit('KeyS'))) modal.show('share', showReplayCode(rep.id));
+    else if (action === 'import' || hit('KeyI')) {
+      game.replayCode = { digits: Array(12).fill(' '), pos: 0, message: '' };
+      game.state = 'replayCode';
+    }
+    else if (rep && (action === 'share' || hit('KeyS'))) {
+      game.replayShare = { code: showReplayCode(rep.id), message: '', back: false };
+      game.state = 'replayShare';
+    }
     else if (rep && (action === 'watch' || fire || hit('KeyR'))) openChallenge(rep.id, 'replays');
   }
 
-  const modal = {
-    open: false,
-    el: document.getElementById('modal'),
-    show(kind, textValue) {
-      if (!this.el) return;
-      this.open = true;
-      this.kind = kind;
-      const ta = document.getElementById('modal-text');
-      document.getElementById('modal-title').textContent = kind === 'share' ? 'SHARE THIS REPLAY' : 'IMPORT A REPLAY';
-      document.getElementById('modal-msg').textContent = kind === 'share'
-        ? (Online.on ? 'Your replay code. Send it to a friend: they pick CHALLENGE A REPLAY on the title screen and type it.' : 'Your replay code. It finds this run on this device; once the world database is switched on, it works for anyone.')
-        : 'Type or paste a replay code (or an old long replay text).';
-      document.getElementById('modal-ok').textContent = kind === 'share' ? 'COPY' : 'LOAD';
-      ta.value = textValue;
-      ta.readOnly = kind === 'share';
-      this.el.hidden = false;
-      ta.focus();
-      if (kind === 'share') ta.select();
-    },
-    hide() {
-      if (!this.el) return;
-      this.open = false;
-      this.el.hidden = true;
-      for (const k in keys) keys[k] = false;
-    },
-    ok() {
-      const ta = document.getElementById('modal-text');
-      const msg = document.getElementById('modal-msg');
-      if (this.kind === 'share') {
-        const done = () => { msg.textContent = 'Copied.'; };
-        const fallback = () => { ta.focus(); ta.select(); msg.textContent = 'Select the text and copy it.'; };
-        try { navigator.clipboard.writeText(ta.value).then(done, fallback); } catch (e) { fallback(); }
-        return;
-      }
-      const digits = ta.value.replace(/[^0-9]/g, '');
-      if (isReplayCode(digits) && !/[A-Za-z]/.test(ta.value)) { this.hide(); openChallenge(digits, null); return; }
-      const rep = Runs.fromShare(ta.value);
-      if (!rep) { msg.textContent = "That doesn't look like a replay code."; return; }
-      this.hide();
-      watchReplay(rep);
-    },
-  };
-  if (modal.el) {
-    document.getElementById('modal-ok').addEventListener('click', () => modal.ok());
-    document.getElementById('modal-close').addEventListener('click', () => modal.hide());
+  addEventListener('paste', (event) => {
+    const value = event.clipboardData.getData('text').trim();
+    if (game.state === 'replayCode') {
+      event.preventDefault();
+      const digits = value.replace(/[\s-]/g, '');
+      if (isReplayCode(digits)) { openChallenge(digits, 'replays'); return; }
+      const replay = Runs.fromShare(value);
+      if (replay) watchReplay(replay);
+      else game.replayCode.message = 'INVALID REPLAY CODE';
+    } else if (game.state === 'practice' && game.practiceMenu.edit) {
+      event.preventDefault();
+      const edit = game.practiceMenu.edit;
+      edit.chars = [...value.toUpperCase().slice(0, 16).padEnd(16)];
+      edit.pos = Math.min(15, value.length);
+    }
+  });
+
+  function updateReplayShare() {
+    const share = game.replayShare;
+    if (hit('ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight')) share.back = !share.back;
+    if (hit('Escape') || clickRow() === 17 || (!click && share.back && input.start())) { game.state = 'replays'; return; }
+    if (clickRow() !== 15 && (click || !input.start())) return;
+    if (!navigator.clipboard) { share.message = 'WRITE DOWN THE CODE ABOVE'; return; }
+    navigator.clipboard.writeText(share.code).then(
+      () => { share.message = 'COPIED'; },
+      () => { share.message = 'WRITE DOWN THE CODE ABOVE'; },
+    );
   }
 
   // High scores: YOURS (this device), WORLD (all-time) and TODAY (the daily run).
@@ -1374,36 +1359,47 @@
   const MENU_ROW = 17;
   const SPEED_BACK_ROW = 22;
   const CONTINUE_ROW = 23;
-  const menuBack = { play: 'mode', which: 'play', code: 'which', rcode: 'mode', players: 'which', speed: 'which' };
+  const menuBack = { play: 'mode', which: 'play', code: 'which', players: 'which', speed: 'which' };
 
   // Back to the power-on screen, as if the machine had been switched off and on:
   // a moment of black, then the blue screen and LOAD"*",8,1 again.
-  const practiceDialog = document.getElementById('practice');
-  const patchNotes = document.getElementById('patch-notes');
-  const practiceForm = document.getElementById('practice-form');
-  const practiceMode = document.getElementById('practice-mode');
-  const practiceSeed = document.getElementById('practice-seed');
-  const practiceStyle = document.getElementById('practice-style');
-  const practiceHazard = document.getElementById('practice-hazard');
-  const practiceError = document.getElementById('practice-error');
-  const practiceNames = { bridge: 'Bridge Shift', lifts: 'Transfer Shift', stones: 'Under Cover', offset: 'Offset Towers' };
+  const PRACTICE_NAMES = { bridge: 'BRIDGE SHIFT', lifts: 'TRANSFER SHIFT', stones: 'UNDER COVER', offset: 'OFFSET TOWERS' };
+  const PRACTICE_ROWS = [6, 8, 10, 12, 14, 17, 19, 21];
+  const SEED_CHARS = ' 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-';
 
-  for (const style of Level.PRACTICE_STYLES) {
-    practiceStyle.add(new Option(practiceNames[style] || style[0].toUpperCase() + style.slice(1), style));
-  }
-  for (const hazard of HAZARDS) practiceHazard.add(new Option(hazard.name, hazard.id));
-  practiceMode.addEventListener('change', () => {
-    document.getElementById('practice-style-row').hidden = practiceMode.value === 'endless';
-    document.getElementById('practice-hazard-row').hidden = practiceMode.value !== 'endless';
-  });
-  document.getElementById('practice-random').addEventListener('click', () => { practiceSeed.value = Runs.newCode(); practiceError.hidden = true; });
-  document.getElementById('practice-close').addEventListener('click', () => practiceDialog.close());
+  const NOTES = [
+    { title: 'RULES 9', lines: [
+      'BOULDERS BOUNCE ON THE GIRDERS.',
+      'PRACTICE AND NOTES USE THE C64 MENUS.',
+      'SHORTER BULLET TRAILS.',
+      'LAST-LIFE ZOOM WORKS IN THE BLACK HOLE.',
+    ] },
+    { title: 'RULES 8', lines: [
+      'PRACTICE ANY STYLE OR ENDLESS HAZARD.',
+      'TRANSFER SHIFT AND UNDER COVER.',
+      'SWITCHBACK AND OFFSET TOWERS.',
+      'NORMAL RUNS PACE THEIR CHALLENGES.',
+      'PICKUP ORDERS CHECKED BY THE GENERATOR.',
+    ] },
+    { title: 'RULES 7', lines: [
+      'BRIDGE SHIFT: THE CYAN BOLT BUILDS.',
+      'THE CREW CHEERS, SORTS AND REBUILDS.',
+      'SEE THE NURSERY AND BOLT STORE.',
+    ] },
+    { title: 'RULES 6', lines: [
+      'EACH ENDLESS HAZARD HAS ITS OWN DEATH.',
+      'IN HELL, THE GROUND CARRIES BOTMAN.',
+      'WATCH OUT FOR THE HANDS.',
+    ] },
+  ];
 
-  function openPractice(message = 'Try one generated level. Scores stay in this session.') {
-    document.getElementById('practice-status').textContent = message;
-    practiceError.hidden = true;
-    if (!practiceSeed.value) practiceSeed.value = Runs.newCode();
-    practiceDialog.showModal();
+  function openPractice(message = 'ONE LEVEL   SCORES STAY HERE') {
+    const p = game.practiceMenu || (game.practiceMenu = {
+      mode: 0, style: 0, hazard: 0, seed: Runs.newCode(), level: 8,
+      speed: game.menu.speeds[0] || 4,
+    });
+    Object.assign(p, { sel: 0, edit: null, picker: null, number: '', message });
+    game.state = 'practice';
   }
 
   function finishPractice(message) {
@@ -1414,28 +1410,114 @@
     openPractice(message);
   }
 
-  practiceForm.addEventListener('submit', (event) => {
-    event.preventDefault();
-    const level = Number(document.getElementById('practice-level').value);
-    const speed = Number(document.getElementById('practice-speed').value);
-    const raw = practiceSeed.value.trim();
-    const code = Runs.normaliseCode(raw);
-    const number = /^\d{1,10}$/.test(raw) ? Number(raw) : NaN;
-    if (!code && !(number <= 0xffffffff)) {
-      practiceError.textContent = 'Enter a valid run code or a number up to 4294967295.';
-      practiceError.hidden = false;
+  function startPractice(p) {
+    const code = Runs.normaliseCode(p.seed);
+    const number = /^\d{1,10}$/.test(p.seed) ? Number(p.seed) : NaN;
+    if (!code && !(number <= 0xffffffff)) { p.message = 'BAD SEED. PICK A CODE OR 32-BIT NUMBER.'; p.sel = 2; return; }
+    const endless = !!p.mode;
+    const seed = code ? Runs.levelSeed(Runs.runSeed(code), endless ? 1000 + p.level : p.level) : number;
+    const practice = {
+      level: p.level, seed, label: p.seed, style: endless ? undefined : Level.PRACTICE_STYLES[p.style],
+      hazard: endless ? HAZARDS[p.hazard] : null,
+    };
+    beginRun(code || String(number), [p.speed], null, endless ? 'lava' : '', Level.RULES, practice);
+  }
+
+  function practiceChoices(p, field) {
+    if (field === 'mode') return ['NORMAL LEVEL', 'ENDLESS HAZARD'];
+    if (field === 'hazard') return HAZARDS.map((h) => h.name);
+    return Level.PRACTICE_STYLES.map((style) => PRACTICE_NAMES[style] || style.toUpperCase());
+  }
+
+  function updatePractice() {
+    const p = game.practiceMenu, row = clickRow();
+    const fire = !click && hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX');
+    const back = hit('Escape');
+    const direction = Number(hit('ArrowRight')) - Number(hit('ArrowLeft'));
+    const vertical = Number(hit('ArrowDown')) - Number(hit('ArrowUp'));
+    if (p.edit) {
+      const e = p.edit;
+      if (back || row === 18) { p.edit = null; return; }
+      if (row === 10 && click.x >= 96 && click.x < 224) e.pos = Math.floor(click.x / 8) - 12;
+      e.pos = Math.max(0, Math.min(15, e.pos + direction));
+      const step = vertical || (row === 8 ? 1 : row === 12 ? -1 : 0);
+      if (step) e.chars[e.pos] = SEED_CHARS[(SEED_CHARS.indexOf(e.chars[e.pos]) + step + SEED_CHARS.length) % SEED_CHARS.length];
+      if (hit('Backspace')) { e.pos = Math.max(0, e.pos - 1); e.chars[e.pos] = ' '; }
+      for (const key of Object.keys(pressed)) {
+        const char = /^(?:Key|Digit|Numpad)([A-Z0-9])$/.exec(key)?.[1] || (key === 'Minus' ? '-' : '');
+        if (char) { e.chars[e.pos] = char; e.pos = Math.min(15, e.pos + 1); }
+      }
+      if ((!click && hit('Enter', 'Space', 'PadStart')) || row === 16) {
+        const value = e.chars.join('').trim();
+        if (value) p.seed = value;
+        p.edit = null;
+        p.message = 'ONE LEVEL   SCORES STAY HERE';
+      }
       return;
     }
-    const endless = practiceMode.value === 'endless';
-    const seed = code ? Runs.levelSeed(Runs.runSeed(code), endless ? 1000 + level : level) : number;
-    const practice = {
-      level, seed, label: raw.toUpperCase(),
-      style: endless ? undefined : practiceStyle.value,
-      hazard: endless ? HAZARDS.find((hazard) => hazard.id === practiceHazard.value) : null,
-    };
-    practiceDialog.close();
-    beginRun(code || Runs.newCode(), [speed], null, endless ? 'lava' : '', Level.RULES, practice);
-  });
+    if (p.picker) {
+      const picker = p.picker, choices = practiceChoices(p, picker.field);
+      if (back || row === 22) { p.picker = null; return; }
+      picker.index = (picker.index + (vertical || direction) + choices.length) % choices.length;
+      if (row >= 5 && row < 5 + choices.length) picker.index = row - 5;
+      else if (!fire) return;
+      p[picker.field] = picker.index;
+      p.picker = null;
+      sound.sfx('bolt');
+      return;
+    }
+    if (back) { game.state = 'title'; return; }
+    const clicked = PRACTICE_ROWS.indexOf(row);
+    const previous = p.sel;
+    if (clicked >= 0) p.sel = clicked;
+    else if (vertical) p.sel = (p.sel + vertical + PRACTICE_ROWS.length) % PRACTICE_ROWS.length;
+    if (p.sel !== previous) p.number = '';
+    if (p.sel === 3 || p.sel === 4) {
+      const field = p.sel === 3 ? 'level' : 'speed', max = p.sel === 3 ? 9999 : 8;
+      const delta = direction || (clicked >= 0 && click.x >= 136 ? (click.x < 168 ? -1 : 1) : 0);
+      if (delta) { p[field] = Math.max(1, Math.min(max, p[field] + delta)); p.number = ''; }
+      for (const key of Object.keys(pressed)) {
+        const digit = /^(?:Digit|Numpad)([0-9])$/.exec(key)?.[1];
+        if (digit === undefined) continue;
+        const value = p.number + digit;
+        p.number = Number(value) <= max && value.length <= String(max).length ? value : digit;
+        if (Number(p.number) >= 1 && Number(p.number) <= max) p[field] = Number(p.number);
+      }
+      return;
+    }
+    if (p.sel < 2) {
+      const field = p.sel === 0 ? 'mode' : p.mode ? 'hazard' : 'style';
+      const count = practiceChoices(p, field).length;
+      if (direction) p[field] = (p[field] + direction + count) % count;
+      if (fire || clicked >= 0) p.picker = { field, index: p[field] };
+    } else if (fire || clicked >= 0) {
+      if (p.sel === 2) p.edit = { chars: Array(16).fill(' '), pos: 0 };
+      if (p.sel === 5) { p.seed = Runs.newCode(); p.message = 'NEW SEED READY'; }
+      if (p.sel === 6) startPractice(p);
+      if (p.sel === 7) game.state = 'title';
+    }
+  }
+
+  function openPatchNotes(back) {
+    game.notes = { page: 0, sel: 0, back };
+    game.state = 'notes';
+  }
+
+  function updatePatchNotes() {
+    const n = game.notes, row = clickRow();
+    if (hit('Escape') || row === 22) { game.state = n.back; return; }
+    const delta = Number(hit('ArrowRight')) - Number(hit('ArrowLeft'));
+    const vertical = Number(hit('ArrowDown')) - Number(hit('ArrowUp'));
+    n.sel = (n.sel + vertical + 3) % 3;
+    const fire = !click && input.start();
+    if (row === 20 || (fire && n.sel === 1)) {
+      window.open('https://github.com/wiegerthefarmer/jumpman-infinate/issues', '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (fire && n.sel === 2) { game.state = n.back; return; }
+    const pageStep = delta || (row === 18 ? (click.x < SCREEN_W / 2 ? -1 : 1) : fire ? 1 : 0);
+    if (pageStep) n.page = (n.page + pageStep + NOTES.length) % NOTES.length;
+  }
 
   function resetC64() {
     sound.stop();
@@ -1446,11 +1528,17 @@
   }
 
   // Typing a replay code: twelve digits.
-  function updateReplayCodeEntry(m) {
-    const ce = m.rcode;
-    if (hit('ArrowUp') || hit('ArrowDown')) {
+  function updateReplayCodeEntry() {
+    const ce = game.replayCode, row = clickRow();
+    if (hit('Escape') || row === 18) { game.state = 'replays'; return; }
+    if (row === 10) {
+      const i = Math.floor(click.x / 8) - 13;
+      const pos = i - Math.floor(i / 5);
+      if (pos >= 0 && pos < 12) ce.pos = pos;
+    }
+    if (hit('ArrowUp', 'ArrowDown') || row === 8 || row === 12) {
       const d = ce.digits[ce.pos] === ' ' ? 0 : Number(ce.digits[ce.pos]);
-      ce.digits[ce.pos] = String((d + (hit('ArrowUp') ? 1 : 9)) % 10);
+      ce.digits[ce.pos] = String((d + (hit('ArrowUp') || row === 8 ? 1 : 9)) % 10);
       sound.sfx('climb', 64);
     }
     if (hit('ArrowRight') && ce.pos < 11) ce.pos++;
@@ -1462,11 +1550,11 @@
       sound.sfx('climb', 67);
       if (ce.pos < 11) ce.pos++;
     }
-    if (hit('Space', 'Enter', 'PadStart')) {
+    if ((!click && hit('Space', 'Enter', 'PadStart')) || row === 16) {
       const id = ce.digits.join('');
-      if (isReplayCode(id)) { sound.sfx('bolt'); openChallenge(id, null); }
+      if (isReplayCode(id)) { sound.sfx('bolt'); openChallenge(id, 'replays'); }
       else if (ce.pos < 11) ce.pos++;
-      else sound.sfx('warn');
+      else { ce.message = 'ENTER ALL 12 DIGITS'; sound.sfx('warn'); }
     }
   }
 
@@ -1521,7 +1609,6 @@
     }
     if (m.step !== 'mode' && hit('Escape')) { menuGoBack(m); return; }
     if (m.step === 'code') { updateCodeEntry(m); return; }
-    if (m.step === 'rcode') { updateReplayCodeEntry(m); return; }
     if (m.step === 'mode' && loadSaved() && (hit('KeyC') || (click && clickRow() === CONTINUE_ROW))) { delete pressed.Enter; continueRun(loadSaved()); return; }
     const items = MENU[m.step];
     if (items) {
@@ -1540,7 +1627,7 @@
         if (pick === 2) openReplays(false);
         if (pick === 3) showScores(Infinity, false, Online.on ? 'world' : 'local', true);
         if (pick === 4) openPractice();
-        if (pick === 5) patchNotes.showModal();
+        if (pick === 5) openPatchNotes('title');
         return;
       }
       // endless is always today's tower: the same climb for everyone, one table a day
@@ -1891,7 +1978,9 @@
     }
     const col = (x) => Math.floor(x / TILE);
     for (const st of game.stones) {
-      if (st.mode === 'fall') {
+      if (game.run.rules >= 9) {
+        if (window.Stones.step(st, dt, TILE, H, solidAt, game.rng)) sound.sfx('clank');
+      } else if (st.mode === 'fall') {
         const y0 = st.y;
         st.y += st.v * 1.5 * dt;
         for (let r = Math.max(0, Math.ceil(y0 / TILE)); r * TILE <= st.y && r < H; r++) {
@@ -1933,14 +2022,14 @@
   }
 
   function update(dt) {
-    if ((practiceDialog.open || patchNotes.open) || boss.on) { pressed = {}; anyPressed = false; click = null; return; }
+    if (boss.on) { pressed = {}; anyPressed = false; click = null; return; }
     pollGamepads();
     if (game.lifeFlash > 0) game.lifeFlash -= dt;
     if (game.hiFlash > 0) game.hiFlash -= dt;
     if (game.shake > 0) game.shake -= dt;
     if (game.zoom && (game.state === 'dying' || game.state === 'over')) game.zoom.t += dt;
     if (game.hazardDeath) { if (game.state === 'dying' || game.state === 'over') game.hazardDeath.t += dt; else game.hazardDeath = null; }
-    else if (game.zoom && game.state !== 'dying' && game.state !== 'over') game.zoom = null;
+    if (game.zoom && game.state !== 'dying' && game.state !== 'over') game.zoom = null;
     game.time += dt;
     for (const q of game.particles) { q.vy += 200 * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt; }
     game.particles = game.particles.filter((q) => q.life > 0);
@@ -1973,7 +2062,7 @@
         // The demo's music starts on its own where the browser allows it. A key
         // stops it and goes on to the title. Where sound is blocked until the
         // visitor does something, a tap or click on the demo starts its music.
-        if (hit('KeyN') || clickRow() === 5) { patchNotes.showModal(); break; }
+        if (hit('KeyN') || clickRow() === 5) { openPatchNotes('boot'); break; }
         const tap = !!pressed.Tap;
         if ((anyPressed && !tap) || (tap && game.demo.soundWasOn)) {
           sound.stop();
@@ -2003,6 +2092,18 @@
         break;
       case 'scores':
         updateScores(dt);
+        break;
+      case 'practice':
+        updatePractice();
+        break;
+      case 'notes':
+        updatePatchNotes();
+        break;
+      case 'replayCode':
+        updateReplayCodeEntry();
+        break;
+      case 'replayShare':
+        updateReplayShare();
         break;
       case 'intro':
         game.timer -= dt;
@@ -2081,7 +2182,7 @@
           if (before >= at && now < at) sound.sfx('clank');
         }
         if (game.timer <= 0) {
-          if (game.practice) { finishPractice('Practice cleared. Try another seed or style.'); break; }
+          if (game.practice) { finishPractice('PRACTICE CLEARED. TRY AGAIN?'); break; }
           // rules 3: after every fifth level, a bonus stage before the next one
           const n = game.level;
           if (game.bonusStage) { game.bonusStage = null; startLevel(n + 1, null); }
@@ -2289,7 +2390,7 @@
     if (game.state === 'clear' && p.pieceStarts) {
       if (game.clearClock >= CLEAR_CHEER) { drawAssembly(p, disassemblyClock(), true); return; }
     }
-    if (game.hazardDeath) { drawHazardDeath(game.hazardDeath); return; }
+    if (game.hazardDeath) return; // drawn in front of the hazard surface
     if (p.state === 'dead') { drawWreck(p, p.lieStep); return; }
     const ps = game.state === 'clear' ? { name: 'cheer', flip: false, rot: 0 } : Player.pose(p);
     if (ps.name === 'assemble') { drawAssembly(p, ps.clock); return; }
@@ -2350,8 +2451,14 @@
       case 'hole': {
         const k = Math.max(0, 1 - t / 2.2), a = t * 7;
         const r = 14 * k;
-        robot(look.body, null, Math.cos(a) * r, Math.min(20, t * 8) + Math.sin(a) * r * 0.4, 0.6 * k + 0.05, (1 + t) * k + 0.05, a);
-        for (let i = 0; i < 8; i++) { const b = a * 1.5 + i * 0.8, rr = 18 - ((t * 20 + i * 3) % 18); dot(hd.x + Math.cos(b) * rr, hd.y + 10 + Math.sin(b) * rr * 0.4, i % 2 ? K.PURPLE : K.WHITE); }
+        const centreY = Math.min(hd.y + 8, SCREEN_H - 9 - e.scroll);
+        const quarter = Math.PI / 2;
+        robot(look.body, null, Math.cos(a) * r, centreY - hd.y + Math.sin(a) * r * 0.4,
+          0.6 * k + 0.05, (1 + t) * k + 0.05, Math.floor(a / quarter) * quarter);
+        for (let i = 0; i < 8; i++) {
+          const angle = a * 1.5 + i * 0.8, radius = 18 - ((t * 20 + i * 3) % 18);
+          dot(hd.x + Math.cos(angle) * radius, centreY + Math.sin(angle) * radius * 0.4, i % 2 ? K.PURPLE : K.WHITE);
+        }
         break;
       }
       case 'volts': {
@@ -2483,23 +2590,18 @@
     ctx.beginPath();
     ctx.rect(OX, OY, SCREEN_W, SCREEN_H);
     ctx.clip();
-    // stones: a lumpy grey rock, its highlight turning as it rolls
     for (const st of game.stones || []) {
-      const x = S(st.x - 3), y = SY(st.y - 6);
-      ctx.fillStyle = C64[K.GREY]; ctx.fillRect(x + 1, y, 4, 6); ctx.fillRect(x, y + 1, 6, 4);
-      ctx.fillStyle = C64[K.DGREY]; ctx.fillRect(x + 1, y + 4, 4, 2);
-      const k = Math.floor(st.spin / 3) % 4, hx = [1, 3, 3, 1][k], hy = [1, 1, 3, 3][k];
-      ctx.fillStyle = C64[K.LGREY]; ctx.fillRect(x + hx, y + hy, 2, 1);
+      const frame = Math.floor(st.spin / 4) % 2 ? 'stone2' : 'stone1';
+      ctx.drawImage(sprite(frame, K.LGREY, [K.DGREY, K.WHITE], st.vx < 0), S(st.x - 4), SY(st.y - 7));
     }
     for (const s of game.sparks) {
-      // a fired bullet leaves a streak behind it
+      // A two-tone tail on the bullet's own row or column.
       if (s.mode === 'shot') {
-        const v = Math.hypot(s.vx, s.vy) || 1, ux = s.vx / v, uy = s.vy / v;
-        [K.YELLOW, K.ORANGE, K.LRED, K.RED, K.BROWN].forEach((c, k) => {
-          ctx.fillStyle = C64[c];
-          const len = 3, d = 3 + k * len;
-          ctx.fillRect(S(s.x - ux * d - (uy ? 0 : len / 2)), SY(s.y - uy * d - (ux ? 0 : len / 2)), ux ? len : 1, uy ? len : 1);
-        });
+        const dx = Math.sign(s.vx), dy = Math.sign(s.vy);
+        ctx.fillStyle = C64[K.RED];
+        ctx.fillRect(S(s.x - 5 * dx), SY(s.y - 5 * dy), dx ? 2 : 1, dy ? 2 : 1);
+        ctx.fillStyle = C64[K.BROWN];
+        ctx.fillRect(S(s.x - 7 * dx), SY(s.y - 7 * dy), 1, 1);
       }
       const f = Math.floor(game.time * 20) % 2 ? 'spark1' : 'spark2';
       // a muzzle flash as it fires, then red-hot while it's a shot
@@ -2643,7 +2745,7 @@
     '  ...  GREETINGS FLY OUT TO EVERY SID CHIP STILL SINGING, EVERYONE WHO EVER TYPED SYS 64738, AND ALL THE KIDS WHO WAITED' +
     ' FOR THE DRIVE TO STOP SPINNING  ...  CALL OUR BOARD AT 300 BAUD AND ASK FOR THE ROBOT  ...  PRESS ANY KEY  ...          ';
   // The release notes the crew types up, one line at a time.
-  const NFO = [...document.querySelectorAll('#patch-notes [data-demo]')].map((note) => note.dataset.demo);
+  const NFO = NOTES.flatMap(({ title, lines }) => [title, ...lines]);
   const RASTER = [K.BLUE, K.LBLUE, K.CYAN, K.WHITE, K.CYAN, K.LBLUE, K.BLUE, K.BLACK, K.BROWN, K.ORANGE, K.YELLOW, K.WHITE, K.YELLOW, K.ORANGE, K.BROWN, K.BLACK,
     K.RED, K.LRED, K.PURPLE, K.WHITE, K.PURPLE, K.LRED, K.RED, K.BLACK];
 
@@ -2802,20 +2904,6 @@
       arrow(20);
       centre('TYPE IT, OR UP/DOWN AND LEFT/RIGHT', 22, K.GREY);
       hint('FIRE: DONE   NOTHING TYPED: BACK');
-      return;
-    }
-    if (m.step === 'rcode') {
-      textAt('ENTER A REPLAY CODE ?', 8, 18, K.LBLUE);
-      const ce = m.rcode;
-      for (let i = 0; i < 12; i++) {
-        const col = 11 + i + Math.floor(i / 4);
-        const ch = ce.digits[i] === ' ' ? '.' : ce.digits[i];
-        if (i === ce.pos && blink) { cell(col, 20, K.YELLOW); textAt(ch, col, 20, K.BLACK); } else textAt(ch, col, 20, K.WHITE);
-      }
-      textAt('-', 15, 20, K.GREY); textAt('-', 20, 20, K.GREY);
-      arrow(20);
-      centre('A FRIEND\'S CODE, OR ONE FROM A TABLE', 22, K.GREY);
-      hint('FIRE: DONE  ESC: BACK');
       return;
     }
     const answer = (val, active, col, row, colour) => {
@@ -2990,11 +3078,87 @@
     }
   }
 
+  function drawPractice() {
+    const p = game.practiceMenu;
+    centre('PRACTICE', 1, K.YELLOW, 2);
+    if (p.edit) {
+      centre('EDIT SEED', 5, K.LBLUE);
+      centre('UP: NEXT CHARACTER', 8, K.GREY);
+      for (let i = 0; i < 16; i++) {
+        const selected = i === p.edit.pos;
+        if (selected) cell(i + 12, 10, K.YELLOW);
+        textAt(p.edit.chars[i] === ' ' ? '.' : p.edit.chars[i], i + 12, 10, selected ? K.BLACK : K.WHITE);
+      }
+      centre('DOWN: PREVIOUS CHARACTER', 12, K.GREY);
+      centre('FIRE: USE SEED', 16, K.YELLOW);
+      centre('ESC: CANCEL', 18, K.LBLUE);
+      centre('TYPE A CODE OR A 32-BIT NUMBER', 22, K.GREY);
+      return;
+    }
+    if (p.picker) {
+      const { field, index } = p.picker;
+      centre('SELECT ' + field.toUpperCase(), 3, K.CYAN);
+      practiceChoices(p, field).forEach((label, i) => textAt((i === index ? '> ' : '  ') + label, 9, 5 + i, i === index ? K.YELLOW : K.LBLUE));
+      centre('ESC: BACK', 22, K.LBLUE);
+      centre('UP/DOWN: SELECT   FIRE: USE', 24, K.GREY);
+      return;
+    }
+    centre(p.message.slice(0, 40), 4, p.message.startsWith('BAD') ? K.LRED : K.GREY);
+    const field = p.mode ? 'hazard' : 'style';
+    const rows = [
+      'MODE     < ' + practiceChoices(p, 'mode')[p.mode] + ' >',
+      field.toUpperCase().padEnd(9) + '< ' + practiceChoices(p, field)[p[field]] + ' >',
+      'SEED       ' + p.seed,
+      'LEVEL      < ' + String(p.level).padStart(4) + ' >',
+      'SPEED      < ' + String(p.speed).padStart(4) + ' >',
+      'NEW SEED', 'PLAY', 'BACK',
+    ];
+    rows.forEach((label, i) => textAt((p.sel === i ? '> ' : '  ') + label, 4, PRACTICE_ROWS[i], p.sel === i ? K.YELLOW : K.LBLUE));
+    centre('ARROWS: CHANGE   FIRE: PICK', 24, K.GREY);
+  }
+
+  function drawPatchNotes() {
+    const n = game.notes, note = NOTES[n.page];
+    centre('PATCH NOTES', 1, K.YELLOW, 2);
+    centre(note.title, 5, K.CYAN);
+    note.lines.forEach((line, i) => textAt(line, 1, 8 + i, K.WHITE));
+    centre('<  PAGE ' + (n.page + 1) + ' / ' + NOTES.length + '  >', 18, n.sel === 0 ? K.YELLOW : K.LBLUE);
+    centre('FEEDBACK - GITHUB ISSUES', 20, n.sel === 1 ? K.YELLOW : K.LBLUE);
+    centre('BACK', 22, n.sel === 2 ? K.YELLOW : K.LBLUE);
+    centre('LEFT/RIGHT: PAGE   ESC: BACK', 24, K.GREY);
+  }
+
+  function drawReplayCode() {
+    const ce = game.replayCode;
+    centre('REPLAY CODE', 1, K.YELLOW, 2);
+    centre('UP: NEXT DIGIT', 8, K.GREY);
+    for (let i = 0; i < 12; i++) {
+      const col = 13 + i + Math.floor(i / 4), selected = i === ce.pos;
+      if (selected) cell(col, 10, K.YELLOW);
+      textAt(ce.digits[i] === ' ' ? '.' : ce.digits[i], col, 10, selected ? K.BLACK : K.WHITE);
+    }
+    textAt('-', 17, 10, K.GREY);
+    textAt('-', 22, 10, K.GREY);
+    centre('DOWN: PREVIOUS DIGIT', 12, K.GREY);
+    centre('FIRE: LOAD', 16, K.YELLOW);
+    centre('ESC: BACK', 18, K.LBLUE);
+    centre(ce.message || 'TYPE OR PASTE A REPLAY CODE', 22, ce.message ? K.LRED : K.GREY);
+  }
+
+  function drawReplayShare() {
+    const share = game.replayShare;
+    centre('SHARE REPLAY', 1, K.YELLOW, 2);
+    centre(share.code, 8, K.WHITE, 2);
+    centre('COPY CODE', 15, share.back ? K.LBLUE : K.YELLOW);
+    centre('BACK', 17, share.back ? K.YELLOW : K.LBLUE);
+    centre(share.message || 'SEND THIS CODE TO A FRIEND', 22, K.GREY);
+  }
+
   function draw() {
     if (game.state === 'power') { drawPower(); return; }
     if (game.state === 'boot') { /* the demo draws its own border */ }
     else if (game.state === 'loading') drawLoadingBorder();
-    else drawBorder(game.state === 'boot' ? K.LBLUE : ['title', 'entry', 'scores', 'replays', 'challenge'].includes(game.state) ? K.GREEN : game.scheme.border);
+    else drawBorder(game.state === 'boot' ? K.LBLUE : ['title', 'entry', 'scores', 'replays', 'challenge', 'practice', 'notes', 'replayCode', 'replayShare'].includes(game.state) ? K.GREEN : game.scheme.border);
 
     switch (game.state) {
       case 'boot':
@@ -3015,6 +3179,18 @@
       case 'replays':
         drawReplays();
         return;
+      case 'practice':
+        drawPractice();
+        return;
+      case 'notes':
+        drawPatchNotes();
+        return;
+      case 'replayCode':
+        drawReplayCode();
+        return;
+      case 'replayShare':
+        drawReplayShare();
+        return;
       case 'challenge':
         drawChallenge();
         return;
@@ -3027,8 +3203,11 @@
       ctx.beginPath(); ctx.rect(OX, OY + 16, SCREEN_W, SCREEN_H - 16); ctx.clip();
       const e = Math.min(1, game.zoom.t / 0.8), k = 1 + e * e * (3 - 2 * e); // eased in
       const half = SCREEN_W / (2 * k), halfH = (SCREEN_H - 16) / (2 * k);
-      const tx = Math.max(half, Math.min(SCREEN_W - half, player.x));
-      const ty = Math.max(16 + halfH, Math.min(SCREEN_H - halfH, player.y - 6 + scroll));
+      const death = game.hazardDeath;
+      const focusX = death ? death.hx : player.x;
+      const focusY = death ? death.y : player.y;
+      const tx = Math.max(half, Math.min(SCREEN_W - half, focusX));
+      const ty = Math.max(16 + halfH, Math.min(SCREEN_H - halfH, focusY - 6 + scroll));
       const cx = SCREEN_W / 2 + (tx - SCREEN_W / 2) * e, cy = (SCREEN_H + 16) / 2 + (ty - (SCREEN_H + 16) / 2) * e;
       ctx.translate(OX + SCREEN_W / 2, OY + (SCREEN_H + 16) / 2);
       ctx.scale(k, k);
@@ -3052,9 +3231,13 @@
     }
     drawSparks();
     drawParticles();
-    if (game.zoom) { ctx.translate(0, -scroll); drawLava(); } // (zoomed with everything else)
+    ctx.translate(0, -scroll);
+    drawLava();
+    if (game.state === 'dying' && game.hazardDeath) {
+      ctx.translate(0, scroll);
+      drawHazardDeath(game.hazardDeath);
+    }
     ctx.restore();
-    if (!game.zoom) drawLava();
     drawHud();
 
     const box = (rows, wide) => {
