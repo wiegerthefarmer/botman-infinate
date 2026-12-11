@@ -40,10 +40,17 @@
   //      four kinds of bonus stage.
   //   5: three more styles: towers (a few very tall ladders), open (floors broken
   //      into separate platforms) and busy (lots of short platforms).
-  const RULES = 5;
+  //   6: falling stones more often; in hell only the hands kill (the game's side).
+  const RULES = 6;
   function difficulty(level, seed = seedFor(level), rules = RULES, kind) {
     if (kind === 'bonus') return rules >= 4 ? difficultyBonus4(level) : difficultyBonus(level);
     if (rules < 2) return difficultyV1(level);
+    if (rules >= 6) {
+      // falling stones turn up more: about one level in six from level 3
+      const d = { ...difficultyV5(level, seed), rules: 6 };
+      if (level >= 3 && ['classic', 'ledges', 'traps', 'pieces'].includes(d.style) && mulberry32(seed ^ 0x6006)() < 0.3) return { ...d, style: 'stones', stones: true, maxSparks: 0 };
+      return d;
+    }
     if (rules >= 5) return difficultyV5(level, seed);
     if (rules >= 4) return difficultyV4(level, seed);
     if (rules >= 3) return difficultyV3(level, seed);
@@ -683,7 +690,7 @@
       maxSparks: d.maxSparks,
       ...(d.rules >= 3 ? { rules: 3, stones: d.stones, stoneInterval: d.stoneInterval, stoneSpeed: d.stoneSpeed, bonus: d.style === 'bonus' } : {}),
       ...(d.rules >= 4 ? { rules: 4, ropesOnly: !!d.ropesOnly, ramps: hillTiles.filter((t) => t.slope) } : {}),
-      ...(d.rules >= 5 ? { rules: 5, flexible: !!d.flexible } : {}),
+      ...(d.rules >= 5 ? { rules: d.rules, flexible: !!d.flexible } : {}),
     };
   }
 

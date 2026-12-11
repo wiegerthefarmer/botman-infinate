@@ -537,12 +537,16 @@
     if (s && s.row >= 2 && s.row < H && solidAt(s.x, s.row)) game.lv.start = { x: s.x, row: s.row };
     e.lavaY = Math.max(e.lavaY, game.lv.start.row * TILE + 60);
   }
+  const walkableHell = () => !!(game.endless && game.run && game.run.rules >= 6 && game.endless.hazard.id === 'hell');
   function updateEndless(dt) {
     const e = game.endless;
     e.scroll *= Math.max(0, 1 - dt * 6);
     if (Math.abs(e.scroll) < 0.5) e.scroll = 0;
+    const g0 = Math.round(e.lavaY);
     if (e.wait > 0) e.wait -= dt;       // a moment's grace before the lava starts to rise
     else e.lavaY -= Math.min(4 + e.climbed * 0.35, 14) * dt;
+    // standing on hell's ground: carried up as it rises
+    if (walkableHell() && Player.alive(player) && player.y === g0 && ['stand', 'walk', 'crouch'].includes(player.state)) player.y = Math.round(e.lavaY);
     if (Player.alive(player) && (player.state === 'stand' || player.state === 'walk') && player.y % TILE === 0) {
       const row = player.y / TILE;
       if (solidAt(Math.floor(player.x / TILE), row)) e.safe = { x: Math.floor(player.x / TILE), row }; // a new life starts here
@@ -556,7 +560,7 @@
     endlessHere();
     // touching the lava is the end
     e.tick++;
-    let caught = Player.alive(player) && player.y - 2 > e.lavaY;
+    let caught = Player.alive(player) && player.y - 2 > e.lavaY && !walkableHell();
     if (!caught && Player.alive(player) && e.hazard.id === 'hell') {
       for (let i = 0; i < HANDS; i++) {
         const h = handReach(i);
@@ -566,7 +570,7 @@
     if (caught) {
       sound.sfx(e.hazard.die);
       // whatever rises from below takes every life at once
-      if (Player.kill(player, 'lava')) { game.lives = 0; game.shake = 0.5; startDying(); }
+      if (Player.alive(player)) hazardDeath(e);
     }
   }
   // What rises from below, drawn in 4-pixel strips like the C64's wide pixels.
@@ -630,6 +634,7 @@
     for (let i = 0; i < HANDS; i++) {
       const h = handReach(i);
       if (h.reach <= 0) continue;
+      if (game.hazardDeath && Math.abs(h.x - game.hazardDeath.hx) < 6) continue; // that one has the robot
       const tip = top - h.reach, x = OX + h.x - 2;
       ctx.fillStyle = C64[K.GREY];
       ctx.fillRect(x, OY + tip + 4, 4, Math.max(0, SCREEN_H - tip - 4));
@@ -719,7 +724,7 @@
   // and ghost being chased don't change under you; anything new gets the latest.
   // The first day each rules version was used for the daily runs: a day's daily
   // keeps one version all day, so a score and ghost being chased never change.
-  const DAILY_RULES = [['2026-12-11', 5]];
+  const DAILY_RULES = [['2026-12-11', 5], ['2026-12-12', 6]];
   function rulesFor(code, replay, given) {
     if (replay) return replay.rules || 1;
     if (given) return given;
@@ -1591,6 +1596,8 @@
     get ladders() { return game.lifts && game.lifts.length ? game.lv.ladders.concat(game.lifts) : game.lv.ladders; },
     get speed() { return game.speed; },
     get rules() { return game.run ? game.run.rules : Level.RULES; },
+    // rules 6: hell's rising ground can be stood on (only its hands kill)
+    get ground() { return walkableHell() ? Math.round(game.endless.lavaY) : undefined; },
   };
 
   // Enemies run at the same pace as the player: speed 4 is the reference.
@@ -1608,10 +1615,25 @@
     if (Player.kill(player, 'shot')) startDying();
   }
 
+  // Taken by the endless hazard: every life gone, and a death of its own for each
+  // hazard (drawn by drawHazardDeath), the view closing in on it.
+  function hazardDeath(e) {
+    const p = player;
+    let hx = p.x;
+    if (e.hazard.id === 'hell') for (let i = 0; i < HANDS; i++) { const h = handReach(i); if (h.reach > 4 && Math.abs(p.x - h.x) <= 5) hx = h.x; }
+    game.hazardDeath = { kind: e.hazard.id, t: 0, x: p.x, y: p.y, hx, flip: p.face < 0 };
+    p.state = 'dead'; p.lieStep = 0; p.lieFrame = 0; p.ladder = null;
+    game.lives = 0;
+    startDying();
+    sound.song('death');
+  }
+
   function startDying() {
     game.state = 'dying';
     game.timer = 30; // safety net; normally the death animation ends it
     sound.sfx('boing');
+    // the last life: the view closes in on the robot as it goes (it's a big deal)
+    game.zoom = game.lives <= 0 && !game.bonusStage && !(game.replay && game.replay.resume) ? { t: 0 } : null;
   }
 
   // The plummet's whistle: its pitch starts from the robot's height and falls as it does.
@@ -1920,6 +1942,9 @@
     if (game.lifeFlash > 0) game.lifeFlash -= dt;
     if (game.hiFlash > 0) game.hiFlash -= dt;
     if (game.shake > 0) game.shake -= dt;
+    if (game.zoom && (game.state === 'dying' || game.state === 'over')) game.zoom.t += dt;
+    if (game.hazardDeath) { if (game.state === 'dying' || game.state === 'over') game.hazardDeath.t += dt; else game.hazardDeath = null; }
+    else if (game.zoom && game.state !== 'dying' && game.state !== 'over') game.zoom = null;
     game.time += dt;
     for (const q of game.particles) { q.vy += 200 * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt; }
     game.particles = game.particles.filter((q) => q.life > 0);
@@ -2258,6 +2283,7 @@
     if (game.state === 'clear' && p.pieceStarts) {
       if (game.clearClock >= CLEAR_CHEER) { drawAssembly(p, disassemblyClock(), true); return; }
     }
+    if (game.hazardDeath) { drawHazardDeath(game.hazardDeath); return; }
     if (p.state === 'dead') { drawWreck(p, p.lieStep); return; }
     const ps = game.state === 'clear' ? { name: 'cheer', flip: false, rot: 0 } : Player.pose(p);
     if (ps.name === 'assemble') { drawAssembly(p, ps.clock); return; }
@@ -2274,6 +2300,97 @@
       ctx.fillStyle = C64[ps.eyes ? K.WHITE : K.YELLOW];
       ctx.fillRect(x0 + 4, y0 + 3, 2, 1);
       ctx.fillRect(x0 + 10, y0 + 3, 2, 1);
+    }
+  }
+
+  // The endless hazards' deaths, one each, `t` seconds in:
+  //   lava: sinks in glowing red, smoke rising;   flood: bobs, then sinks in bubbles;
+  //   black hole: spirals in, stretched thin;     current: zapped, x-rayed, falls apart;
+  //   poison gas: turns green, coughs, slumps and fades;
+  //   hell: a hand bursts up, grabs it, crushes it and drags it down.
+  function drawHazardDeath(hd) {
+    const t = hd.t, look = myLook(), e = game.endless;
+    const surf = e ? e.lavaY : hd.y + 4;
+    const robot = (body, trim, dx, dy, sx, sy, rot, alpha) => {
+      const img = sprite('stand', body, trim || look.trim, hd.flip, 0);
+      ctx.save();
+      ctx.globalAlpha = alpha === undefined ? 1 : Math.max(0, alpha);
+      ctx.translate(S(hd.x + (dx || 0)), SY(hd.y + (dy || 0) - img.height / 2));
+      if (rot) ctx.rotate(rot);
+      ctx.scale(sx || 1, sy || 1);
+      ctx.drawImage(img, -img.width / 2, -img.height / 2);
+      ctx.restore();
+    };
+    const dot = (x, y, c, w = 1, h = 1) => { ctx.fillStyle = C64[c]; ctx.fillRect(S(x), SY(y), w, h); };
+    const rise = (n, speed, colours, spread) => {
+      for (let i = 0; i < n; i++) {
+        const up = (t * speed + i * 7) % 34;
+        dot(hd.x + Math.sin(i * 2.1 + t * 3) * spread, hd.y - 4 - up, colours[i % colours.length], 2, 2);
+      }
+    };
+    switch (hd.kind) {
+      case 'lava': {
+        const glow = Math.floor(t * 8) % 2 ? K.LRED : K.ORANGE;
+        robot(t < 0.3 ? look.body : glow, [K.RED, K.YELLOW], 0, Math.min(14, t * 6));
+        rise(6, 14, [K.GREY, K.DGREY, K.LGREY], 3);
+        break;
+      }
+      case 'water': {
+        const sink = t < 1 ? Math.sin(t * 7) * 2 : (t - 1) * 9;
+        robot(look.body, null, 0, sink);
+        rise(8, 22, [K.WHITE, K.LBLUE, K.CYAN], 4);
+        break;
+      }
+      case 'hole': {
+        const k = Math.max(0, 1 - t / 2.2), a = t * 7;
+        const r = 14 * k;
+        robot(look.body, null, Math.cos(a) * r, Math.min(20, t * 8) + Math.sin(a) * r * 0.4, 0.6 * k + 0.05, (1 + t) * k + 0.05, a);
+        for (let i = 0; i < 8; i++) { const b = a * 1.5 + i * 0.8, rr = 18 - ((t * 20 + i * 3) % 18); dot(hd.x + Math.cos(b) * rr, hd.y + 10 + Math.sin(b) * rr * 0.4, i % 2 ? K.PURPLE : K.WHITE); }
+        break;
+      }
+      case 'volts': {
+        if (t < 1.2) {
+          const flick = [K.WHITE, K.LBLUE, K.YELLOW][Math.floor(t * 20) % 3];
+          robot(flick, [K.BLUE, K.WHITE], (Math.floor(t * 30) % 2) - 0.5, 0);
+          for (let j = 0; j < 2; j++) { // lightning from the current up to the robot
+            let x = hd.x + (j ? 8 : -8), y = surf;
+            ctx.fillStyle = C64[j ? K.YELLOW : K.WHITE];
+            while (y > hd.y - 6) { const nx = x + ((Math.floor(t * 40 + y * 3 + j * 7) % 5) - 2); ctx.fillRect(S(Math.min(x, nx)), SY(y - 3), Math.abs(nx - x) + 1, 3); x = nx; y -= 3; }
+          }
+        } else {
+          const u = t - 1.2; // in bits: six pieces fly off and fall
+          for (let i = 0; i < 6; i++) {
+            const vx = [-30, -18, -6, 6, 18, 30][i], vy = -50 + (i % 3) * 12;
+            dot(hd.x + vx * u, hd.y - 6 + vy * u + 90 * u * u, i % 2 ? look.body : K.GREY, 3, 3);
+          }
+        }
+        break;
+      }
+      case 'gas': {
+        const cough = t < 1.2 ? Math.sin(t * 30) * 1 : 0;
+        const slump = Math.min(1, Math.max(0, (t - 1.2) / 0.6));
+        robot(t < 0.4 ? look.body : K.LGREEN, [K.GREEN, K.YELLOW], cough, slump * 4, 1, 1, slump * Math.PI / 2 * (hd.flip ? -1 : 1), 1 - Math.max(0, t - 2) / 0.8);
+        rise(5, 8, [K.GREEN, K.LGREEN], 5);
+        break;
+      }
+      case 'hell': default: {
+        const reach = Math.min(1, t / 0.35), crush = Math.min(1, Math.max(0, (t - 0.6) / 0.4));
+        const down = Math.max(0, t - 1.1) * 40;
+        const squash = 1 - crush * 0.45;
+        // the hand: an arm up out of the pit behind the robot, the palm over it,
+        // fingers closing round it
+        const top = hd.y - 14 + down, armTop = surf - (surf - top) * reach;
+        ctx.fillStyle = C64[K.GREY];
+        ctx.fillRect(S(hd.hx - 2), SY(armTop + 4), 4, Math.max(0, surf - armTop));
+        robot(look.body, null, (crush > 0 && crush < 1 ? (Math.floor(t * 40) % 2) - 0.5 : 0), down + (1 - squash) * 6, 1 + crush * 0.25, squash);
+        if (reach >= 1) {
+          const close = Math.min(1, t / 0.6);
+          ctx.fillStyle = C64[K.LGREY];
+          ctx.fillRect(S(hd.x - 7), SY(top), 14, 3);                       // the palm, over its head
+          for (const side of [-1, 1]) ctx.fillRect(S(hd.x + side * (7 - close * 2) - (side > 0 ? 2 : 0)), SY(top + 2), 2, 4 + close * 7); // fingers round it
+        }
+        break;
+      }
     }
   }
 
@@ -2369,6 +2486,15 @@
       ctx.fillStyle = C64[K.LGREY]; ctx.fillRect(x + hx, y + hy, 2, 1);
     }
     for (const s of game.sparks) {
+      // a fired bullet leaves a streak behind it
+      if (s.mode === 'shot') {
+        const v = Math.hypot(s.vx, s.vy) || 1, ux = s.vx / v, uy = s.vy / v;
+        [K.YELLOW, K.ORANGE, K.LRED, K.RED, K.BROWN].forEach((c, k) => {
+          ctx.fillStyle = C64[c];
+          const len = 3, d = 3 + k * len;
+          ctx.fillRect(S(s.x - ux * d - (uy ? 0 : len / 2)), SY(s.y - uy * d - (ux ? 0 : len / 2)), ux ? len : 1, uy ? len : 1);
+        });
+      }
       const f = Math.floor(game.time * 20) % 2 ? 'spark1' : 'spark2';
       // a muzzle flash as it fires, then red-hot while it's a shot
       const colour = s.flash ? K.WHITE : s.mode === 'shot' ? K.LRED : K.YELLOW;
@@ -2896,6 +3022,18 @@
 
     const scroll = game.endless ? Math.round(game.endless.scroll) : 0;
     ctx.save();
+    // the last life lost: close in on the robot, up to twice the size
+    if (game.zoom) {
+      ctx.beginPath(); ctx.rect(OX, OY + 16, SCREEN_W, SCREEN_H - 16); ctx.clip();
+      const e = Math.min(1, game.zoom.t / 0.8), k = 1 + e * e * (3 - 2 * e); // eased in
+      const half = SCREEN_W / (2 * k), halfH = (SCREEN_H - 16) / (2 * k);
+      const tx = Math.max(half, Math.min(SCREEN_W - half, player.x));
+      const ty = Math.max(16 + halfH, Math.min(SCREEN_H - halfH, player.y - 6 + scroll));
+      const cx = SCREEN_W / 2 + (tx - SCREEN_W / 2) * e, cy = (SCREEN_H + 16) / 2 + (ty - (SCREEN_H + 16) / 2) * e;
+      ctx.translate(OX + SCREEN_W / 2, OY + (SCREEN_H + 16) / 2);
+      ctx.scale(k, k);
+      ctx.translate(-(OX + cx), -(OY + cy));
+    }
     // a hard landing shakes the screen, up and down only, like the C64's fine scroll
     if (game.shake > 0) ctx.translate(0, Math.round(Math.sin(game.time * 90) * Math.min(3, game.shake * 12)));
     // endless: the tower shows below the two HUD lines, gliding up as you climb
@@ -2914,8 +3052,9 @@
     }
     drawSparks();
     drawParticles();
+    if (game.zoom) { ctx.translate(0, -scroll); drawLava(); } // (zoomed with everything else)
     ctx.restore();
-    drawLava();
+    if (!game.zoom) drawLava();
     drawHud();
 
     const box = (rows, wide) => {

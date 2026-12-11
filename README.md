@@ -172,7 +172,11 @@ The title screen asks one short question at a time:
    floor, lava and all. Climb as high as you can while today's hazard rises from below,
    faster the higher you get. There's one hazard a day, the same for everyone:
    lava, a flood, a black hole, an electric current, poison gas, or hell, whose
-   hands reach up out of it and pull down anyone they catch.
+   hands reach up out of it and pull down anyone they catch. In hell the ground
+   itself is safe to stand on (it carries you up as it rises); only the hands kill.
+   Each hazard has a death of its own: sinking into the lava in smoke, bubbling
+   under the flood, spiralling into the black hole, zapped to bits by the current,
+   slumping into the gas, or grabbed, crushed and dragged down by a hand from hell.
    You have lives, and extra lives come as in a normal run; a spark, a crawler or a
    bad fall costs one, and the robot is rebuilt on the last girder it stood on.
    But falling into the hazard takes every life at once. There's no break between
@@ -222,7 +226,9 @@ text) and **delete** it.
   a soft chime for an extra life (with EXTRA LIFE! in the status line), and a
   twinkle on a level's last bolt. Endless keeps quiet, so you can concentrate.
 - **C64 touches:** a hard landing shakes the screen up and down, as the fine-scroll
-  register did. The first few runs show the controls on the level's opening.
+  register did. Losing your last life, in any mode, the view closes in on the
+  robot. A fired bullet leaves a streak behind it. Sound effects play on a second
+  sound chip, so they never cut out the music, and a floor giving way rumbles. The first few runs show the controls on the level's opening.
 - **Easing in:** every level has a danger budget that grows slowly with the level.
   Its style spends some (a lift shaft or falling stones cost the most), crawlers
   take some, and what's left sets how often bullets come and how many at once. So
@@ -240,7 +246,8 @@ text) and **delete** it.
   kept count as rules 1; rules 2 brought the calmer sparks; new runs are rules 3
   (the danger budget, the new styles and bonus stages). Rules 4 added rope levels, mirrored levels, hills in most styles and four kinds of
   bonus stage; rules 5 adds towers, open and busy levels. Daily runs use rules 5 from
-  2026-12-11, as do new random runs.
+  2026-12-11, as do new random runs; rules 6 (falling stones more often, hell's ground safe to
+  stand on) from 2026-12-12 and for new random runs.
 - **Sparks:** they ease in (one at a time to level 5, two to level 10, about seven
   seconds apart at first, closing to two and a half by level 15), never
   appear right beside the robot, and always fire when the robot crosses their line,
