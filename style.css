@@ -159,6 +159,15 @@ body.boss #game, body.boss .controls, body.boss .playbtns { visibility: hidden; 
 @media (orientation: portrait) {
   body.touch.playing main { justify-content: flex-end; }
   body.touch.playing .controls { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  /* a margin either side, so the picture's frame shows */
+  body.touch.playing #game { width: min(calc(100vw - 16px), calc((100dvh - 236px) * 4 / 3)); }
+  /* pause in the top-left corner and boss in the top-right, the title between */
+  body.touch.playing .playbtns {
+    left: max(8px, env(safe-area-inset-left));
+    justify-content: space-between;
+    pointer-events: none;
+  }
+  body.touch.playing .playbtns button { pointer-events: auto; }
 }
 
 /* Landscape phones: the controls float over the black space beside the picture. */
