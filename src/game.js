@@ -1036,10 +1036,14 @@
     }
     return out;
   }
-  function drawActions(items) {
+  // `chosen`: the action picked with the stick (BACK, reached by going down past
+  // the list), shown in yellow with the arrow beside it.
+  function drawActions(items, chosen) {
     for (const a of layoutActions(items)) {
-      textAt(a.key, a.col, a.row, K.WHITE);
-      textAt(a.name, a.col + a.key.length + 1, a.row, K.LBLUE);
+      const on = a.act === chosen;
+      textAt(a.key, a.col, a.row, on ? K.YELLOW : K.WHITE);
+      textAt(a.name, a.col + a.key.length + 1, a.row, on ? K.YELLOW : K.LBLUE);
+      if (on) ctx.drawImage(sprite('arrow', C64_CYCLE[Math.floor(game.time * 30) % C64_CYCLE.length], SHARED.bolt), OX + (a.col - 2) * 8, OY + a.row * 8 + 1);
     }
   }
   function actionAt(items) {
@@ -1082,9 +1086,10 @@
     }
     if (hit('ArrowLeft', 'KeyA')) { switchReplayTab('yours'); return; }
     if (hit('ArrowRight', 'KeyD')) { switchReplayTab('world'); return; }
-    if (hit('ArrowUp', 'KeyW') && rv.sel > 0) { rv.sel--; sound.sfx('climb', 64); }
-    if (hit('ArrowDown', 'KeyS') && rv.sel < rows.length - 1) { rv.sel++; sound.sfx('climb', 60); }
-    if (hit('Escape')) { toTitle(true); return; }
+    // down past the last run reaches BACK; up comes back to the list
+    if (hit('ArrowUp', 'KeyW')) { if (rv.onBack) rv.onBack = false; else if (rv.sel > 0) rv.sel--; sound.sfx('climb', 64); }
+    if (hit('ArrowDown', 'KeyS')) { if (rv.sel < rows.length - 1) rv.sel++; else rv.onBack = true; sound.sfx('climb', 60); }
+    if (hit('Escape') || (rv.onBack && hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX'))) { sound.sfx('back'); toTitle(true); return; }
     if (hit('KeyI')) { replayAction('import'); return; }
     if (!rows.length) { if (hit('Space', 'Enter', 'PadStart')) toTitle(true); return; }
     if (hit('KeyR')) { replayAction('challenge'); return; }
@@ -1233,9 +1238,12 @@
       return;
     }
     const rows = sb.tab === 'local' ? game.scores : sb.rows;
+    // down past the last score reaches BACK; up comes back to the table
+    const count = rows ? rows.length : 0;
+    if (hit('ArrowDown', 'KeyS')) { if (sb.sel < count - 1) sb.sel++; else sb.onBack = true; sound.sfx('climb', 60); }
+    if (hit('ArrowUp', 'KeyW')) { if (sb.onBack) sb.onBack = false; else if (sb.sel > 0) sb.sel--; sound.sfx('climb', 64); }
+    if (sb.onBack && hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) { sound.sfx('back'); leaveScores(); return; }
     if (rows && rows.length) {
-      if (hit('ArrowUp', 'KeyW') && sb.sel > 0) sb.sel--;
-      if (hit('ArrowDown', 'KeyS') && sb.sel < rows.length - 1) sb.sel++;
       // a click on a row picks it and watches it
       const r = clickRow(), k = sb.tab === 'local' ? (r - 6) / 2 : r - scoresTop(sb);
       if (click && Number.isInteger(k) && k >= 0 && k < rows.length) { sb.sel = k; pressed.Enter = true; }
@@ -1288,8 +1296,16 @@
     const row = clickRow();
     if (row === 15 && run.track) { ch.ghost = !ch.ghost; sound.sfx('climb', ch.ghost ? 67 : 60); delete pressed.Enter; }
     if (hit('ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD', 'KeyG') && run.track) { ch.ghost = !ch.ghost; sound.sfx('climb', ch.ghost ? 67 : 60); }
-    if (hit('KeyW')) { watchReplay({ code: run.code, speeds: run.speeds, frames: run.replay, name: run.name, score: run.score, level: run.level, target: run.target || 0, mode: run.mode || '' }, null); return; }
-    if (hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) {
+    const CHOICES = ['race', 'watch', 'back'];
+    ch.sel = ch.sel || 'race';
+    if (hit('ArrowDown', 'KeyS')) { ch.sel = CHOICES[Math.min(2, CHOICES.indexOf(ch.sel) + 1)]; sound.sfx('climb', 60); }
+    if (hit('ArrowUp')) { ch.sel = CHOICES[Math.max(0, CHOICES.indexOf(ch.sel) - 1)]; sound.sfx('climb', 64); }
+    const r = clickRow();
+    if (click && r >= 18 && r <= 20) { ch.sel = CHOICES[r - 18]; pressed.Enter = true; }
+    const fire = hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX');
+    if (fire && ch.sel === 'back') { sound.sfx('back'); leaveChallenge(); return; }
+    if (hit('KeyW') || (fire && ch.sel === 'watch')) { watchReplay({ code: run.code, speeds: run.speeds, frames: run.replay, name: run.name, score: run.score, level: run.level, target: run.target || 0, mode: run.mode || '' }, null); return; }
+    if (fire) {
       const code = Runs.normaliseCode(run.code);
       if (!code) { sound.sfx('warn'); return; }
       sound.sfx('bolt');
@@ -1315,8 +1331,13 @@
     const blink = Math.floor(game.time * 3) % 2 === 0;
     if (run.track) centre('GHOST:  ' + (ch.ghost ? '>ON<   OFF ' : ' ON   >OFF<'), 15, blink ? K.YELLOW : K.WHITE);
     else centre('NO GHOST FOR THIS RUN', 15, K.GREY);
-    centre('FIRE: RACE IT    W: WATCH IT', 20, K.GREY);
-    centre((run.track ? 'LEFT/RIGHT: GHOST ON/OFF   ' : '') + 'ESC: BACK', 22, K.GREY);
+    ['RACE IT', 'WATCH IT', 'BACK'].forEach((label, i) => {
+      const on = (ch.sel || 'race') === ['race', 'watch', 'back'][i];
+      textAt(label, 16, 18 + i, on ? K.YELLOW : K.LBLUE);
+      if (on) ctx.drawImage(sprite('arrow', C64_CYCLE[Math.floor(game.time * 30) % C64_CYCLE.length], SHARED.bolt), OX + 13 * 8, OY + (18 + i) * 8 + 1);
+    });
+    centre('UP/DOWN: CHOOSE  FIRE: PICK', 22, K.GREY);
+    if (run.track) centre('LEFT/RIGHT: GHOST ON/OFF', 23, K.GREY);
   }
 
   // The world's best score, for the title (one small read each time it's shown).
@@ -2311,7 +2332,7 @@
       (sb.rows || []).forEach((e, k) => {
         const on = (game.onlineNames || []).includes(e.name); // playing right now: a star
         const line = pad(k + 1, 2).replace(/^0/, ' ') + '.' + (on ? '*' : ' ') + e.name.padEnd(3) + ' ' + pad(e.score, 6) + (endlessTab(sb.tab) ? ' FL' : ' LV') + pad(e.level, 2) + ' ' + shortCode(e.code).padEnd(9);
-        const sel = k === sb.sel;
+        const sel = k === sb.sel && !sb.onBack;
         centre(line, top + k, sel ? (blink ? K.YELLOW : K.WHITE) : COLOURS[k]);
         if (sel) ctx.drawImage(sprite('arrow', C64_CYCLE[Math.floor(game.time * 30) % C64_CYCLE.length], SHARED.bolt), OX + 24, OY + (top + k) * 8 + 1);
       });
@@ -2325,7 +2346,8 @@
     if (game.scoresFromTitle || game.scoresAfterGame) centre('PRESS FIRE', 23, Math.floor(game.time * 2) % 2 ? K.LGREEN : K.DGREY);
     else {
       centre(sb.tab === 'local' ? 'FIRE OR CLICK: WATCH   R: CHALLENGE' : 'FIRE OR CLICK: RACE OR WATCH IT', 22, K.GREY);
-      centre((boards.length > 1 ? 'LEFT/RIGHT: TABLE   ' : '') + 'ESC: DONE', 23, K.GREY);
+      const back = sb.onBack ? '> BACK <' : 'DOWN: BACK';
+      centre((boards.length > 1 ? 'LEFT/RIGHT: TABLE   ' : '') + back, 23, sb.onBack ? K.YELLOW : K.GREY);
     }
   }
 
@@ -2551,12 +2573,12 @@
     const rows = replayRows(rv);
     if (rv.tab === 'world' && (rv.loading || rv.error || rv.fetching)) {
       centre(rv.loading ? 'LOADING...' : rv.fetching ? 'FETCHING THE REPLAY...' : "COULDN'T REACH THE WORLD DATABASE", 10, rv.error ? K.LRED : K.GREY);
-      if (!rv.fetching) { drawActions(replayActions(rv)); return; }
+      if (!rv.fetching) { drawActions(replayActions(rv), rv.onBack ? 'back' : null); return; }
     }
     if (!rows.length) {
       centre(rv.tab === 'world' ? 'NO RUNS IN THE WORLD YET' : 'NO SAVED RUNS YET', 8, K.WHITE);
       centre(rv.tab === 'world' ? 'BE THE FIRST!' : 'EVERY RUN YOU PLAY IS SAVED HERE.', 10, K.GREY);
-      drawActions(replayActions(rv));
+      drawActions(replayActions(rv), rv.onBack ? 'back' : null);
       return;
     }
     textAt('RUN        WHO  SCORE   LV  DATE', 3, 4, K.GREY);
@@ -2565,12 +2587,12 @@
       const when = r.when ? new Date(r.when).toISOString().slice(5, 10) : '-----';
       const run = shortCode(r.code);
       const line = run.padEnd(10) + ' ' + (r.name || '???').padEnd(3) + '  ' + pad(r.score, 6) + '  ' + pad(r.level, 2) + '  ' + when;
-      textAt(line, 3, 6 + i, sel ? K.YELLOW : K.LBLUE);
-      if (sel) ctx.drawImage(sprite('arrow', C64_CYCLE[Math.floor(game.time * 30) % C64_CYCLE.length], SHARED.bolt), OX + 4, OY + (6 + i) * 8 + 1);
+      textAt(line, 3, 6 + i, sel && !rv.onBack ? K.YELLOW : K.LBLUE);
+      if (sel && !rv.onBack) ctx.drawImage(sprite('arrow', C64_CYCLE[Math.floor(game.time * 30) % C64_CYCLE.length], SHARED.bolt), OX + 4, OY + (6 + i) * 8 + 1);
     });
     const cur = rows[rv.sel];
     if (cur) centre('REPLAY CODE ' + showReplayCode(cur.id), 19, K.WHITE);
-    drawActions(replayActions(rv));
+    drawActions(replayActions(rv), rv.onBack ? 'back' : null);
   }
   const C64_CYCLE = [K.WHITE, K.RED, K.CYAN, K.PURPLE, K.GREEN, K.BLUE, K.YELLOW, K.ORANGE, K.BROWN, K.LRED, K.DGREY, K.GREY, K.LGREEN, K.LBLUE, K.LGREY];
 
