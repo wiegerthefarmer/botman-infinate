@@ -158,6 +158,14 @@
       lead2: { ad: 0x08, sr: 0xa8, table: [{ w: SAW, n: 12 }, { w: SAW }], vib: [8, 0.18, 5] },
       jingle: { ad: 0x05, sr: 0x99, table: [{ w: PULSE, n: 12 }, { w: PULSE }], arp: [0, 12], pw: 0x600, pwSweep: 0x40 },
       tri: { ad: 0x08, sr: 0xa8, table: [{ w: TRI }] },
+      // In the manner of Rob Hubbard's mid-80s drivers: a short punchy bass that
+      // shares its voice with the drums, fast octave arpeggios retriggered on every
+      // eighth, and leads that glide from note to note with a deep, late vibrato.
+      hbass: { ad: 0x08, sr: 0x49, gate: 3, pw: 0x400, pwSweep: 0x20, table: [{ w: PULSE, n: 12 }, { w: SAW }] },
+      harpMin: { ad: 0x00, sr: 0x98, gate: 4, pw: 0x300, pwSweep: 0x70, table: [{ w: PULSE }], arp: [0, 3, 7, 12] },
+      harpMaj: { ad: 0x00, sr: 0x98, gate: 4, pw: 0x300, pwSweep: 0x70, table: [{ w: PULSE }], arp: [0, 4, 7, 12] },
+      hlead: { ad: 0x09, sr: 0xa9, pw: 0x280, pwSweep: 0x38, table: [{ w: PULSE, n: 12 }, { w: PULSE }], vib: [10, 0.32, 5], glide: 3 },
+      hlead2: { ad: 0x09, sr: 0xa9, table: [{ w: SAW, n: 12 }, { w: SAW }], vib: [8, 0.28, 4], glide: 2 },
       // Plain, nearly square pulse for the opening's long held notes: instant
       // attack, steady sustain, quick release; no filter, sweep or vibrato.
       hold: { ad: 0x00, sr: 0x91, pw: 0x888, table: [{ w: PULSE }] },
@@ -197,6 +205,16 @@
       thud: { ad: 0x00, sr: 0x50, gate: 30, pw: 0x800, table: [...Array(14).fill({ w: PULSE, f: 2144 }), { w: PULSE, f: 1604 }] },
       slide: { ad: 0x00, sr: 0x90, table: [{ w: NOISE }], slide: -0.35 },
       twinkle: { ad: 0x00, sr: 0x99, gate: 30, table: [{ w: TRI }], arp: [0, 7, 12, 19, 24, 19, 12, 7] },
+      // menu and game cues
+      blip: { ad: 0x00, sr: 0x00, gate: 4, pw: 0x300, table: [{ w: PULSE }, { w: PULSE }, { w: PULSE, n: -5 }] },
+      pauseOn: { ad: 0x00, sr: 0x00, gate: 8, pw: 0x600, table: [{ w: PULSE, n: 12 }, { w: PULSE, n: 12 }, { w: PULSE, n: 12 }, { w: PULSE, n: 7 }, { w: PULSE, n: 7 }, { w: PULSE, n: 7 }, { w: PULSE }] },
+      pauseOff: { ad: 0x00, sr: 0x00, gate: 8, pw: 0x600, table: [{ w: PULSE }, { w: PULSE }, { w: PULSE }, { w: PULSE, n: 7 }, { w: PULSE, n: 7 }, { w: PULSE, n: 7 }, { w: PULSE, n: 12 }] },
+      oneup: {
+        ad: 0x00, sr: 0xa8, gate: 26, pw: 0x400, pwSweep: 0x80,
+        table: [0, 0, 4, 4, 7, 7, 12, 12, 7, 7, 12, 12, 16, 16, 19, 19, 24].map((n) => ({ w: PULSE, n })),
+      },
+      ping: { ad: 0x00, sr: 0x80, gate: 3, table: [{ w: TRI }, { w: TRI, n: 12 }] },
+      heart: { ad: 0x00, sr: 0x00, gate: 3, table: [{ w: TRI }, { w: TRI, n: -5 }, { w: TRI, n: -12 }] },
       // endless hazards taking the robot
       splash: { ad: 0x0a, sr: 0x00, gate: 26, table: [{ w: NOISE, f: 0x3000 }, { w: NOISE, f: 0x2400 }, { w: NOISE, f: 0x1a00 }, { w: NOISE, f: 0x1200 }, { w: NOISE, f: 0x0c00 }] },
       sucked: { ad: 0x00, sr: 0xa0, gate: 60, table: [{ w: TRI }], slide: -0.7, vib: [2, 1.2, 4] },
@@ -227,6 +245,13 @@
       clank: { inst: 'clank', note: note('g3'), len: 6, voice: 0 },
       power: { inst: 'power', note: note('c4'), len: 40, voice: 2 },
       shot: { inst: 'shot', note: 0, len: 18, voice: 2 },
+      back: { inst: 'blip', note: note('g4'), len: 8, voice: 0 },
+      pauseOn: { inst: 'pauseOn', note: note('c4'), len: 12, voice: 2 },
+      pauseOff: { inst: 'pauseOff', note: note('c4'), len: 12, voice: 2 },
+      oneup: { inst: 'oneup', note: note('c5'), len: 36, voice: 2 },
+      lastBolt: { inst: 'twinkle', note: note('c5'), len: 40, voice: 1 },
+      floor: { inst: 'ping', note: note('c5'), len: 10, voice: 2 },
+      heart: { inst: 'heart', note: note('c3'), len: 8, voice: 1 },
       splash: { inst: 'splash', note: 0, len: 40, voice: 1 },
       sucked: { inst: 'sucked', note: note('c6'), len: 80, voice: 1 },
       zap: { inst: 'zap', note: note('c5'), len: 40, voice: 1 },
@@ -301,7 +326,9 @@
       const rnd = mulberry(Math.imul(index, 2654435761) ^ 0x51d1);
       const pick = (a) => a[Math.floor(rnd() * a.length)];
       // Mostly major keys and bright progressions; the odd heroic minor one.
-      const minor = rnd() < 0.15;
+      // every third tune is in the Hubbard manner: fast and busy, now and then minor
+      const hubbard = index % 3 === 2;
+      const minor = rnd() < 0.15 || (hubbard && mulberry(index * 7919)() < 0.3);
       const key = pick([0, 2, 4, 5, 7, 9, 10]);
       const scale = minor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11];
       const progs = minor
@@ -367,9 +394,20 @@
         return bars;
       }
 
-      const ra = pick(RHYTHMS);
-      let rb = pick(RHYTHMS);
-      if (rb === ra) rb = RHYTHMS[(RHYTHMS.indexOf(ra) + 2) % RHYTHMS.length];
+      // the Hubbard tunes run twice as fast, with busier, syncopated lines
+      const BUSY = ['x.xxx.x.x.xxx.x.', 'x.x.xx.xx.x.x.xx', 'xx.x.x.xx.x.xx.x', 'x..x..x.xx.x.x..'];
+      const R = hubbard ? BUSY : RHYTHMS;
+      const ra = pick(R);
+      let rb = pick(R);
+      if (rb === ra) rb = R[(R.indexOf(ra) + 1) % R.length];
+      if (hubbard) {
+        return {
+          style: 'hubbard', speed: 3, bass: 'hubbard', arps: 'hubbard', leads: ['hlead', 'hlead2'], lift: 5,
+          chords,
+          melodyA: melody(60, 79, ra, pick(CADENCES)),
+          melodyB: melody(62, 81, rb, pick(CADENCES)),
+        };
+      }
       return {
         speed: pick([5, 5, 6]),
         bass: pick(['bounce', 'drive', 'drive']),
@@ -384,12 +422,21 @@
     function buildMain(spec) {
       const bassBar = ([root]) => {
         const r2 = nn(24 + root), r3 = nn(36 + root), f2 = nn(31 + root);
+        if (spec.bass === 'hubbard') {
+          // octave-bouncing sixteenths with the kick and snare on the same voice
+          const b = (n) => n + ':hbass';
+          return `K ${b(r3)} ${b(r2)} ${b(r3)} S ${b(r3)} ${b(r2)} ${b(r3)} K ${b(r2)} ${b(r3)} ${b(r2)} S ${b(f2)} ${b(r3)} ${b(r2)}`;
+        }
         if (spec.bass === 'drive') return `K ${r2}:bass ${r2} ${r2} S ${r2}:bass ${r2} ${r2} K ${r2}:bass ${r2} ${r2} S ${r2}:bass ${r3} ${r2}`;
         if (spec.bass === 'walk') return `K . ${r2}:bass . S . ${f2}:bass . K . ${r3}:bass . S . ${f2}:bass ${r2}`;
         return `K . ${r2}:bass ${r3} S . ${r2}:bass ${r3} K . ${r2}:bass ${r3} S . ${r3}:bass ${r2}`;
       };
       const arpBar = ([root, q]) => {
         const c = nn((root >= 7 ? 36 : 48) + root) + ':' + (q === 'm' ? 'arpMin' : 'arpMaj');
+        if (spec.arps === 'hubbard') {
+          const h = nn((root >= 7 ? 48 : 60) + root) + ':' + (q === 'm' ? 'harpMin' : 'harpMaj');
+          return `${c} . ${h} . ${h} . ${h} . ${h} . ${h} . ${h} . ${h} .`;
+        }
         if (spec.arps === 'pulse') return `${c} . . . ${c} . . . ${c} . . . ${c} . . .`;
         if (spec.arps === 'held') return `${c} . . . . . . . . . . . . . . -`;
         return `${c} . . . . . ${c} . . . - . ${c} . . -`;
@@ -399,6 +446,24 @@
       // chord the opening built, on the high "do" just above its last note.
       const melodyA = spec.melodyA.slice();
       melodyA[0] = melodyA[0].replace(/^\S+/, nn(homeChord(spec)[0] + 12));
+      if (spec.style === 'hubbard') {
+        // the second time round, everything goes up a fourth, then a drum fill
+        // leads back to the top
+        const up = spec.lift;
+        const lifted = spec.chords.map(([r, q]) => [(r + up) % 12, q]);
+        const shift = (bar) => bar.replace(/([a-g]#?)(\d)/g, (m) => nn(note(m) + up));
+        const bass = [...spec.chords, ...lifted].map(bassBar);
+        bass[15] = bass[15].replace(/^(\S+ \S+ \S+ \S+ \S+ \S+ \S+ \S+ \S+ \S+ \S+ \S+) .*$/, '$1 S S K S');
+        return {
+          speed: spec.speed, loopRow: 0,
+          tracks: [
+            parse(bass.join(' ')),
+            parse([...spec.chords, ...lifted].map(arpBar).join(' ')),
+            parse([...lead(melodyA, spec.leads[0]), ...lead(spec.melodyB.map(shift), spec.leads[1])].join(' ')),
+          ],
+          filter: { mask: 1, cutoff: 0x300, res: 12, mode: LP, wobble: 0x1a0 },
+        };
+      }
       const groove = [...spec.chords, ...spec.chords];
       return {
         speed: spec.speed, loopRow: 0,
@@ -498,12 +563,61 @@
       return { speed: DEATH.speed, tracks: [parse(toll), parse(melody), parse(rock)], filter: { mask: 0, cutoff: 0x400, res: 0, mode: LP } };
     }
 
+    // Endless: a driving climb in A minor, in the Hubbard manner (written for this
+    // game). A pumping octave bass with the drums on its voice, arpeggios on every
+    // eighth, a gliding lead; then the whole tune again a fourth higher, and a
+    // middle part where the lead holds long notes over busy arpeggios.
+    function climbSong() {
+      const bassBar = (r) => {
+        const r2 = nn(24 + pcOf(r)), r3 = nn(36 + pcOf(r)), f2 = nn(31 + pcOf(r)), b = (n) => n + ':hbass';
+        return `K ${b(r3)} ${b(r2)} ${b(r3)} S ${b(r3)} ${b(r2)} ${b(r3)} K ${b(r2)} ${b(r3)} ${b(r2)} S ${b(f2)} ${b(r3)} ${b(r2)}`;
+      };
+      const arpBar = ([r, q]) => {
+        const h = nn((pcOf(r) >= 7 ? 48 : 60) + pcOf(r)) + ':' + (q === 'm' ? 'harpMin' : 'harpMaj');
+        return `${h} . ${h} . ${h} . ${h} . ${h} . ${h} . ${h} . ${h} .`;
+      };
+      const up = (bar, k) => bar.replace(/([a-g]#?)(\d)(?![a-z])/g, (m) => nn(note(m) + k));
+      const A = [['a', 'm'], ['a', 'm'], ['f', 'M'], ['g', 'M'], ['a', 'm'], ['a', 'm'], ['f', 'M'], ['e', 'M']];
+      const B = [['d', 'm'], ['a', 'm'], ['d', 'm'], ['e', 'M'], ['f', 'M'], ['g', 'M'], ['a', 'm'], ['e', 'M']];
+      const tuneA = [
+        'a4:hlead . . . e5 . . . a5 . g5 . e5 . . .',
+        'c5 . d5 . e5 . . . g5 . e5 . d5 . c5 .',
+        'a4 . . . c5 . . . f5 . e5 . c5 . a4 .',
+        'b4 . . . d5 . g5 . . . . . . . . -',
+        'a4 . . . e5 . . . a5 . b5 . c6 . . .',
+        'b5 . a5 . g5 . e5 . g5 . a5 . . . . .',
+        'f5 . e5 . c5 . a4 . c5 . f5 . e5 . c5 .',
+        'e5 . . . . . . . g#4 . b4 . e5 . . -',
+      ];
+      const tuneB = [
+        'd5:hlead2 . . . . . . . f5 . . . a5 . . .',
+        'e5 . . . . . . . c5 . . . a4 . . .',
+        'f5 . . . . . a5 . d6 . . . c6 . a5 .',
+        'g#5 . . . . . . . . . . . b5 . . .',
+        'c6 . . . a5 . . . f5 . . . c6 . . .',
+        'b5 . . . g5 . . . d5 . . . b5 . . .',
+        'a5 . . . c6 . . . e6 . . . d6 . c6 .',
+        'b5 . . . . . . . g#5 . . . e5 . . -',
+      ];
+      const lift = (chords) => chords.map(([r, q]) => [nn(pcOf(r) + 5).replace(/\d+$/, ''), q]);
+      const chords = [...A, ...lift(A), ...B, ...A];
+      const bass = chords.map(([r]) => bassBar(r));
+      bass[23] = bass[23].replace(/^((?:\S+ ){12})\S+ \S+ \S+ \S+$/, '$1S S K S'); // a fill into the last part
+      const lead = [...tuneA, ...tuneA.map((b, i) => (i === 0 ? up(b, 5).replace(':hlead', ':hlead2') : up(b, 5))), ...tuneB, ...tuneA];
+      return {
+        speed: 3, loopRow: 0,
+        tracks: [parse(bass.join(' ')), parse(chords.map(arpBar).join(' ')), parse(lead.join(' '))],
+        filter: { mask: 1, cutoff: 0x300, res: 12, mode: LP, wobble: 0x1a0 },
+      };
+    }
+
     const theme0 = makeTheme(0);
     const SONGS = {
       title: { ...theme0.intro, next: 'titleMain' },
       titleMain: theme0.main,
       demo: demoSong(),
       death: deathSong(),
+      climb: climbSong(),
       start: {
         speed: 4,
         tracks: [
@@ -588,9 +702,13 @@
 
       triggerNote(ch, tok) {
         if (tok.off) { ch.gate = false; return; }
+        const prev = ch.n, sounding = ch.gate && ch.inst;
         if (tok.i) ch.inst = INST[tok.i];
         if (!ch.inst) return;
-        ch.n = tok.n; ch.frame = 0; ch.gate = true; ch.retrig = true;
+        // a gliding instrument slides from the note still sounding (legato: no new attack)
+        const glide = ch.inst.glide && sounding && !tok.i;
+        ch.from = glide ? prev : undefined;
+        ch.n = tok.n; ch.frame = 0; ch.gate = true; ch.retrig = !glide;
         if (tok.i || ch.inst.pwSweep === undefined) ch.pw = ch.inst.pw || 0x800;
       }
 
@@ -603,6 +721,7 @@
         let n = ch.n + (step.n || 0);
         if (I.arp) n += I.arp[ch.frame % I.arp.length];
         if (I.slide) n += I.slide * ch.frame;
+        if (I.glide && ch.from !== undefined && ch.frame < I.glide) n += (ch.from - ch.n) * (1 - ch.frame / I.glide);
         if (I.vib && ch.frame > I.vib[0]) n += Math.sin(((ch.frame - I.vib[0]) * 2 * Math.PI) / I.vib[2]) * I.vib[1];
         v.freq = step.f !== undefined ? step.f
           : ch.freq !== undefined ? Math.max(0, Math.min(0xffff, Math.round(ch.freq + (ch.fslide || 0) * ch.frame)))
