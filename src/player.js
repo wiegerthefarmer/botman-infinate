@@ -39,6 +39,7 @@
   const POWER_UP = ASSEMBLED + 16;   // eyes flash until here
   const ARRIVE_FRAMES = POWER_UP + 26; // then arms raised in a cheer, then control returns
   const LETHAL_FALL = 44;    // free fall in pixels: one floor (40px) is survivable, two are not
+  const MAX_INJURY_FALL = 64;
   const PW = 8, PH = 12;     // hitbox
 
   function create(x, y, face, arriving) {
@@ -46,7 +47,7 @@
       x, y, face: face || 1, state: arriving ? 'arrive' : 'stand', arriveClock: 0,
       phase: null, phaseStep: 0, bounces: 0, bounceDir: 0, finalBounce: false, lastBounceRow: -1,
       stepClock: 0, fallClock: 0, fireLatch: false, tapX: 0, tapY: 0,
-      walkPhase: 0, climbPhase: 0, ladder: null,
+      walkPhase: 0, climbPhase: 0, ladder: null, damagedLegs: false, limpStep: 0,
       jumpStep: 0, jumpDir: 0, fallDist: 0,
       lieStep: 0, lieFrame: 0, rot: 0,
     };
@@ -85,11 +86,11 @@
   // until it's on the way down again (falling), so hopping off a ladder or a lift
   // and landing back on it works. Poles are only for sliding down, so a jump up
   // doesn't grab one.
-  function ladderAt(env, x, y, sideways, falling, left) {
+  function ladderAt(env, x, y, sideways, falling, left, sideReach = 0) {
     for (const l of env.ladders) {
       if (!sideways && !l.rope && (l.pole || (l === left && !falling))) continue;
       const reach = l.rope ? PH : 0;
-      const near = l.rope || !sideways ? STEP_X : 0;
+      const near = l.rope || !sideways ? STEP_X : sideReach;
       if (Math.abs(l.x * env.TILE + env.TILE / 2 - x) <= near &&
           y >= l.top * env.TILE && y <= l.bottom * env.TILE + reach) return l;
     }
@@ -111,6 +112,17 @@
     p.x = l.x * env.TILE + env.TILE / 2;
     p.y = Math.max(l.top * env.TILE, Math.min(l.bottom * env.TILE, p.y));
     ev.push('catch');
+  }
+
+  function catchDuringFall(p, inp, env, ev) {
+    if (!(env.rules >= 10) || !inp.up) return false;
+    const ladder = liftAt(env, p.x, p.y) || ladderAt(env, p.x, p.y, false, true);
+    if (!ladder) return false;
+    const tumbling = p.state === 'tumble';
+    grabLift(p, ladder, env, ev);
+    p.phase = null; p.rot = 0; p.fallDist = 0;
+    if (tumbling) ev.push('rescued');
+    return true;
   }
 
   // The left and right edges of the screen join up, like a tunnel: walking (or
@@ -153,7 +165,7 @@
   // Shot, or landed too hard: the tumble starts with a bounce where it stands.
   function kill(p, cause) {
     if (!alive(p)) return false;
-    p.state = 'tumble'; p.fallClock = 0; p.ladder = null; p.rot = 0;
+    p.state = 'tumble'; p.tumbleCause = cause; p.fallClock = 0; p.ladder = null; p.rot = 0;
     p.bounces = 0; p.lastBounceRow = p.y % 8 === 0 ? p.y / 8 : -1;
     startBounce(p, false);
     return true;
@@ -171,11 +183,20 @@
     if (inp.firePressed) p.fireLatch = true;
     const speed = env.speed;
     const halfStep = Math.max(1, Math.round(speed / 2));
+    const rotor = inp.fire && env.rotorLevel > 0 &&
+      (p.state === 'fall' || (p.state === 'tumble' && p.tumbleCause === 'fall' && p.phase !== 'bounce'));
+    p.rotor = rotor;
+    if (!inp.fire) p.rotorLanding = false;
+    if (rotor) p.fireLatch = false;
+    if (rotor && p.state === 'tumble') {
+      startFall(p); p.rot = 0; p.phase = null;
+      ev.push('rescued');
+    }
     p.stepClock++;
     p.fallClock++;
     const step = p.stepClock >= speed;
     if (step) p.stepClock = 0;
-    const fallTick = p.fallClock >= halfStep;
+    const fallTick = p.fallClock >= halfStep + (rotor ? env.rotorLevel - 1 : 0);
     if (fallTick) p.fallClock = 0;
     // A tap shorter than a step still counts once: remember it until the next step.
     if (inp.tapX) p.tapX = inp.tapX;
@@ -199,6 +220,7 @@
           p.x = clampX(env, p.x + dx);
           p.y = Math.min(bottom, p.y + BOUNCE_DY[p.phaseStep]);
           p.rot = (p.rot + 1) % 4;
+          if (catchDuringFall(p, inp, env, ev)) break;
           if (++p.phaseStep >= BOUNCE_DY.length) {
             if (p.finalBounce) { p.y = bottom; p.state = 'dead'; p.lieStep = 0; ev.push('dazed'); break; }
             if (p.y >= bottom) { startBounce(p, true); ev.push('bounce'); break; }
@@ -208,6 +230,7 @@
         }
         // Falling: spinning for a few half steps after a bounce, then a plummet.
         p.y = Math.min(bottom, p.y + FALL_Y);
+        if (catchDuringFall(p, inp, env, ev)) break;
         if (p.phase === 'spin') { p.rot = (p.rot + 1) % 4; if (++p.phaseStep >= SPIN_FALL) { p.phase = 'plunge'; ev.push('plunge'); } }
         if (p.y >= bottom) { startBounce(p, true); ev.push('bounce'); break; }
         // Any girder it falls onto knocks it into another bounce; it then falls on through.
@@ -233,18 +256,29 @@
         break;
 
       case 'fall': {
+        if (rotor && step && dirX) {
+          p.x = wrapX(env, p.x + dirX * (2 + env.rotorLevel));
+          p.face = dirX;
+        }
         if (!fallTick) break;
         const y0 = p.y;
-        p.y += FALL_Y;
-        p.fallDist += FALL_Y;
+        const dy = rotor ? 1 : FALL_Y;
+        p.y += dy;
+        p.fallDist = rotor ? 0 : p.fallDist + dy;
+        if (catchDuringFall(p, inp, env, ev)) break;
         // falling past a moving ladder catches it
         const lift = liftAt(env, p.x, p.y);
         if (lift) { grabLift(p, lift, env, ev); break; }
         const land = landing(env, p.x, y0, p.y);
         if (land >= 0) {
           p.y = land;
-          if (p.fallDist > LETHAL_FALL) { kill(p, 'fall'); ev.push('died'); }
-          else { p.state = 'stand'; ev.push('land'); }
+          if (p.fallDist <= LETHAL_FALL) { p.state = 'stand'; p.rotorLanding = rotor; ev.push('land'); }
+          else if (env.rules >= 10 && !env.bonus && p.fallDist <= MAX_INJURY_FALL && !p.damagedLegs) {
+            p.damagedLegs = true;
+            p.limpStep = 0;
+            p.state = 'stand';
+            ev.push('injured');
+          } else { kill(p, 'fall'); ev.push('died'); }
         } else if (p.y > env.H * env.TILE + 24) {
           kill(p, 'fall'); ev.push('died');
         }
@@ -256,7 +290,9 @@
         const k = p.jumpStep;
         const arc = k < JUMP_DY.length;
         // After the arc it keeps sinking 2px a step in the leap pose, then free falls.
-        const dx = arc ? JUMP_DX[k] : 0, dy = arc ? JUMP_DY[k] : 2;
+        const boots = env.jumpBoots || 0;
+        const dx = arc ? JUMP_DX[k] + boots : 0;
+        const dy = arc ? JUMP_DY[k] * (1 + boots / 2) : 2;
         p.x = wrapX(env, p.x + dx * p.jumpDir);
         const y0 = p.y;
         p.y += dy;
@@ -271,7 +307,7 @@
         {
           const lift = liftAt(env, p.x, p.y, dy > 0 ? null : p.leftLadder);
           if (lift) { grabLift(p, lift, env, ev); break; }
-          const l = ladderAt(env, p.x, p.y, !!(p.jumpDir && dx), dy > 0, p.leftLadder);
+          const l = ladderAt(env, p.x, p.y, !!(p.jumpDir && dx), dy > 0, p.leftLadder, boots ? Math.ceil((STEP_X + boots) / 2) : 0);
           if (l) {
             p.state = 'climb'; p.ladder = l; p.fireLatch = false;
             p.x = l.x * env.TILE + env.TILE / 2;
@@ -352,7 +388,7 @@
 
       default: { // stand / walk
         if (!step) break;
-        const fire = inp.fire || p.fireLatch;
+        const fire = !p.rotorLanding && (inp.fire || p.fireLatch);
         p.fireLatch = false;
         if (fire) { startJump(p, dirX); ev.push('jump'); break; }
         if (dirY) {
@@ -411,6 +447,7 @@
 
   function walkStep(p, dir, env, ev) {
     p.face = dir;
+    if (p.damagedLegs && ++p.limpStep % 4 === 0) return;
     p.walkCycle = ((p.walkCycle || 0) + 1) % 4;
     p.x = wrapX(env, p.x + STEP_X * dir);
     p.walkPhase ^= 1;

@@ -211,3 +211,23 @@ test('the title tune continues from its current position and fades out in a subm
   assert.strictEqual(engine.song.def, song.def);
   assert.strictEqual(engine.musicGain, 1);
 });
+
+test('replay speed advances the death march without speeding up effects or other songs', () => {
+  const engine = new M.Engine(44100);
+  engine.playSong('death');
+  engine.command({ cmd: 'replayRate', value: 2 });
+  engine.playSfx('jump');
+  const effect = engine.sfx.find(Boolean);
+  engine.tick();
+  assert.strictEqual(engine.song.tick, 2);
+  assert.strictEqual(effect.frame, 1);
+
+  engine.command({ cmd: 'replayRate', value: 4 });
+  engine.tick();
+  assert.strictEqual(engine.song.tick, 6);
+  assert.strictEqual(effect.frame, 2);
+
+  engine.playSong('start');
+  engine.tick();
+  assert.strictEqual(engine.song.tick, 1);
+});

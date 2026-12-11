@@ -3,7 +3,7 @@
   'use strict';
 
   const canvas = document.getElementById('crew');
-  const ctx = canvas.getContext('2d');
+  let ctx = canvas.getContext('2d');
   const { C64, sprite, SHARED, LOOKS, text, colour: K } = root.Gfx;
   const reducedMotion = root.matchMedia('(prefers-reduced-motion: reduce)');
   const landscapeControls = root.matchMedia('(orientation: landscape) and (max-height: 600px)');
@@ -91,12 +91,12 @@
     robot(cheer ? 'cheer' : Math.floor(t * 2) % 2 ? 'climbA' : 'stand', LOOKS[0], x + 88, y + 44, true);
   }
 
-  function workshop(x, y, t, work, cheer) {
-    room(x, y, work.length > 0, 'REBUILD BAY');
+  function workshop(x, y, t, work, cheer, repairing) {
+    room(x, y, repairing || work.length > 0, 'REBUILD BAY');
     belt(x + 4, y + 39, 61, t);
     rect(K.DGREY, x + 65, y + 18, 24, 21);
     rect(K.GREY, x + 65, y + 18, 24, 2);
-    const press = work.some((age) => age >= 1.85 && age < 2.15);
+    const press = repairing || work.some((age) => age >= 1.85 && age < 2.15);
     rect(K.LGREY, x + 74, y + 21, 6, press ? 12 : 5);
     for (const age of work) {
       if (age < 1.85) cargo('bolt', x + 8 + (age - 1.2) * 92, y + 35);
@@ -178,8 +178,8 @@
         robot(cheer ? 'cheer' : 'stand', LOOKS[2], x + 24, floor - 1, false, 0.45);
       } else if (i === 2) {
         rect(K.DGREY, x + 7, floor - 6, 20, 6);
-        rect(K.GREY, x + 12, floor - 6, 6, work.length ? 5 : 2);
-        if (work.length) cargo('spark2', x + 24, floor - 3, K.YELLOW);
+        rect(K.GREY, x + 12, floor - 6, 6, scene.repairing || work.length ? 5 : 2);
+        if (scene.repairing || work.length) cargo('spark2', x + 24, floor - 3, K.YELLOW);
       } else {
         cargo('life', x + 8, floor - 3, scene.look.body, scene.look.trim);
         label(String(Math.max(0, scene.lives)), x + 20, line, K.LGREEN);
@@ -244,10 +244,26 @@
       cargo('bolt', x, y + 32);
     }
     stores(lx, y, scene, t, receiving, cheer);
-    workshop(rx, y, t, work, cheer);
+    workshop(rx, y, t, work, cheer, scene.repairing);
     nursery(lx, y + 55, t, cheer);
     botBay(rx, y + 55, scene, t, lifting, cheer);
   }
 
-  root.Crew = { draw };
+  const storePicture = document.createElement('canvas');
+  storePicture.width = ROOM;
+  storePicture.height = ROOM_H;
+  const storeContext = storePicture.getContext('2d');
+
+  function boltStorePicture(bolts, time) {
+    const previous = ctx;
+    ctx = storeContext;
+    try {
+      stores(0, 0, { bolts, transfers: [] }, time, [], false);
+    } finally {
+      ctx = previous;
+    }
+    return storePicture;
+  }
+
+  root.Crew = { draw, boltStorePicture };
 })(window);

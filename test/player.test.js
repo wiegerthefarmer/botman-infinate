@@ -374,3 +374,86 @@ test('rules 3: a hill in the floor is walked up and down, one row a tile', () =>
   for (let i = 0; i < 4 * 20; i++) P.update(q, { right: true }, { ...env, rules: 2 });
   assert.ok(!q.y || q.y !== 112);
 });
+
+test('rules 10 hard landings damage legs and reduce walking speed by a quarter', () => {
+  const env = { ...world(), rules: 10 };
+  const p = P.create(100, 24, 1);
+  p.state = 'fall';
+  assert.ok(run(p, env, NONE, 60).includes('injured'));
+  assert.strictEqual(p.y, 80);
+  assert.strictEqual(p.damagedLegs, true);
+  run(p, env, { right: true }, 16);
+  assert.strictEqual(p.x, 112);
+  p.y = 24;
+  p.state = 'fall';
+  p.fallDist = 0;
+  assert.ok(run(p, env, NONE, 60).includes('died'));
+});
+
+test('rules 10 can catch a ladder or rope with Up during a long fall or tumble', () => {
+  for (const rope of [false, true]) {
+    const ladder = { x: 12, top: 10, bottom: 15, rope };
+    for (const state of ['fall', 'tumble']) {
+      const p = P.create(100, 90, 1);
+      p.state = state;
+      p.phase = 'plunge';
+      p.fallDist = 70;
+      const env = { ...world({ ladders: [ladder] }), rules: 10 };
+      const events = run(p, env, { up: true }, 2);
+      assert.strictEqual(p.state, 'climb');
+      assert.strictEqual(p.ladder, ladder);
+      assert.strictEqual(p.fallDist, 0);
+      assert.strictEqual(events.includes('rescued'), state === 'tumble');
+    }
+  }
+});
+
+test('each level of jump boots increases jump height and distance', () => {
+  const leaps = [0, 1, 2, 3].map((jumpBoots) => {
+    const p = P.create(100, 120, 1);
+    const env = { ...world({ speed: 1 }), jumpBoots };
+    P.update(p, { right: true, firePressed: true }, env);
+    run(p, env, NONE, 6);
+    return [p.x, p.y];
+  });
+  for (let i = 1; i < leaps.length; i++) {
+    assert.ok(leaps[i][0] > leaps[i - 1][0]);
+    assert.ok(leaps[i][1] < leaps[i - 1][1]);
+  }
+});
+
+test('the rotor slows and steers a fall without adding lift', () => {
+  const glide = (rotorLevel) => {
+    const p = P.create(100, 20, 1);
+    p.state = 'fall';
+    p.fallDist = 64;
+    const env = { ...world(), rules: 10, rotorLevel };
+    for (let i = 0; i < 16; i++) {
+      const y = p.y;
+      P.update(p, { fire: true, right: true }, env);
+      assert.ok(p.y >= y);
+    }
+    return p;
+  };
+  const standard = glide(0), rotor = glide(1), stacked = glide(3);
+  assert.strictEqual(standard.x, 100);
+  assert.ok(rotor.x > standard.x && rotor.y < standard.y);
+  assert.ok(stacked.x > rotor.x && stacked.y < rotor.y);
+  assert.strictEqual(rotor.fallDist, 0);
+});
+
+test('a rotor recovers a fall tumble but a bullet hit still needs a shield or a grab', () => {
+  const env = { ...world(), rules: 10, rotorLevel: 1 };
+  for (const cause of ['fall', 'shot']) {
+    const p = P.create(100, 72, 1);
+    P.kill(p, cause);
+    p.phase = 'plunge';
+    const events = run(p, env, { fire: true }, 24);
+    assert.strictEqual(events.includes('rescued'), cause === 'fall');
+    if (cause === 'fall') {
+      assert.strictEqual(p.state, 'stand');
+      assert.strictEqual(p.y, 80);
+      assert.strictEqual(p.damagedLegs, false);
+    }
+  }
+});
