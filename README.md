@@ -147,9 +147,11 @@ The title screen asks one short question at a time:
 
    Every run is one player; you only pick a speed. **Endless** is always
    today's tower, the same for everyone, so it skips the run question: one player
-   and one life on a never-ending tower: climb as high as you can while the hazard
-   rises from below (lava for now; it could as well be water or a black hole),
-   faster the higher you get. 100 points a floor, plus bolts. Endless runs have
+   and one life on a never-ending tower made of the normal levels stacked one on
+   another: reach a level's top floor and the view glides up as the next level is
+   built on it. Climb as high as you can while the hazard rises from below (lava
+   for now; it could as well be water or a black hole), faster the higher you get.
+   100 points a floor, plus bolts. Endless runs have
    their own world tables: ENDLESS (today's) and TOP CLIMB (the best on any day).
 2. **Replays:** every run you play is recorded as your joystick input, frame by
    frame, and saved when it ends (the last 12 are kept). Type a replay code here to
