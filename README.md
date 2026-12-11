@@ -279,8 +279,8 @@ old long replay text.
   Rules 7 introduced Bridge Shift and a seeded trap shuffle. Rules 8 adds Transfer
   Shift, Under Cover, Switchback and Offset Towers, alternates featured and quieter
   Normal levels, and checks reachable pickup orders. Rules 9 adds boulder bounces.
-  Dailies starting December 11 use rules 11. New random and shared-code Normal
-  runs and Practice use rules 12.
+  Dailies starting December 11, new random and shared-code Normal runs, and
+  Practice use rules 12.
 - **Sparks:** in rules 10, at most two sparks are active, including ones about to
   enter. Spawns are at least four seconds apart and sparks flash before firing
   along the robot's row or column.
