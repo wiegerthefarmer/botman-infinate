@@ -150,17 +150,19 @@ The title screen asks one short question at a time:
    and one life on a never-ending tower: climb as high as you can while the hazard
    rises from below (lava for now; it could as well be water or a black hole),
    faster the higher you get. 100 points a floor, plus bolts. Endless runs have
-   their own world tables: ENDLESS (all-time) and END DAILY.
+   their own world tables: ENDLESS (today's) and TOP CLIMB (the best on any day).
 2. **Replays:** every run you play is recorded as your joystick input, frame by
    frame, and saved when it ends (the last 12 are kept). Type a replay code here to
    challenge it.
-3. **High scores:** the WORLD, DAILY, ENDLESS and END DAILY tables, until you press Esc.
+3. **High scores:** the WORLD, DAILY, ENDLESS and TOP CLIMB tables, until you press Esc.
 
 Esc goes back one question. A saved run shows as a flashing **C  CONTINUE SAVED RUN**
 line (press C or click it). P or Esc on the title pauses, with **Reset the C64**
 (back to the power-on screen); that's also on the pause menu during a run.
-Below the title one line takes turns: the best score, the players online, and
-their initials.
+Below the title: the world best, today's daily best and today's endless best,
+and at the bottom the players online with their initials. On touch screens the
+II button pauses the title. A run you quit is kept as a replay but never goes
+on the tables.
 
 **Replay codes.** Every saved run gets a 12-digit replay code, like a friend code
 (`1974-4974-2679`). It's shown after the game, on the replays screen, and on the
