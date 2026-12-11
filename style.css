@@ -166,8 +166,9 @@ body.boss #game, body.boss .controls, body.boss .playbtns { visibility: hidden; 
   /* Landscape phones: the picture leaves a column free on each side, the stick in
      the left one and JUMP in the right, so nothing covers the game. */
   body.touch #game { width: min(calc(100dvh * 4 / 3), calc(100vw - 280px)); }
-  /* no title in landscape: the picture uses the full height, centred */
-  body.touch.playing #game { width: min(calc(100dvh * 4 / 3), calc(100vw - 280px)); }
+  /* no title in landscape: the picture uses nearly the full height, centred,
+     with a few pixels to spare so the score line isn't clipped at the top */
+  body.touch.playing #game { width: min(calc((100dvh - 12px) * 4 / 3), calc(100vw - 280px)); }
   /* the pause button in the top-left corner, boss in the top-right, so the rooms
      down either side start at the same height */
   body.touch .playbtns {
