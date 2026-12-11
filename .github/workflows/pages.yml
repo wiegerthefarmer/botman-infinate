@@ -38,14 +38,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Collect the site files
-        run: |
-          mkdir -p _site
-          cp index.html style.css _site/
-          cp -r src _site/src
-          # stamp the build: when it was made and from which commit
-          echo "window.BOTMAN_BUILD = '$(date -u '+%Y-%m-%d %H:%M') UTC ${GITHUB_SHA::7}';" > _site/src/build.js
+        run: node scripts/build-pages.js
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
       # GitHub sometimes can't find the just-uploaded site yet ("Fetching artifact
