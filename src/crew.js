@@ -29,35 +29,19 @@
   }
 
   function parallax(w, h, cameraX, cameraY, detail = true) {
-    rect(K.BLACK, 0, 0, w, h);
-    // Distant foundries. Flat silhouettes and staggered rows keep the fall
-    // of the skyline apparent as Botman climbs.
-    const farX = (cameraX * 0.07) % 64, farY = (cameraY * 0.08) % 80;
-    for (let x = -64; x < w + 64; x += 64) {
-      for (let y = -80; y < h + 80; y += 80) {
-        const tx = x - farX, ty = y + farY;
-        rect(K.BLUE, tx + 6, ty + 26, 48, 40);
-        rect(K.BLUE, tx + 14, ty + 15, 12, 13);
-        rect(K.BLUE, tx + 36, ty + 3, 8, 23);
-        for (let i = 0; i < 4; i++) rect(K.BLACK, tx + 12 + i * 10, ty + 33, 4, 9);
-        rect(K.BLACK, tx + 14, ty + 51, 32, 3);
-      }
-    }
-
-    if (!detail) return;
-
-    // Foreground columns, diagonal braces, and pipe collars.
-    const nearX = (cameraX * 0.19) % 96, nearY = (cameraY * 0.24) % 64;
-    for (let x = -96; x < w + 96; x += 96) {
-      const tx = x - nearX;
-      rect(K.DGREY, tx, 0, 7, h);
-      rect(K.DGREY, tx + 66, 0, 4, h);
-      for (let y = -64; y < h + 64; y += 64) {
-        const ty = y + nearY;
-        rect(K.DGREY, tx, ty + 24, 96, 4);
-        rect(K.GREY, tx + 1, ty + 24, 6, 1);
-        rect(K.GREY, tx + 64, ty + 7, 8, 2);
-        for (let step = 0; step < 6; step++) rect(K.DGREY, tx + 7 + step * 4, ty + 27 + step * 4, 6, 3);
+    const fill = (colour, x, y, width, height) => {
+      ctx.fillStyle = colour;
+      ctx.fillRect(Math.round(x), Math.round(y), width, height);
+    };
+    fill('#080d18', 0, 0, w, h);
+    for (const [i, spacing, colour] of (detail ? [[0.09, 54, '#121e2f'], [0.24, 92, '#1a2a3c']] : [[0.09, 54, '#121e2f']])) {
+      const offsetX = (cameraX * i) % spacing, offsetY = (cameraY * i) % spacing;
+      for (let x = -spacing; x < w + spacing; x += spacing) {
+        fill(colour, x - offsetX, 0, 2, h);
+        for (let y = -spacing; y < h + spacing; y += spacing) {
+          fill(colour, x - offsetX, y + offsetY, spacing, 2);
+          fill('#23354a', x - offsetX + 4, y + offsetY + 6, 2, 2);
+        }
       }
     }
   }

@@ -66,7 +66,7 @@ designs are original.
 - **Screen:** the C64 border frames the demo and the menus. During play it goes,
   and the game screen fills the window.
 
-The industrial backdrop frames the title menu and the playfield. On wide
+The subdued parallax backdrop frames the title menu and the playfield. On wide
 screens, the maintenance bots work around the playfield. Collected
 bolts move from storage to the rebuild press, and the bot bay shows how many
 lives are ready. Nursery bots tend the younger robots. On narrow screens a

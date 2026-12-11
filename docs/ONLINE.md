@@ -18,10 +18,9 @@ On every push to `main` it also publishes the game.
 3. Under **Build and deployment → Source**, choose **GitHub Actions**.
 4. Open **Actions → Test and publish → Run workflow** (or push anything to `main`).
 
-The game appears at `https://wiegerthefarmer.github.io/jumpman-infinate/`.
-
-If you rename the repository (**Settings → General → Repository name**), for
-example to `botman-infinite`, the address changes to match.
+Play at `https://wiegerthefarmer.github.io/botman-infinate/`. The original
+`https://wiegerthefarmer.github.io/jumpman-infinate/` link forwards to the new
+site through the account Pages repository.
 
 ## 2. The world leaderboard (Firebase)
 
