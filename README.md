@@ -146,6 +146,7 @@ The title screen offers seven choices (eight with a saved run to continue):
    while lava rises from below, faster the higher you get; the screen scrolls up
    as you climb. 100 points a floor, plus bolts.
 4. **Endless daily:** the same, on today's tower: everyone climbs the same one.
+   Endless runs have their own world tables: LAVA (all-time) and LAVA TODAY.
 3. **Enter a run code:** play a friend's run.
 4. **Challenge a replay:** type a replay code (below) and race that run.
 5. **Replays:** every run you play is recorded as your joystick input, frame by

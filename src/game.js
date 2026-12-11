@@ -552,14 +552,14 @@
   function beginRun(code, speeds, replay, mode) {
     const lava = (replay ? replay.mode : mode) === 'lava';
     game.run = { code, seed: Runs.runSeed(code), daily: code.startsWith('DAILY-'), mode: lava ? 'lava' : '' };
-    if (!replay && !lava) fetchWorldCut(game.run.daily);
+    if (!replay) fetchWorldCut(game.run.daily, lava);
     game.players = speeds.slice(0, lava ? 1 : 4).map((speed) => ({ score: 0, lives: lava ? 0 : 3, level: 1, speed, got: null }));
     game.replay = replay ? { frames: Runs.unpackFrames(replay.frames), i: 0, rep: replay, resume: !!replay.resume } : null;
     game.record = replay ? null : { code, speeds: speeds.slice(0, lava ? 1 : 4), frames: [], track: speeds.length === 1 && !lava ? [] : null, when: Date.now(), mode: game.run.mode };
     // the best score anyone has posted on this run code: shown as HI, and beating it
     // is celebrated with a free life. Fixed when play starts, so replays match.
     game.codeBest = null; game.beatTarget = false; game.hiFlash = 0;
-    if (!replay && Online.on && !lava) Online.bestForCode(code).then((b) => { if (game.run && game.run.code === code) game.codeBest = b; }, () => {});
+    if (!replay && Online.on) Online.bestForCode(code, game.run.mode).then((b) => { if (game.run && game.run.code === code) game.codeBest = b; }, () => {});
     // racing your best run on this code, if there is one (single player only)
     game.ghost = null;
     if (!replay && speeds.length === 1 && !lava) {
@@ -745,7 +745,7 @@
     game.lastReplay = saveRun(quit);
     // Online, the table is the world's (or today's, on a daily run): anyone whose
     // score makes its top 10 enters initials, filled in with the remembered ones.
-    const makes = game.run.mode === 'lava' ? () => false : Online.on ? (score) => score > 0 && score > (game.worldCut || 0) : qualifies;
+    const makes = Online.on ? (score) => score > 0 && score > (game.worldCut || 0) : game.run.mode === 'lava' ? () => false : qualifies;
     const queue = game.players.map((P, i) => i).filter((i) => makes(game.players[i].score))
       .sort((a, b) => game.players[b].score - game.players[a].score);
     // The world table needs a name: if nobody has entered initials yet, ask the best player.
@@ -762,7 +762,7 @@
   function postRun(rep) {
     if (!Online.on) return Promise.reject(new Error('offline'));
     if (rep.posted) return Promise.resolve(true);
-    return Online.submit({ id: rep.id, name: loadName() || rep.name, score: rep.score, level: rep.level, code: rep.code, speeds: rep.speeds, replay: rep.frames, track: rep.track || '', target: rep.target || 0 })
+    return Online.submit({ id: rep.id, name: loadName() || rep.name, score: rep.score, level: rep.level, code: rep.code, speeds: rep.speeds, replay: rep.frames, track: rep.track || '', target: rep.target || 0, mode: rep.mode || '' })
       .then((ok) => {
         if (!ok) throw new Error('not stored');
         rep.posted = true;
@@ -776,10 +776,11 @@
   function finishRun(entered) {
     const rep = game.lastReplay;
     game.post = null;
-    if (Online.on && rep && rep.score > 0 && !rep.mode) { // (endless lava isn't on the world tables yet)
+    if (Online.on && rep && rep.score > 0) {
       const post = (game.post = { status: 'sending' });
       postRun(rep).then(() => { post.status = 'sent'; if (game.state === 'scores') loadBoard(); }, () => { post.status = 'failed'; });
-      showScores(5, false, rep.code.startsWith('DAILY-') ? 'daily' : 'world');
+      const daily = rep.code.startsWith('DAILY-');
+      showScores(5, false, rep.mode === 'lava' ? (daily ? 'endless-daily' : 'endless') : daily ? 'daily' : 'world');
       afterGameScores();
     } else if (entered) { showScores(5, false, 'local'); afterGameScores(); }
     else toTitle();
@@ -1028,8 +1029,10 @@
   // High scores: YOURS (this device), WORLD (all-time) and TODAY (the daily run).
   // With the world database on, only the world tables; this device's own table is
   // only for when it's off.
-  const BOARDS = () => (Online.on ? ['world', 'daily'] : ['local']);
-  const BOARD_NAMES = { local: 'YOURS', world: 'WORLD', daily: 'TODAY' };
+  const BOARDS = () => (Online.on ? ['world', 'daily', 'endless', 'endless-daily'] : ['local']);
+  const BOARD_NAMES = { local: 'YOURS', world: 'WORLD', daily: 'TODAY', endless: 'LAVA', 'endless-daily': 'LAVA TODAY' };
+  const boardFor = (tab) => ({ world: 'all', daily: 'daily', endless: 'endless', 'endless-daily': 'endless-daily' }[tab] || 'all');
+  const isDailyTab = (tab) => tab === 'daily' || tab === 'endless-daily';
 
   // fromMenu: picked from the title menu, so it stays until left, and the music
   // carries on when going back.
@@ -1045,7 +1048,7 @@
     loadBoard();
   }
 
-  const scoresTop = (sb) => (sb.tab === 'daily' ? 8 : 7);
+  const scoresTop = (sb) => (isDailyTab(sb.tab) ? 8 : 7);
   // A run code short enough for the table: daily runs show as DAILY and the date.
   const shortCode = (code) => (!code ? '' : code.startsWith('DAILY-') ? 'DLY' + code.slice(8).replace(/-/g, '') : code);
 
@@ -1053,7 +1056,7 @@
     const sb = game.sb;
     if (sb.tab === 'local') return;
     sb.rows = null; sb.loading = true; sb.error = false; sb.sel = 0;
-    Online.top(sb.tab === 'daily' ? 'daily' : 'all', Runs.dailyCode().slice(6), 10).then(
+    Online.top(boardFor(sb.tab), Runs.dailyCode().slice(6), 10).then(
       (rows) => { if (game.sb === sb) { sb.rows = rows || []; sb.loading = false; } },
       () => { if (game.sb === sb) { sb.loading = false; sb.error = true; } },
     );
@@ -1174,10 +1177,10 @@
   // The world's best score, for the title (one small read each time it's shown).
   // The score to beat to make the world's top 10 (today's, on a daily run): fetched
   // as a run starts, so game over knows whether to ask for initials.
-  function fetchWorldCut(daily) {
+  function fetchWorldCut(daily, lava) {
     game.worldCut = 0;
     if (!Online.on) return;
-    Online.top(daily ? 'daily' : 'all', Runs.dailyCode().slice(6), 10).then((rows) => {
+    Online.top(lava ? (daily ? 'endless-daily' : 'endless') : daily ? 'daily' : 'all', Runs.dailyCode().slice(6), 10).then((rows) => {
       if (rows) game.worldCut = rows.length < 10 ? 0 : rows[rows.length - 1].score;
     }, () => {});
   }
@@ -2057,11 +2060,11 @@
         if (sel) ctx.drawImage(sprite('arrow', C64_CYCLE[Math.floor(game.time * 30) % C64_CYCLE.length], SHARED.bolt), OX + 24, OY + (6 + k * 2) * 8 + 1);
       }
     } else {
-      if (sb.tab === 'daily') centre('DAILY RUN ' + Runs.dailyCode().slice(6), 6, K.LGREEN);
+      if (isDailyTab(sb.tab)) centre((sb.tab === 'daily' ? 'DAILY RUN ' : 'ENDLESS DAILY ') + Runs.dailyCode().slice(6), 6, K.LGREEN);
       const top = scoresTop(sb);
       if (sb.loading) centre('LOADING...', 12, K.GREY);
       else if (sb.error) centre("COULDN'T REACH THE WORLD TABLE", 12, K.LRED);
-      else if (sb.rows && !sb.rows.length) centre(sb.tab === 'daily' ? 'NOBODY HAS PLAYED TODAY YET' : 'NO RUNS YET', 12, K.GREY);
+      else if (sb.rows && !sb.rows.length) centre(isDailyTab(sb.tab) ? 'NOBODY HAS PLAYED TODAY YET' : 'NO RUNS YET', 12, K.GREY);
       (sb.rows || []).forEach((e, k) => {
         const on = (game.onlineNames || []).includes(e.name); // playing right now: a star
         const line = pad(k + 1, 2).replace(/^0/, ' ') + '.' + (on ? '*' : ' ') + e.name.padEnd(3) + ' ' + pad(e.score, 6) + ' LV' + pad(e.level, 2) + ' ' + shortCode(e.code).padEnd(9);

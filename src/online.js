@@ -31,7 +31,8 @@
       }
     }
 
-    const collectionFor = (board, date) => (board === 'daily' ? 'daily-' + date : 'scores');
+    // The tables: all-time and daily, for normal runs and for endless (lava) runs.
+    const collectionFor = (board, date) => ({ daily: 'daily-' + date, endless: 'endless', 'endless-daily': 'endless-' + date }[board] || 'scores');
 
     // Firestore's typed values, both ways.
     const str = (v) => ({ stringValue: String(v) });
@@ -70,10 +71,12 @@
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields }),
       });
       const target = Number.isInteger(run.target) && run.target > 0 ? { target: int(run.target) } : {};
-      await post(`runs?documentId=${run.id}`, { ...head, replay: str(run.replay), track: str(run.track || ''), ...target });
+      const lava = run.mode === 'lava';
+      await post(`runs?documentId=${run.id}`, { ...head, replay: str(run.replay), track: str(run.track || ''), ...target, ...(lava ? { mode: str('lava') } : {}) });
       const row = { ...head, run: str(run.id) };
-      await post('scores', row);
-      if (run.code.startsWith('DAILY-')) await post(collectionFor('daily', run.code.slice(6)), row);
+      // endless runs have their own tables
+      await post(lava ? 'endless' : 'scores', row);
+      if (run.code.startsWith('DAILY-')) await post(collectionFor(lava ? 'endless-daily' : 'daily', run.code.slice(6)), row);
       return true;
     }
 
@@ -84,7 +87,7 @@
       const doc = await call(`${base}/runs/${id}?${key}`, { method: 'GET' });
       const f = plain(doc.fields);
       if (typeof f.replay !== 'string') return null;
-      return { ...clean({ ...f, run: id }), id, replay: f.replay, track: typeof f.track === 'string' ? f.track : '', target: Number(f.target) || 0 };
+      return { ...clean({ ...f, run: id }), id, replay: f.replay, track: typeof f.track === 'string' ? f.track : '', target: Number(f.target) || 0, mode: f.mode === 'lava' ? 'lava' : '' };
     }
 
     // The best runs on a board, without their replays.
@@ -113,7 +116,7 @@
       const query = {
         structuredQuery: {
           from: [{ collectionId: 'runs' }],
-          select: { fields: ['name', 'score', 'level', 'code', 'speeds', 'created'].map((fieldPath) => ({ fieldPath })) },
+          select: { fields: ['name', 'score', 'level', 'code', 'speeds', 'created', 'mode'].map((fieldPath) => ({ fieldPath })) },
           orderBy: [{ field: { fieldPath: 'created' }, direction: 'DESCENDING' }],
           limit,
         },
@@ -125,7 +128,7 @@
         .filter((r) => r && r.document && /\/runs\/[0-9]{12}$/.test(r.document.name))
         .map((r) => {
           const f = plain(r.document.fields), id = r.document.name.slice(-12);
-          return { ...clean({ ...f, run: id }), id, when: f.created ? Date.parse(f.created) : 0 };
+          return { ...clean({ ...f, run: id }), id, when: f.created ? Date.parse(f.created) : 0, mode: f.mode === 'lava' ? 'lava' : '' };
         });
     }
 
@@ -166,11 +169,11 @@
     }
 
     // The best score anyone has posted on one run code (and who), or null.
-    async function bestForCode(code) {
+    async function bestForCode(code, mode) {
       if (!on || !/^([2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}|DAILY-[0-9]{4}-[0-9]{2}-[0-9]{2})$/.test(code || '')) return null;
       const query = {
         structuredQuery: {
-          from: [{ collectionId: 'scores' }],
+          from: [{ collectionId: mode === 'lava' ? 'endless' : 'scores' }],
           select: { fields: ['name', 'score'].map((fieldPath) => ({ fieldPath })) },
           where: { fieldFilter: { field: { fieldPath: 'code' }, op: 'EQUAL', value: str(code) } },
           limit: 300,
