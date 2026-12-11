@@ -454,9 +454,9 @@
   }
   const LEVEL_ROWS = Level.FLOORS[0] - Level.FLOORS[Level.FLOORS.length - 1]; // 20: one level's climb
   const FLOOR_ROWS = Level.FLOORS[0] - Level.FLOORS[1];                       // 5: one floor
-  function loadLevel(n, seed, got) {
+  function loadLevel(n, seed, got, kind) {
     game.level = n;
-    game.lv = generateLevel(n, seed, game.run.rules);
+    game.lv = generateLevel(n, seed, game.run.rules, kind);
     game.scheme = SCHEMES[(n - 1) % SCHEMES.length];
     game.bolts = game.lv.bolts.map((b, i) => ({ ...b, got: !!(got && got[i]) }));
     game.bolts.forEach((b, i) => { if (b.got) triggerEffects(i, false); }); // a returning player's traps stay sprung
@@ -498,7 +498,7 @@
     if (game.level === here.k && game.lv.name) return;
     game.level = here.k;
     game.scheme = here.scheme;
-    Object.assign(game.lv, { name: here.lv.name, seed: here.lv.seed, sparkInterval: here.lv.sparkInterval, sparkSpeed: here.lv.sparkSpeed, maxSparks: here.lv.maxSparks });
+    Object.assign(game.lv, { name: here.lv.name, seed: here.lv.seed, sparkInterval: here.lv.sparkInterval, sparkSpeed: here.lv.sparkSpeed, maxSparks: here.lv.maxSparks, stones: here.lv.stones, stoneInterval: here.lv.stoneInterval, stoneSpeed: here.lv.stoneSpeed });
   }
   // Everything moves down a floor; the rows above come in at the top.
   function shiftEndless() {
@@ -513,6 +513,7 @@
     for (const L of e.levels) L.off += d;
     e.levels = e.levels.filter((L) => L.off + Level.FLOORS[Level.FLOORS.length - 1] < H); // gone below
     for (const q of game.sparks) q.y += px;
+    for (const q of game.stones || []) q.y += px;
     for (const q of game.warnings) q.y += px;
     for (const q of game.particles) q.y += px;
     player.y += px;
@@ -656,6 +657,33 @@
     sound.song('start');
   }
 
+  // A bonus stage: no dangers, lots of bolts and a clock. All the bolts before the
+  // time runs out: a big bonus and a life. Falling, or the time running out, just
+  // ends it: no life is lost on a bonus stage.
+  const BONUS_TIME = 30;
+  function startBonus(n) {
+    game.levelFrame0 = game.record ? game.record.frames.length : game.replay ? game.replay.i : 0;
+    loadLevel(n, Runs.levelSeed(game.run.seed, 5000 + n), null, 'bonus');
+    game.rng = seededRandom(game.lv.seed ^ 0x5eed);
+    game.bonusStage = { time: BONUS_TIME, result: null };
+    spawnPlayer(true);
+    game.state = 'intro';
+    game.timer = 2;
+    sound.song('start');
+  }
+  function endBonus(allBolts) {
+    const b = game.bonusStage;
+    b.result = allBolts ? 'clear' : 'time';
+    game.state = 'clear';
+    game.timer = 2.6;
+    game.clearClock = 0;
+    game.bonus = allBolts ? 1000 + Math.ceil(b.time) * 50 : 0;
+    if (game.bonus) addScore(game.bonus);
+    if (allBolts) giveLife();
+    sound.silence();
+    sound.song('clear');
+  }
+
   function spawnPlayer(arriving) {
     const s = game.lv.start;
     for (const k of Object.keys(player)) delete player[k];
@@ -668,6 +696,8 @@
       return { dx: sx, dy: sy, arc: (Math.random() - 0.5) * 50 };
     });
     game.sparks = [];
+    game.stones = [];
+    game.stoneTimer = (game.lv.stoneInterval || 4) / 2;
     game.warnings = [];
     game.sparkTimer = game.lv.sparkInterval;
     game.graceTimer = 3;
@@ -713,6 +743,7 @@
     }
     game.startGhost = game.ghost;
     game.paused = false;
+    game.bonusStage = null;
     sound.stop();
     loadTurn(0);
     startLevel(1, null);
@@ -1707,6 +1738,11 @@
     if (game.endless) updateEndless(dt);
 
     collectBolts();
+    if (game.bonusStage) {
+      game.bonusStage.time -= dt;
+      if (game.bolts.every((b) => b.got)) { endBonus(true); return; }
+      if (game.bonusStage.time <= 0) { game.bonusStage.time = 0; endBonus(false); return; }
+    }
     if (!game.endless && game.bolts.every((b) => b.got)) { levelCleared(); return; }
 
     // Lifts move 2px a step and turn at the ends, carrying anyone climbing them.
@@ -1756,9 +1792,11 @@
         : { side, x: side < 0 ? 4 : SCREEN_W - 4, y, t: 0.8 });
       sound.sfx('warn');
     }
+    updateStones(dt, lv);
     for (const w of game.warnings) {
       w.t -= dt;
       if (w.t > 0) continue;
+      if (w.stone) { game.stones.push({ x: w.x, y: 14, mode: 'fall', v: lv.stoneSpeed * pace(), spin: 0 }); sound.sfx('clank'); continue; }
       const v = lv.sparkSpeed * pace();
       game.sparks.push(w.side
         ? { x: w.side < 0 ? -4 : SCREEN_W + 4, y: w.y, vx: -w.side * v, vy: 0, mode: 'drift' }
@@ -1807,6 +1845,40 @@
       if (overlapsPlayer(s.x, s.y, 2, 2)) die();
     }
     game.sparks = game.sparks.filter((s) => s.x > -20 && s.x < SCREEN_W + 20 && s.y > 0 && s.y < SCREEN_H + 20);
+  }
+
+  // Falling stones (a rules-3 style, in place of bullets): one drops from the top
+  // (after a warning arrow) somewhere away from the robot, falls onto a girder,
+  // rolls off one way or the other, falls again onto the next, and so on down, like
+  // a ball through pegs. Rolling along the floor at foot height, it can be jumped.
+  function updateStones(dt, lv) {
+    if (!game.stones) game.stones = [];
+    if (lv.stones) {
+      game.stoneTimer -= dt;
+      if (game.stoneTimer <= 0 && game.graceTimer <= 0) {
+        game.stoneTimer = lv.stoneInterval / pace();
+        let x = 12 + Math.floor(game.rng() * (SCREEN_W - 24));
+        if (Math.abs(x - player.x) < 40) x = (x + SCREEN_W / 2) % (SCREEN_W - 24) + 12;
+        game.warnings.push({ side: 0, x, y: 20, t: 0.8, stone: true });
+        sound.sfx('warn');
+      }
+    }
+    const col = (x) => Math.floor(x / TILE);
+    for (const st of game.stones) {
+      if (st.mode === 'fall') {
+        const y0 = st.y;
+        st.y += st.v * 1.5 * dt;
+        for (let r = Math.max(0, Math.ceil(y0 / TILE)); r * TILE <= st.y && r < H; r++) {
+          if (solidAt(col(st.x), r)) { st.y = r * TILE; st.mode = 'roll'; st.vx = (game.rng() < 0.5 ? -1 : 1) * st.v; sound.sfx('clank'); break; }
+        }
+      } else {
+        st.x += st.vx * dt;
+        st.spin += Math.abs(st.vx) * dt;
+        if (!solidAt(col(st.x), st.y / TILE)) st.mode = 'fall'; // off the end: down to the next one
+      }
+      if (overlapsPlayer(st.x, st.y - 3, 3, 3)) die();
+    }
+    game.stones = game.stones.filter((st) => st.x > -8 && st.x < SCREEN_W + 8 && st.y < SCREEN_H + 8);
   }
 
   // A spark lets fly along its line (row or column) towards where the robot is.
@@ -1944,8 +2016,9 @@
         updatePlayer({});
         collectBolts(); // falling to its death through a bolt still collects it
         // and catching the level's last bolt on the way down wins the level: no life lost
-        if (!game.endless && player.state === 'tumble' && game.bolts.every((b) => b.got)) { levelCleared(); break; }
+        if (!game.endless && player.state === 'tumble' && game.bolts.every((b) => b.got)) { if (game.bonusStage) endBonus(true); else levelCleared(); break; }
         game.timer -= dt;
+        if (game.timer <= 0 && game.bonusStage) { endBonus(false); break; } // a fall ends the bonus stage, nothing more
         if (game.timer <= 0) {
           game.lives -= 1;
           saveTurn();
@@ -1977,7 +2050,13 @@
           const at = k * stagger + flight; // the frame this part sat down when it was built
           if (before >= at && now < at) sound.sfx('clank');
         }
-        if (game.timer <= 0) startLevel(game.level + 1, null);
+        if (game.timer <= 0) {
+          // rules 3: after every fifth level, a bonus stage before the next one
+          const n = game.level;
+          if (game.bonusStage) { game.bonusStage = null; startLevel(n + 1, null); }
+          else if (game.run.rules >= 3 && !game.endless && n % 5 === 0) startBonus(n);
+          else startLevel(n + 1, null);
+        }
         break;
       }
       case 'over':
@@ -2123,7 +2202,7 @@
   // moment of play, shown while it's on the same level as you.
   function drawGhost() {
     const gh = game.ghost;
-    if (!gh || game.replay || !game.record || !['play', 'dying'].includes(game.state)) return;
+    if (!gh || game.replay || !game.record || game.bonusStage || !['play', 'dying'].includes(game.state)) return;
     const start = gh.starts[game.level];
     if (start === undefined) return; // it never got this far
     const i = start + (game.record.frames.length - game.levelFrame0) - 1;
@@ -2240,12 +2319,20 @@
     for (const w of game.warnings) {
       if (Math.floor(w.t * 10) % 2) continue;
       if (w.side) text(ctx, w.side < 0 ? '>' : '<', w.side < 0 ? OX : OX + SCREEN_W - 8, SY(w.y - 4), K.LRED);
-      else text(ctx, 'V', S(w.x - 4), OY + 16, K.LRED);
+      else text(ctx, 'V', S(w.x - 4), OY + 16, w.stone ? K.LGREY : K.LRED);
     }
     ctx.save();
     ctx.beginPath();
     ctx.rect(OX, OY, SCREEN_W, SCREEN_H);
     ctx.clip();
+    // stones: a lumpy grey rock, its highlight turning as it rolls
+    for (const st of game.stones || []) {
+      const x = S(st.x - 3), y = SY(st.y - 6);
+      ctx.fillStyle = C64[K.GREY]; ctx.fillRect(x + 1, y, 4, 6); ctx.fillRect(x, y + 1, 6, 4);
+      ctx.fillStyle = C64[K.DGREY]; ctx.fillRect(x + 1, y + 4, 4, 2);
+      const k = Math.floor(st.spin / 3) % 4, hx = [1, 3, 3, 1][k], hy = [1, 1, 3, 3][k];
+      ctx.fillStyle = C64[K.LGREY]; ctx.fillRect(x + hx, y + hy, 2, 1);
+    }
     for (const s of game.sparks) {
       const f = Math.floor(game.time * 20) % 2 ? 'spark1' : 'spark2';
       // a muzzle flash as it fires, then red-hot while it's a shot
@@ -2282,8 +2369,11 @@
     else text(ctx, 'LEVEL ' + pad(game.level, 2), OX + 31 * 8, OY, K.YELLOW);
     const left = game.bolts.filter((b) => !b.got).length;
     if (!game.endless) text(ctx, 'BOLTS ' + pad(left, 2), OX, OY + 8, K.CYAN);
+
     // the level's name, in the middle of the second line (blinking REPLAY when watching)
-    const mid = game.replay && !game.replay.resume && Math.floor(game.time * 2) % 2 === 0 ? 'REPLAY' : game.lv.name;
+    // (on a bonus stage, the clock instead of the level's name)
+    const clock = game.bonusStage ? 'BONUS  TIME ' + pad(Math.ceil(game.bonusStage.time), 2) : null;
+    const mid = game.replay && !game.replay.resume && Math.floor(game.time * 2) % 2 === 0 ? 'REPLAY' : clock || game.lv.name;
     const beat = game.hiFlash > 0, extra = beat || game.lifeFlash > 0;
     const shown = beat ? (Math.floor(game.time * 3) % 2 ? 'NEW HIGH SCORE!' : '+1 LIFE!') : extra ? 'EXTRA LIFE!' : mid;
     text(ctx, shown, OX + Math.floor((10 + 33) / 2 - shown.length / 2) * 8, OY + 8, extra ? BANNER[Math.floor(game.time * 12) % BANNER.length] : mid === 'REPLAY' ? K.YELLOW : K.ORANGE);
@@ -2808,16 +2898,22 @@
           centre(touch ? 'II: PAUSE' : 'DOWN: CROUCH   P: PAUSE', 18, K.LBLUE);
         }
         if (game.players.length > 1) centre('PLAYER #' + (game.cur + 1), 10, myLook().body);
-        centre(game.endless ? game.endless.hazard.intro : 'LEVEL ' + game.level, 11, K.YELLOW);
-        centre(game.lv.name, 12, K.ORANGE);
+        centre(game.endless ? game.endless.hazard.intro : game.bonusStage ? 'BONUS STAGE!  ' + BONUS_TIME + ' SECONDS' : 'LEVEL ' + game.level, 11, K.YELLOW);
+        centre(game.bonusStage ? 'GET EVERY BOLT FOR AN EXTRA LIFE' : game.lv.name, 12, K.ORANGE);
         centre(game.run.daily ? 'DAILY RUN ' + game.run.code.slice(6) : 'RUN ' + game.run.code, 15, K.GREY);
         centre('GET READY', 13, Math.floor(game.time * 4) % 2 ? K.WHITE : K.LGREY);
         if (game.ghost && !game.replay) { centre('GHOST: ' + game.ghost.name + ' ' + pad(game.ghost.score, 6), 16, K.LGREY); }
         break;
       case 'clear':
         box([11, 13]);
-        centre('LEVEL CLEAR!', 11, K.YELLOW);
-        centre('BONUS ' + game.bonus, 13, K.WHITE);
+        if (game.bonusStage) {
+          const allBolts = game.bonusStage.result === 'clear';
+          centre(allBolts ? 'EVERY BOLT!' : "TIME'S UP", 11, K.YELLOW);
+          centre(allBolts ? 'BONUS ' + game.bonus + '  +1 LIFE' : 'ON TO LEVEL ' + (game.level + 1), 13, K.WHITE);
+        } else {
+          centre('LEVEL CLEAR!', 11, K.YELLOW);
+          centre('BONUS ' + game.bonus, 13, K.WHITE);
+        }
         break;
       case 'replayEnd':
         box([11, 12]);

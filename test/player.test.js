@@ -357,3 +357,20 @@ test('a moving ladder is caught by walking into it, jumping into it or falling p
   assert.strictEqual(faller.state, 'climb', 'caught while falling');
   assert.strictEqual(faller.ladder, lift);
 });
+
+test('rules 3: a hill in the floor is walked up and down, one row a tile', () => {
+  const W = 40, TILE = 8;
+  // the floor at row 15, bent up a row over columns 12..17
+  const solid = (c, r) => c >= 0 && c < W && ((r === 15 && (c < 12 || c > 17)) || (r === 14 && c >= 12 && c <= 17) || r === 24);
+  const env = { TILE, W, H: 25, speed: 4, ladders: [], solid, rules: 3 };
+  const p = P.create(80, 120, 1);
+  const ys = [];
+  for (let i = 0; i < 4 * 20; i++) { P.update(p, { right: true }, env); ys.push(p.y); }
+  assert.ok(ys.includes(112), 'walked up onto the hill');
+  assert.strictEqual(p.y, 120, 'and down the other side');
+  assert.ok(p.state === 'walk' || p.state === 'stand', 'without falling: ' + p.state);
+  // under rules 2 the same hill is a wall to jump onto, not a slope
+  const q = P.create(80, 120, 1);
+  for (let i = 0; i < 4 * 20; i++) P.update(q, { right: true }, { ...env, rules: 2 });
+  assert.ok(!q.y || q.y !== 112);
+});

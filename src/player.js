@@ -411,6 +411,12 @@
     p.walkPhase ^= 1;
     p.state = 'walk';
     ev.push('step');
+    // rules 3: hills. A girder one row up under the leading foot is walked up onto,
+    // one row down is walked down to, instead of a fall.
+    if (env.rules === undefined || env.rules >= 3) {
+      if (supported(env, p.x, p.y - env.TILE) && !(env.solid(Math.floor(p.x / env.TILE), p.y / env.TILE - 2))) p.y -= env.TILE;
+      else if (!supported(env, p.x, p.y) && supported(env, p.x, p.y + env.TILE)) p.y += env.TILE;
+    }
     if (!supported(env, p.x, p.y)) {
       const lift = liftAt(env, p.x, p.y); // walked off onto a moving ladder: hold on
       if (lift) grabLift(p, lift, env, ev); else startFall(p);

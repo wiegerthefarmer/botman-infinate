@@ -34,9 +34,13 @@
   // replays and ghosts) recorded before a change still play back exactly.
   //   1: styles rotate by level number, few break-away floors, busier sparks.
   //   2: styles from the seed, break-away floors from level 1, sparks spaced out.
-  const RULES = 2;
-  function difficulty(level, seed = seedFor(level), rules = RULES) {
+  //   3: a danger budget shared by every hazard, new styles (falling stones,
+  //      ladders in pieces, roomy levels with hills), bonus stages.
+  const RULES = 3;
+  function difficulty(level, seed = seedFor(level), rules = RULES, kind) {
+    if (kind === 'bonus') return difficultyBonus(level);
     if (rules < 2) return difficultyV1(level);
+    if (rules >= 3) return difficultyV3(level, seed);
     const pickRnd = mulberry32(seed ^ 0x5717e);
     const style = level === 1 ? 'classic' : STYLES[Math.floor(pickRnd() * STYLES.length)];
     const extra = Math.floor((level - 1) / STYLES.length); // every five levels adds more
@@ -62,6 +66,57 @@
       // Sparks drift in, then turn and dive at the player when lined up, 1.5x faster.
       sparkSpeed: Math.min(28 + level * 2, 60), // pixels per second, before turning
       maxSparks: Math.min(1 + Math.floor((level - 1) / 5), 3),
+    };
+  }
+
+  // Rules 3. Every level has a danger budget that grows slowly with the level;
+  // its style spends some of it (a lift shaft, falling stones, chains), crawlers
+  // take some, and what's left sets how often bullets (or stones) come and how many
+  // at once. So a level with moving ladders has fewer crawlers and calmer bullets,
+  // and the whole game eases in before it gets hard.
+  const STYLES3 = ['classic', 'ledges', 'chains', 'lifts', 'traps', 'stones', 'pieces', 'roomy'];
+  const GENTLE = ['classic', 'ledges', 'traps', 'pieces', 'roomy'];
+  function difficultyV3(level, seed) {
+    const rnd = mulberry32(seed ^ 0x5717e);
+    const pool = level === 1 ? ['classic'] : level <= 3 ? GENTLE : STYLES3;
+    const style = pool[Math.floor(rnd() * pool.length)];
+    const budget = 2 + level * 0.8;
+    const cost = { lifts: 2, stones: 1.5, chains: 1, traps: 1 }[style] || 0;
+    let left = Math.max(0, budget - cost);
+    let crawlers = Math.min(4, Math.max(0, Math.floor((left - 2.5) / 2.5)));
+    if (style === 'roomy') crawlers = Math.min(crawlers, 1);
+    left -= crawlers * 1.5;
+    const hazard = Math.max(0, left); // what's left: bullets, or stones
+    return {
+      style, rules: 3, budget,
+      ledges: style === 'ledges' ? 5 : level >= 2 && style !== 'roomy' ? 1 : 0,
+      chains: style === 'chains' ? 3 : level >= 4 && style !== 'roomy' ? 1 : 0,
+      poles: style === 'chains' ? 2 : level >= 7 ? 1 : 0,
+      longLadders: style === 'chains' || level >= 6 ? 1 : 0,
+      traps: (style === 'traps' ? 4 : 2) + Math.min(2, Math.floor(level / 8)),
+      bridges: style === 'traps' ? 1 : 0,
+      lifts: style === 'lifts',
+      pieces: style === 'pieces' ? 3 : level >= 6 && rnd() < 0.3 ? 1 : 0, // ladders in pieces
+      hills: style === 'roomy' ? 3 : 0,                                     // slanted girders
+      maxGapsPerFloor: style === 'roomy' ? 1 : Math.min(1 + Math.ceil(level / 3), 4),
+      laddersPerFloor: style === 'roomy' || level > 3 ? 1 : 2,
+      bolts: (style === 'roomy' ? 6 : 8) + Math.min(level, 10),
+      crawlers,
+      crawlerSpeed: Math.min(16 + level * 1.5, 36),
+      stones: style === 'stones',
+      sparkInterval: Math.max(2.5, 7.5 - hazard * 0.45), // seconds between new bullets
+      sparkSpeed: Math.min(26 + level * 1.8, 58),
+      maxSparks: style === 'stones' ? 0 : Math.min(3, 1 + Math.floor(Math.max(0, hazard - 3) / 3)),
+      stoneInterval: Math.max(1.4, 4.2 - hazard * 0.25), // seconds between falling stones
+      stoneSpeed: Math.min(30 + level * 1.5, 55),
+    };
+  }
+  // A bonus stage: no dangers, lots of bolts, against the clock.
+  function difficultyBonus(level) {
+    return {
+      style: 'bonus', rules: 3, ledges: 3, chains: 1, poles: 1, longLadders: 1, traps: 0, bridges: 0, lifts: false,
+      pieces: 1, hills: 1, maxGapsPerFloor: 2, laddersPerFloor: 2, bolts: 16, crawlers: 0, crawlerSpeed: 0,
+      stones: false, sparkInterval: 999, sparkSpeed: 0, maxSparks: 0, stoneInterval: 999, stoneSpeed: 0,
     };
   }
 
@@ -98,9 +153,13 @@
     ledges: ['STEP RIGHT UP', 'LEDGE END', 'MIND THE STEP', 'SHELF LIFE', 'UP A NOTCH', 'STAIRWAY', 'STEPPING OUT', 'HOP, SKIP, JUMP'],
     chains: ['CHAIN REACTION', 'HANG IN THERE', 'LINK UP', 'SWING SHIFT', 'POLE POSITION', 'HAND OVER HAND', 'SLIDE RULE', 'CHAIN GANG'],
     lifts: ['GOING UP', 'UPS AND DOWNS', 'LIFT OFF', 'ELEVATOR PITCH', 'RUSH HOUR', 'MIND THE DOORS', 'FLOOR SHOW', 'HIGH RISE'],
+    stones: ['ROCK AND ROLL', 'STONE ME', 'ROCKFALL', 'HARD HAT ZONE', 'FALLING BITS', 'PLINK PLONK', 'LOOK UP!', 'LOOSE GRAVEL'],
+    pieces: ['PIECEWORK', 'BIT BY BIT', 'HALFWAY HOUSE', 'MIX AND MATCH', 'ODDS AND ENDS', 'STEP BY STEP', 'ZIG ZAG', 'PATCHWORK'],
+    roomy: ['OPEN PLAN', 'ROOM TO BREATHE', 'UPHILL', 'HILL STREET', 'ROLLING HILLS', 'SLOPES', 'FRESH AIR', 'WIDE OPEN'],
     traps: ['MIND THE GAP', 'NOW YOU SEE IT', 'BOOBY TRAPS', 'TRAPDOOR TANGO', 'LOOSE BOLTS', 'FALSE FLOOR', 'SPRUNG!', 'WATCH YOUR STEP'],
   };
   function levelName(level, seed, style) {
+    if (style === 'bonus') return 'BONUS STAGE';
     if (level === 1) return 'FIRST SHIFT';
     const rnd = mulberry32(seed ^ 0x4e414d45);
     const pick = (a) => a[Math.floor(rnd() * a.length)];
@@ -108,10 +167,10 @@
     return pick(NAME_PARTS.adj) + ' ' + pick(NAME_PARTS.noun);
   }
 
-  function build(level, seed, rules) {
+  function build(level, seed, rules, kind) {
     const rnd = mulberry32(seed);
     const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
-    const d = difficulty(level, seed, rules);
+    const d = difficulty(level, seed, rules, kind);
 
     const solid = Array.from({ length: H }, () => new Array(W).fill(false));
     for (const r of FLOORS) for (let x = 0; x < W; x++) solid[r][x] = true;
@@ -147,6 +206,32 @@
       }
     }
 
+    // Hills (rules 3): a stretch of floor bent up into a little slanted rise, one
+    // row a tile, that the robot walks up and down.
+    const hillTiles = [];
+    for (let n = 0; n < (d.hills || 0); n++) {
+      for (let tries = 0; tries < 80; tries++) {
+        const i = ri(1, FLOORS.length - 2), r = FLOORS[i]; // never the bottom floor
+        const h = ri(1, 2), p = ri(3, 6), w = 2 * h + p;
+        const x0 = ri(3, W - 3 - w);
+        let ok = true;
+        for (let x = x0 - 2; x < x0 + w + 2; x++) {
+          if (!solid[r][x]) ok = false;
+          for (let rr = r - h - 3; rr < r; rr++) if (solid[rr] && solid[rr][x]) ok = false;
+          if (shaft && x >= shaft.from - 1 && x <= shaft.to + 1) ok = false;
+          if (hillTiles.some((t) => Math.abs(t.c - x) < 2 && Math.abs(t.r - r) < 4)) ok = false;
+        }
+        if (!ok) continue;
+        for (let k = 0; k < w; k++) {
+          const x = x0 + k, up = Math.min(k + 1, h, w - k);
+          solid[r][x] = false;
+          solid[r - up][x] = true;
+          hillTiles.push({ r: r - up, c: x });
+        }
+        break;
+      }
+    }
+
     // Ladders join each floor to the one above. Never stack two ladders in one
     // column, and keep ladders in the same span apart.
     const ladders = [];
@@ -165,6 +250,31 @@
       for (const c of placed) {
         ladders.push({ x: c, top, bottom });
         usedCols.add(c);
+      }
+    }
+
+    // Ladders in pieces (rules 3): one floor to the next in two short ladders, the
+    // first up to a little girder part way, the second a few steps along.
+    const pieceLedges = [];
+    for (let n = 0; n < (d.pieces || 0); n++) {
+      for (let tries = 0; tries < 200; tries++) {
+        const i = ri(0, FLOORS.length - 2);
+        const bottom = FLOORS[i], top = FLOORS[i + 1], mid = bottom - ri(2, 3);
+        const c1 = ri(3, W - 4), c2 = c1 + (rnd() < 0.5 ? -1 : 1) * ri(3, 5);
+        if (c2 < 2 || c2 > W - 3) continue;
+        const a = Math.min(c1, c2) - 1, b = Math.max(c1, c2) + 1;
+        if (!solid[bottom][c1] || !solid[top][c2] || !solid[top][c2 - 1] || !solid[top][c2 + 1]) continue;
+        if ([...usedCols].some((u) => Math.abs(u - c1) < 3 || Math.abs(u - c2) < 3)) continue;
+        let clear = true;
+        for (let x = a - 1; x <= b + 1; x++) for (let rr = mid - 2; rr <= mid + 1; rr++) if (solid[rr][x]) clear = false;
+        if (shaft && b >= shaft.from - 1 && a <= shaft.to + 1) clear = false;
+        if (!clear) continue;
+        for (let x = a; x <= b; x++) solid[mid][x] = true;
+        ladders.push({ x: c1, top: mid, bottom });
+        ladders.push({ x: c2, top, bottom: mid });
+        usedCols.add(c1); usedCols.add(c2);
+        pieceLedges.push({ row: mid, from: a, to: b });
+        break;
       }
     }
 
@@ -244,7 +354,8 @@
     const start = { x: rnd() < 0.5 ? 2 : W - 3, row: FLOORS[0] };
 
     // Bolts sit one tile above a solid girder tile: on floors or ledges.
-    const standRows = [...new Set([...FLOORS, ...ledges.map((l) => l.row)])];
+    ledges.push(...pieceLedges);
+    const standRows = [...new Set([...FLOORS, ...ledges.map((l) => l.row), ...hillTiles.map((t) => t.r)])];
     const bolts = [];
     const taken = new Set();
     for (let tries = 0; tries < 3000 && bolts.length < d.bolts; tries++) {
@@ -340,6 +451,7 @@
       sparkInterval: d.sparkInterval,
       sparkSpeed: d.sparkSpeed,
       maxSparks: d.maxSparks,
+      ...(d.rules >= 3 ? { rules: 3, stones: d.stones, stoneInterval: d.stoneInterval, stoneSpeed: d.stoneSpeed, bonus: d.style === 'bonus' } : {}),
     };
   }
 
@@ -451,10 +563,11 @@
     return true;
   }
 
-  function generateLevel(level, seed, rules = RULES) {
+  // kind 'bonus': a bonus stage (rules 3).
+  function generateLevel(level, seed, rules = RULES, kind) {
     let s = seed === undefined ? seedFor(level) : seed >>> 0;
     for (let attempt = 0; attempt < 50; attempt++) {
-      const lv = build(level, s, rules);
+      const lv = build(level, s, rules, kind);
       if (validate(lv)) return lv;
       s = (s + 0x9e3779b9) >>> 0;
     }

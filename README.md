@@ -132,6 +132,13 @@ of girder that drops when its bolt is taken) turn up from the first level:
 - **ledges:** short girders between the floors.
 - **chains:** chains, poles, and ladders that run through a floor.
 - **lifts:** a shaft with moving ladders.
+- **stones:** no bullets; instead stones drop from the top (after a grey warning
+  arrow), land on a girder, roll off one way or the other and drop to the next,
+  like a ball through pegs. Rolling along a floor, they can be jumped.
+- **pieces:** ladders in pieces: up a short ladder to a little girder part way, a
+  few steps along, then up the next.
+- **roomy:** fewer girders and bolts and more open space, with hills: stretches of
+  floor that rise a row or two, which the robot walks up and down.
 - **traps:** some bolts are booby-trapped, so collecting one drops a nearby stretch
   of girder, and others build a bridge across a gap.
 
@@ -207,10 +214,19 @@ text) and **delete** it.
   twinkle on a level's last bolt. Endless keeps quiet, so you can concentrate.
 - **C64 touches:** a hard landing shakes the screen up and down, as the fine-scroll
   register did. The first few runs show the controls on the level's opening.
+- **Easing in:** every level has a danger budget that grows slowly with the level.
+  Its style spends some (a lift shaft or falling stones cost the most), crawlers
+  take some, and what's left sets how often bullets come and how many at once. So
+  early levels have no crawlers and one bullet every five or six seconds, and a
+  level with moving ladders or stones is calmer in other ways.
+- **Bonus stages:** after every fifth level, a bonus stage: no dangers, sixteen
+  bolts and 30 seconds. Every bolt in time: a big bonus and an extra life. Falling
+  or running out of time just ends it; no life is lost.
 - **Rules versions:** every run remembers which version of the game's rules it was
   played under, so a run recorded before a change (and its replay and ghost) still
   plays back exactly, and racing it uses its rules. Runs from before versions were
-  kept count as rules 1; new runs are rules 2.
+  kept count as rules 1; rules 2 brought the calmer sparks; new runs are rules 3
+  (the danger budget, the new styles and bonus stages).
 - **Sparks:** they ease in (one at a time to level 5, two to level 10, about seven
   seconds apart at first, closing to two and a half by level 15), never
   appear right beside the robot, and always fire when the robot crosses their line,
