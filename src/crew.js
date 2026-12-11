@@ -239,21 +239,9 @@
   }
 
   // Little pictures of the upgrades, 8 pixels square, lit when fitted.
-  function shieldIcon(x, y, on, flash) {
-    const c = on ? (flash ? K.WHITE : K.LBLUE) : K.DGREY;
-    rect(c, x + 1, y, 6, 1); rect(c, x, y + 1, 8, 4); rect(c, x + 1, y + 5, 6, 1); rect(c, x + 2, y + 6, 4, 1); rect(c, x + 3, y + 7, 2, 1);
-    if (on) rect(K.CYAN, x + 2, y + 2, 2, 2);
-  }
-  function bootIcon(x, y, level) {
-    const c = level ? [K.ORANGE, K.LRED, K.YELLOW][Math.min(level, 3) - 1] : K.DGREY;
-    rect(c, x + 2, y, 3, 5); rect(c, x + 1, y + 5, 7, 2); rect(level ? K.GREY : K.BLACK, x + 1, y + 7, 7, 1);
-  }
-  function rotorIcon(x, y, level, t) {
-    const c = level ? K.LGREY : K.DGREY;
-    const span = level && Math.floor(t * 8) % 2 ? 3 : 4;
-    rect(level ? K.CYAN : K.DGREY, x + 4 - span, y + 1, span * 2, 1);
-    rect(c, x + 3, y + 2, 2, 4); rect(c, x + 2, y + 6, 4, 2);
-  }
+  const shieldIcon = (x, y, on, flash) => root.Gfx.kitIcon(ctx, 'shield', Math.round(x), Math.round(y), { level: on ? 1 : 0, flash });
+  const bootIcon = (x, y, level) => root.Gfx.kitIcon(ctx, 'boots', Math.round(x), Math.round(y), { level });
+  const rotorIcon = (x, y, level, t) => root.Gfx.kitIcon(ctx, 'rotor', Math.round(x), Math.round(y), { level, spin: Math.floor(t * 8) % 2 ? 3 : 4 });
   // numbers: 'below' each icon, or false for icons alone
   function kitIcons(x, y, kit, t, numbers) {
     const slots = [

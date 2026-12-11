@@ -294,6 +294,24 @@
     return c;
   }
 
+  // The upgrades as little pictures, 8 pixels square: 'shield', 'boots' or
+  // 'rotor'. level 0 draws one greyed out; boots are coloured by their level.
+  function kitIcon(g, kind, x, y, { level = 1, flash = false, spin = 4 } = {}) {
+    const r = (c, rx, ry, w, h) => { g.fillStyle = C64[c]; g.fillRect(x + rx, y + ry, w, h); };
+    if (kind === 'shield') {
+      const c = level ? (flash ? WHITE : LBLUE) : DGREY;
+      r(c, 1, 0, 6, 1); r(c, 0, 1, 8, 4); r(c, 1, 5, 6, 1); r(c, 2, 6, 4, 1); r(c, 3, 7, 2, 1);
+      if (level) r(CYAN, 2, 2, 2, 2);
+    } else if (kind === 'boots') {
+      const c = level ? [ORANGE, LRED, YELLOW][Math.min(level, 3) - 1] : DGREY;
+      r(c, 2, 0, 3, 5); r(c, 1, 5, 7, 2); r(level ? GREY : BLACK, 1, 7, 7, 1);
+    } else {
+      const c = level ? LGREY : DGREY, span = level ? spin : 4;
+      r(level ? CYAN : DGREY, 4 - span, 1, span * 2, 1);
+      r(c, 3, 2, 2, 4); r(c, 2, 6, 4, 2);
+    }
+  }
+
   // ---------------------------------------------------------------- character tiles
   // 4 double-wide pixels by 8 rows, like multicolor characters.
   const TILES = {
@@ -334,7 +352,7 @@
   }
 
   root.Gfx = {
-    outline,
+    outline, kitIcon,
     C64, FONT, ART, SHARED, SCHEMES, LOOKS, text, sprite, tile,
     colour: { BLACK, WHITE, RED, CYAN, PURPLE, GREEN, BLUE, YELLOW, ORANGE, BROWN, LRED, DGREY, GREY, LGREEN, LBLUE, LGREY },
   };
