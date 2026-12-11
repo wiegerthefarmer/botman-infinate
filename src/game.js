@@ -836,13 +836,18 @@
   const PRACTICE_PAUSE = ['RESUME', 'RESTART PRACTICE', 'BACK TO PRACTICE'];
   const TITLE_PAUSE = ['RESUME', 'RESET THE C64'];
   const pauseItems = () => (game.state === 'title' ? TITLE_PAUSE : game.practice ? PRACTICE_PAUSE : RUN_PAUSE);
+  // The pause menu's rows are a row and a half apart, so they're easy to tell
+  // apart (and to tap): item i's text sits at row pauseRow(i).
+  const PAUSE_TOP = 12, PAUSE_STEP = 1.5;
+  const pauseRow = (i) => PAUSE_TOP + i * PAUSE_STEP;
   function updatePauseMenu() {
     const items = pauseItems();
     let pick = -1;
     if (click) {
       delete pressed.Enter;
-      const row = clickRow();
-      if (row >= 12 && row < 12 + items.length) pick = row - 12;
+      // each item's tap area runs from just above its text to the next item's
+      const i = Math.floor((click.y - (PAUSE_TOP * 8 - 2)) / (PAUSE_STEP * 8));
+      if (i >= 0 && i < items.length) pick = i;
     }
     const n = items.length;
     if (hit('ArrowUp', 'KeyW')) { game.pauseSel = (game.pauseSel + n - 1) % n; sound.sfx('climb', 67); }
@@ -3780,10 +3785,15 @@
       centre(message, 24, K.YELLOW);
     }
 
-    const box = (rows, wide) => {
+    const box = (rows, wide, frame) => {
       ctx.fillStyle = C64[K.BLACK];
-      const w = wide ? 256 : 192;
-      ctx.fillRect(OX + (SCREEN_W - w) / 2, OY + rows[0] * 8 - 4, w, (rows[1] - rows[0] + 1) * 8 + 8);
+      const w = wide ? 256 : 192, x = OX + (SCREEN_W - w) / 2, y = OY + rows[0] * 8 - 4, h = (rows[1] - rows[0] + 1) * 8 + 8;
+      ctx.fillRect(x, y, w, h);
+      if (frame === undefined) return;
+      // a two-pixel border, a pixel in from the edge, like a C64 window
+      ctx.fillStyle = C64[frame];
+      ctx.fillRect(x + 1, y + 1, w - 2, 2); ctx.fillRect(x + 1, y + h - 3, w - 2, 2);
+      ctx.fillRect(x + 1, y + 1, 2, h - 2); ctx.fillRect(x + w - 3, y + 1, 2, h - 2);
     };
     switch (game.state) {
       case 'intro':
@@ -3847,17 +3857,18 @@
       centre('P: RESUME   LEFT/RIGHT: SPEED', 19, K.GREY);
     }
     if (game.paused && (game.state === 'play' || game.state === 'title')) {
-      const items = pauseItems(), last = 12 + items.length;
-      box([10, last + 1 + (game.run && game.state === 'play' ? 1 : 0)]);
+      const items = pauseItems(), last = pauseRow(items.length - 1) + 2;
+      const code = game.state === 'play' && game.run;
+      box([9.5, last + (code ? 1.5 : 0) + 0.5], true, K.LBLUE);
       centre('PAUSED', 10, K.WHITE);
       items.forEach((label, i) => {
-        const row = 12 + i;
+        const row = pauseRow(i);
         const sel = game.pauseSel === i;
         const str = (sel ? '> ' : '  ') + label + '  ';
         centre(str, row, sel ? K.YELLOW : K.GREY);
       });
-      centre('UP/DOWN: CHOOSE  FIRE: PICK', last, K.DGREY);
-      if (game.state === 'play' && game.run) centre(game.run.daily ? 'DAILY RUN ' + game.run.code.slice(6) : 'RUN ' + game.run.code, last + 1, K.GREY);
+      centre(document.body.classList.contains('touch') ? 'TAP TO PICK' : 'UP/DOWN: CHOOSE  FIRE: PICK', last, K.DGREY);
+      if (code) centre(game.run.daily ? 'DAILY RUN ' + game.run.code.slice(6) : 'RUN ' + game.run.code, last + 1.5, K.GREY);
     }
   }
 
