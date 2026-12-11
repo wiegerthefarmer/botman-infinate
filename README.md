@@ -298,17 +298,20 @@ old long replay text.
   choose Repair to spend ten bolts or Cancel to resume. Botman and the store
   tech both stay visible during installation. The tech gives a thumbs-up
   before the level resumes.
-- **Swinging ropes:** from rules 13, from level 2 on, a floor may have a gap of
-  six or seven tiles (too wide to jump) with a rope hanging over it from the
-  girder above, swinging like a pendulum. Jump into the rope's end to grab it,
-  ride it, and press Jump to let go: Botman leaps off the way it's swinging.
+- **Swinging ropes:** rules 13 adds a featured style (level 5, then every ninth
+  level, and in Practice as SWINGING ROPES). Each upper floor but the top has a
+  gap of six or seven tiles (too wide to jump) with a rope hanging over it from
+  the girder above, swinging like a pendulum. Jump into the rope's end to grab
+  it, ride it, and press Jump to let go: Botman leaps off the way it's swinging.
   Miss, and it's a drop to the floor below.
 - **Lifts:** in rules 12, moving ladders pause with a usable end level with
   a permanent platform at both ends of their route.
 - **Crawlers:** rules 11 allows at most two patrols per level, on separate
   floors, and keeps their routes clear of ladder landings and low ceilings.
   Rules 12 keeps the limit of two but lets each patrol its whole girder run.
-- **The crew:** on a desktop, the crew's rooms stack to the right of the game.
+- **The crew:** on a desktop, the crew's rooms stack to the right of the game;
+  on a phone held upright, the game and controls sit at the bottom and the rooms
+  fill the space above in a 2x2 grid.
   Each bolt beams into the Bolt Store, drops down a chute to the Rebuild Bay
   and is pressed into the next bot, built up from the feet. A finished bot
   rides the lift to the Bot Bay, or is cashed in when the bay is full. In the

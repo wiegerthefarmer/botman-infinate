@@ -120,7 +120,7 @@
 
   // A swinging rope (rules 13) hangs from the girder above a wide gap. Its end swings
   // like a pendulum on the level's clock: moveSwing puts it where it is this frame.
-  const SWING_REACH = 6;
+  const SWING_REACH = 7, SWING_REACH_Y = 11; // generous: grabbing a rope should feel good
   function moveSwing(s, frame) {
     const a = (2 * Math.PI * (frame + s.phase)) / s.period;
     const angle = s.amp * Math.sin(a);
@@ -132,7 +132,7 @@
     for (const s of env.swings) {
       if (s === p.leftSwing && p.state === 'jump' && p.jumpStep < 10) continue; // just let go of it
       if (s.ex === undefined) continue;
-      if (Math.abs(s.ex - p.x) <= SWING_REACH && Math.abs(s.ey - (p.y - PH)) <= SWING_REACH) return s;
+      if (Math.abs(s.ex - p.x) <= SWING_REACH && Math.abs(s.ey - (p.y - PH)) <= SWING_REACH_Y) return s;
     }
     return null;
   }
@@ -589,7 +589,8 @@
     const q = { ...p };
     // swinging ropes move on during the forecast (copies, on the level's clock)
     const swings = env.swings && env.swings.map((s) => ({ ...s }));
-    const world = swings ? Object.assign(Object.create(env), { swings }) : env;
+    // (defined, not assigned: the game's env has a getter-only `swings`)
+    const world = swings ? Object.create(env, { swings: { value: swings } }) : env;
     for (let i = 0; i < 600; i++) {
       if (swings) for (const s of swings) moveSwing(s, env.swingClock + (i + 1) * (env.swingRate || 1));
       const ev = update(q, {}, world);

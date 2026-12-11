@@ -616,3 +616,15 @@ test('rules 13: the fall forecast lets a rope swing into reach', () => {
   P.update(q, { right: true, fire: true, firePressed: true }, env);
   assert.strictEqual(P.forecast(q, env), 'tumble');
 });
+
+test('the fall forecast works with an env whose swings is a getter (like the game\'s)', () => {
+  const { env: plain, sw } = swingWorld();
+  P.moveSwing(sw, 0);
+  const env = Object.create(null);
+  for (const k of Object.keys(plain)) if (k !== 'swings') env[k] = plain[k];
+  Object.defineProperty(env, 'swings', { get: () => [sw], enumerable: true });
+  env.swingClock = 0; env.swingRate = 1;
+  const p = P.create(76, 120, 1);
+  P.update(p, { right: true, fire: true, firePressed: true }, env);
+  assert.doesNotThrow(() => P.forecast(p, env));
+});

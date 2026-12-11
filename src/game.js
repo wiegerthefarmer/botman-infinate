@@ -1379,7 +1379,7 @@
 
   // Back to the power-on screen, as if the machine had been switched off and on:
   // a moment of black, then the blue screen and LOAD"*",8,1 again.
-  const PRACTICE_NAMES = { bridge: 'BRIDGE SHIFT', lifts: 'TRANSFER SHIFT', stones: 'UNDER COVER', offset: 'OFFSET TOWERS' };
+  const PRACTICE_NAMES = { bridge: 'BRIDGE SHIFT', lifts: 'TRANSFER SHIFT', stones: 'UNDER COVER', offset: 'OFFSET TOWERS', swings: 'SWINGING ROPES' };
   const PRACTICE_ROWS = [6, 8, 10, 12, 14, 17, 19, 21];
   const SEED_CHARS = ' 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-';
 

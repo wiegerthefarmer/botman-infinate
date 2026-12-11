@@ -154,6 +154,13 @@ body.boss #game, body.boss .controls, body.boss .playbtns { visibility: hidden; 
 .sheet thead th, .sheet tbody th { background: #f1f1f1; color: #555; font-weight: normal; min-width: 30px; text-align: center; }
 .sheet td.sel { outline: 2px solid #1a73e8; outline-offset: -2px; }
 
+/* Portrait phones in play: the picture and the controls sit at the bottom, leaving
+   the space above for the crew's rooms (drawn on #crew). */
+@media (orientation: portrait) {
+  body.touch.playing main { justify-content: flex-end; }
+  body.touch.playing .controls { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+}
+
 /* Landscape phones: the controls float over the black space beside the picture. */
 @media (orientation: landscape) and (max-height: 600px) {
   /* Landscape phones: the picture leaves a column free on each side, the stick in

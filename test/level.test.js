@@ -354,14 +354,16 @@ test('rules 12 crawlers patrol their whole run, still at most two on separate fl
   assert.ok(widened > 0);
 });
 
-test('rules 13 swinging ropes hang over wide gaps with girder to land on and hang from', () => {
+test('rules 13 swinging ropes are their own featured style, over wide gaps with girder to land on and hang from', () => {
   let count = 0;
   for (let level = 1; level <= 20; level++) {
     for (let seed = 0; seed < 10; seed++) {
       const lv = L.generateLevel(level, seed * 101 + level, 13);
+      assert.strictEqual(lv.style === 'swings', (level - 1) % 9 === 4, 'level ' + level + ' is ' + lv.style);
+      if (lv.style === 'swings') assert.ok(lv.swings.length >= 2, 'a rope on most floors');
+      else assert.ok(!(lv.swings || []).length, 'no ropes outside the style');
       for (const sw of lv.swings || []) {
         count++;
-        assert.ok(level >= 2);
         const w = sw.to - sw.from + 1;
         assert.ok(w >= 6 && w <= 7, 'wider than a jump');
         for (let x = sw.from; x <= sw.to; x++) assert.ok(!lv.solid[sw.row][x]);
