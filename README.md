@@ -285,11 +285,14 @@ old long replay text.
   enter. Spawns are at least four seconds apart and sparks flash before firing
   along the robot's row or column.
 - **Falls and repairs:** hold Up within reach of a ladder or rope to save a
-  fall. In rules 12, a drop beyond 44 pixels shows a "!" over Botman and a
-  flashing HARD LANDING bar in the status line, and a fall-induced tumble
-  flashes HOLD UP TO GRAB there. Landing after
-  45–56 pixels damages the legs and slows walking by 25%. Past 56 pixels,
-  Botman starts tumbling in midair. You can still catch a ladder or rope from
+  fall. In rules 12, every fall is measured from the highest point Botman
+  reached, including the top of a jump (but not the extra height from jump
+  boots). Up to 40 pixels (one floor) is safe. Past that, a "!" shows over
+  Botman and a flashing HARD LANDING bar shows in the status line; landing
+  after 41–56 pixels damages the legs and slows walking by 25%, so jumping
+  off a floor down to the next one hurts. Past 56 pixels, Botman starts
+  tumbling in midair and the status line flashes HOLD UP TO GRAB: you can
+  still catch a ladder or rope from
   a fall-induced tumble. Crouch and press Jump to call the Bolt Store, then
   choose Repair to spend ten bolts or Cancel to resume. Botman and the store
   tech both stay visible during installation. The tech gives a thumbs-up
@@ -298,6 +301,7 @@ old long replay text.
   a permanent platform at both ends of their route.
 - **Crawlers:** rules 11 allows at most two patrols per level, on separate
   floors, and keeps their routes clear of ladder landings and low ceilings.
+  Rules 12 keeps the limit of two but lets each patrol its whole girder run.
 - **Bolt Store:** 30 banked bolts automatically build one extra life if there
   is room in the Bot Bay. Spending bolts on repairs or upgrades reduces that
   balance. The store opens between levels after each Normal bonus stage. A

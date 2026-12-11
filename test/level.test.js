@@ -334,3 +334,22 @@ test('rules 12 Transfer Shift lifts dock beside a solid platform at both ends', 
     }
   }
 });
+
+test('rules 12 crawlers patrol their whole run, still at most two on separate floors', () => {
+  let widened = 0;
+  for (const style of ['classic', 'mirror', 'busy']) {
+    for (let seed = 0; seed < 20; seed++) {
+      const r11 = L.generateLevel(13, seed, 11, undefined, style);
+      const r12 = L.generateLevel(13, seed, 12, undefined, style);
+      assert.ok(r12.crawlers.length <= 2);
+      assert.strictEqual(new Set(r12.crawlers.map((c) => c.row)).size, r12.crawlers.length);
+      for (const c of r12.crawlers) {
+        const row = r12.solid[c.row];
+        const from = Math.floor(c.minX / L.TILE), to = Math.floor(c.maxX / L.TILE);
+        assert.ok(!row[from - 1] && !row[to + 1], 'patrol reaches both ends of its girder run');
+      }
+      if (r12.crawlers.length && r11.crawlers.length) widened++;
+    }
+  }
+  assert.ok(widened > 0);
+});

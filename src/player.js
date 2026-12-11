@@ -29,6 +29,7 @@
   const BOUNCE_DY = [-2, -2, 0, 0, 2, 2];
   const SPIN_FALL = 4;
   const BOUNCE_DIRS = [1, 0, 1, -1]; // measured order of sideways kicks, times facing
+  const JUMP_APEX = -JUMP_DY.reduce((low, dy, i) => Math.min(low, JUMP_DY.slice(0, i + 1).reduce((a, b) => a + b, 0)), 0); // 12px
   const JUMP_SINK = 6;       // steps of extra sinking after the arc, before free fall
   const LEDGE_BAND = 12;     // within this many pixels under a floor, you can climb up onto it
   const LIE_FRAMES = 156;    // lying dazed while the death song plays (about 2.6 seconds)
@@ -41,6 +42,8 @@
   const LETHAL_FALL = 44;    // free fall in pixels: one floor (40px) is survivable, two are not
   const MAX_INJURY_FALL = 64;
   const MAX_INJURY_FALL_V12 = 56;
+  const SAFE_FALL_V12 = 40; // rules 12: exactly one floor, measured from the highest point
+  const safeFall = (rules) => (rules >= 12 ? SAFE_FALL_V12 : LETHAL_FALL);
   const PW = 8, PH = 12;     // hitbox
 
   function create(x, y, face, arriving) {
@@ -109,7 +112,7 @@
     return null;
   }
   function grabLift(p, l, env, ev) {
-    p.state = 'climb'; p.ladder = l; p.fireLatch = false;
+    p.state = 'climb'; p.ladder = l; p.fireLatch = false; p.climbDown = false;
     p.x = l.x * env.TILE + env.TILE / 2;
     p.y = Math.max(l.top * env.TILE, Math.min(l.bottom * env.TILE, p.y));
     ev.push('catch');
@@ -152,7 +155,7 @@
   }
 
   function startJump(p, dir) {
-    p.state = 'jump'; p.jumpDrop = 0; p.fallDist = 0; p.jumpStep = 0; p.jumpDir = dir; p.leftLadder = p.ladder; p.ladder = null;
+    p.state = 'jump'; p.jumpFrom = p.jumpTop = p.y; p.fallDist = 0; p.jumpStep = 0; p.jumpDir = dir; p.leftLadder = p.ladder; p.ladder = null;
     if (dir) p.face = dir;
   }
 
@@ -177,7 +180,7 @@
     const injuryLimit = env.rules >= 12 ? MAX_INJURY_FALL_V12 : MAX_INJURY_FALL;
     if (land >= 0) {
       p.y = land;
-      if (distance <= LETHAL_FALL) {
+      if (distance <= safeFall(env.rules)) {
         p.state = 'stand'; p.rotorLanding = rotor;
         if (env.rules >= 12) p.fireLatch = false;
         ev.push('land');
@@ -317,8 +320,9 @@
         p.y += dy;
         p.jumpStep++;
         if (env.rules >= 12) {
-          p.jumpDrop += dy;
-          p.fallDist = Math.max(0, p.jumpDrop);
+          // Measured from the top of the arc, but jump boots' extra height doesn't count.
+          p.jumpTop = Math.max(p.jumpFrom - JUMP_APEX, Math.min(p.jumpTop, p.y));
+          p.fallDist = Math.max(0, p.y - p.jumpTop);
           if (dy > 0 && catchDuringFall(p, inp, env, ev)) break;
         }
         // Feet just under a floor: climb up onto it.
@@ -333,7 +337,7 @@
           if (lift) { grabLift(p, lift, env, ev); break; }
           const l = ladderAt(env, p.x, p.y, !!(p.jumpDir && dx), dy > 0, p.leftLadder, boots ? Math.ceil((STEP_X + boots) / 2) : 0);
           if (l) {
-            p.state = 'climb'; p.ladder = l; p.fireLatch = false;
+            p.state = 'climb'; p.ladder = l; p.fireLatch = false; p.climbDown = false;
             p.x = l.x * env.TILE + env.TILE / 2;
             p.y = Math.min(p.y, l.bottom * env.TILE);
             ev.push(l.pole ? 'pole' : 'catch');
@@ -401,7 +405,7 @@
         }
         if (dirY) {
           const ny = Math.max(top, Math.min(bot, p.y + dirY * CLIMB_Y));
-          if (ny !== p.y) { p.y = ny; p.climbPhase = (p.climbPhase + 1) % 4; ev.push('climb'); }
+          if (ny !== p.y) { p.y = ny; p.climbDown = dirY > 0; p.climbPhase = (p.climbPhase + 1) % 4; ev.push('climb'); }
         }
         break;
       }
@@ -422,7 +426,7 @@
           const l = ladderFor(env, p.x, p.y, dirY);
           if (l) {
             if (l.pole) ev.push('pole');
-            p.state = 'climb'; p.ladder = l; p.x = l.x * env.TILE + env.TILE / 2;
+            p.state = 'climb'; p.ladder = l; p.climbDown = dirY > 0; p.x = l.x * env.TILE + env.TILE / 2;
             p.y = Math.min(p.y, l.bottom * env.TILE) + dirY * CLIMB_Y; // reaching up to a chain snaps onto its end
             p.climbPhase = (p.climbPhase + 1) % 4; ev.push('climb');
             break;
@@ -516,7 +520,8 @@
       case 'climb':
         if (p.ladder && p.ladder.rope) return { name: p.climbPhase ? 'rope2' : 'rope1', flip: false, rot: 0 };
         if (p.ladder && p.ladder.pole) return { name: 'pole', flip: false, rot: 0 };
-        return { name: ['climbA', 'climbB', 'climbA', 'climbC'][p.climbPhase], flip: p.climbPhase === 2, rot: 0 };
+        if (p.climbDown) return { name: 'ladderB', flip: false, rot: 0 }; // down: both hands up, sliding
+        return { name: ['ladderA', 'ladderB', 'ladderA', 'ladderC'][p.climbPhase], flip: p.climbPhase === 2, rot: 0 };
       case 'jump': return { name: p.jumpDir ? 'leap' : 'arrive', flip: p.face < 0, rot: 0 }; // straight up: a jumping jack
       case 'fall': return { name: 'climbB', flip: false, rot: 0 };
       case 'tumble': return { name: 'climbB', flip: false, rot: p.phase === 'plunge' ? 1 : p.rot };
@@ -532,7 +537,7 @@
 
   // How tall the robot is right now: lying flat it's only two pixels high.
   const height = (p) => (p.state === 'crouch' ? 2 : PH);
-  const api = { height, FPS, STEP_X, CLIMB_Y, FALL_Y, JUMP_DX, JUMP_DY, LETHAL_FALL, LEDGE_BAND, LIE_FRAMES, ARRIVE_FRAMES, ASSEMBLY, ASSEMBLED, PW, PH, create, update, moveLift, pose, kill, alive, supported, ladderFor };
+  const api = { height, FPS, STEP_X, CLIMB_Y, FALL_Y, JUMP_DX, JUMP_DY, LETHAL_FALL, safeFall, LEDGE_BAND, LIE_FRAMES, ARRIVE_FRAMES, ASSEMBLY, ASSEMBLED, PW, PH, create, update, moveLift, pose, kill, alive, supported, ladderFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Player = api;
 })(typeof window !== 'undefined' ? window : globalThis);
