@@ -398,8 +398,13 @@
     if (top < 9 || (touch && landscapeControls.matches)) return; // (landscape phones: no room for it)
     const name = 'BOTMAN INFINITE';
     const portrait = touch && !landscapeControls.matches;
-    const x = portrait ? 8 : centre - name.length * 4;
-    label(name, x, Math.min(7, Math.floor(top - 9)), K.LGREY);
+    if (portrait) {
+      // centred across the screen, level with the pause and boss buttons
+      const box = corner.getBoundingClientRect();
+      label(name, Math.round(w / 2 - name.length * 4), Math.round((box.top + box.bottom) / 2 / scale - 4), K.LGREY);
+      return;
+    }
+    label(name, centre - name.length * 4, Math.min(7, Math.floor(top - 9)), K.LGREY);
   }
 
   let scale = 1; // window pixels to one of ours
