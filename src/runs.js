@@ -33,9 +33,19 @@
     return s.slice(0, 4) + '-' + s.slice(4);
   }
 
-  // Everyone gets the same daily run: its code is the date (UTC).
+  // Everyone gets the same daily run: its code is the date in US Eastern time, so
+  // it turns over at midnight there (daylight saving included), the same moment
+  // for everyone in the world.
+  const EASTERN = (() => {
+    try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }); } catch (e) { return null; }
+  })();
   function dailyCode(date = new Date()) {
-    return 'DAILY-' + date.toISOString().slice(0, 10);
+    if (EASTERN) {
+      const p = {};
+      for (const x of EASTERN.formatToParts(date)) p[x.type] = x.value;
+      return 'DAILY-' + p.year + '-' + p.month + '-' + p.day;
+    }
+    return 'DAILY-' + new Date(date.getTime() - 5 * 3600e3).toISOString().slice(0, 10); // no time zones here: Eastern standard time
   }
 
   // Tidy a typed code: upper case, spaces and dashes ignored, dash put in the middle.
