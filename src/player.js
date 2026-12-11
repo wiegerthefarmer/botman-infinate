@@ -118,6 +118,31 @@
     ev.push('catch');
   }
 
+  // A swinging rope (rules 13) hangs from the girder above a wide gap. Its end swings
+  // like a pendulum on the level's clock: moveSwing puts it where it is this frame.
+  const SWING_REACH = 6;
+  function moveSwing(s, frame) {
+    const a = (2 * Math.PI * (frame + s.phase)) / s.period;
+    const angle = s.amp * Math.sin(a);
+    s.ex = s.ax + s.len * Math.sin(angle);
+    s.ey = s.ay + s.len * Math.cos(angle);
+    s.vx = s.amp * Math.cos(a); // which way (and how hard) it's swinging
+  }
+  function swingAt(env, p) {
+    for (const s of env.swings) {
+      if (s === p.leftSwing && p.state === 'jump' && p.jumpStep < 10) continue; // just let go of it
+      if (s.ex === undefined) continue;
+      if (Math.abs(s.ex - p.x) <= SWING_REACH && Math.abs(s.ey - (p.y - PH)) <= SWING_REACH) return s;
+    }
+    return null;
+  }
+  function grabSwing(p, s, ev) {
+    p.state = 'swing'; p.swing = s; p.ladder = null; p.fireLatch = false;
+    p.fallDist = 0; p.leftSwing = null;
+    p.x = s.ex; p.y = s.ey + PH;
+    ev.push('catch');
+  }
+
   function catchDuringFall(p, inp, env, ev) {
     if (!(env.rules >= 10) || !inp.up) return false;
     if (env.rules >= 11 && p.state === 'tumble' && p.tumbleCause !== 'fall') return false;
@@ -240,7 +265,26 @@
       p.tapX = p.tapY = 0;
     }
 
+    // Rules 13: a jump or fall that brings the hands to a swinging rope's end grabs it.
+    if ((p.state === 'jump' || p.state === 'fall') && env.swings) {
+      const s = swingAt(env, p);
+      if (s) grabSwing(p, s, ev);
+    }
+
     switch (p.state) {
+      case 'swing': {
+        const s = p.swing;
+        p.x = s.ex; p.y = s.ey + PH;
+        if (Math.abs(s.vx) > 0.05) p.face = Math.sign(s.vx);
+        if (p.fireLatch) { // let go: leap off the way the rope is swinging
+          p.fireLatch = false;
+          const dir = Math.abs(s.vx) > 0.05 ? Math.sign(s.vx) : p.face;
+          p.leftSwing = s;
+          startJump(p, dir);
+          ev.push('jump');
+        }
+        break;
+      }
       case 'tumble': {
         if (!fallTick) break;
         const bottom = (env.bottom !== undefined ? env.bottom : env.H - 1) * env.TILE;
@@ -519,6 +563,7 @@
     switch (p.state) {
       case 'walk': return { name: WALK_CYCLE[(p.walkCycle || 0) % 4], flip: p.face < 0, rot: 0 };
       case 'ledge': return { name: p.walkPhase ? 'rope2' : 'rope1', flip: false, rot: 0 }; // same hand-over-hand climb as a chain
+      case 'swing': return { name: 'ladderB', flip: p.face < 0, rot: 0 };
       case 'climb':
         if (p.ladder && p.ladder.rope) return { name: p.climbPhase ? 'rope2' : 'rope1', flip: false, rot: 0 };
         if (p.ladder && p.ladder.pole) return { name: 'pole', flip: false, rot: 0 };
@@ -542,8 +587,12 @@
   function forecast(p, env) {
     if (p.state !== 'fall' && p.state !== 'jump') return null;
     const q = { ...p };
+    // swinging ropes move on during the forecast (copies, on the level's clock)
+    const swings = env.swings && env.swings.map((s) => ({ ...s }));
+    const world = swings ? Object.assign(Object.create(env), { swings }) : env;
     for (let i = 0; i < 600; i++) {
-      const ev = update(q, {}, env);
+      if (swings) for (const s of swings) moveSwing(s, env.swingClock + (i + 1) * (env.swingRate || 1));
+      const ev = update(q, {}, world);
       if (ev.includes('injured')) return 'injured';
       if (ev.includes('died') || q.state === 'tumble') return 'tumble';
       if (q.state !== 'fall' && q.state !== 'jump') return 'land';
@@ -553,7 +602,7 @@
 
   // How tall the robot is right now: lying flat it's only two pixels high.
   const height = (p) => (p.state === 'crouch' ? 2 : PH);
-  const api = { height, FPS, STEP_X, CLIMB_Y, FALL_Y, JUMP_DX, JUMP_DY, LETHAL_FALL, safeFall, LEDGE_BAND, LIE_FRAMES, ARRIVE_FRAMES, ASSEMBLY, ASSEMBLED, PW, PH, create, update, moveLift, pose, kill, alive, supported, ladderFor, forecast };
+  const api = { height, FPS, STEP_X, CLIMB_Y, FALL_Y, JUMP_DX, JUMP_DY, LETHAL_FALL, safeFall, LEDGE_BAND, LIE_FRAMES, ARRIVE_FRAMES, ASSEMBLY, ASSEMBLED, PW, PH, create, update, moveLift, pose, kill, alive, supported, ladderFor, forecast, moveSwing };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Player = api;
 })(typeof window !== 'undefined' ? window : globalThis);

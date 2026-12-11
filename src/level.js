@@ -48,7 +48,8 @@
   //  11: fewer crawler patrols, with room to pass at ladder landings.
   //  12: lifts dock at platforms, long falls tumble before impact, and the
   //      (at most two) crawler patrols cover their whole floor again.
-  const RULES = 12;
+  //  13: swinging ropes over wide gaps.
+  const RULES = 13;
   const PRACTICE_STYLES = ['classic', 'mirror', 'bridge', 'lifts', 'stones', 'switchback', 'offset', 'ledges', 'chains', 'ropes', 'traps', 'pieces', 'roomy', 'towers', 'open', 'busy'];
   const ROTATION = [
     ['classic', 'mirror'], ['bridge'], ['lifts'], ['stones'],
@@ -504,6 +505,9 @@
       }
     }
 
+    // Rules 13: swinging ropes over gaps too wide to jump, hanging from the girder above.
+    const swings = rules >= 13 && !kind && !d.islands ? swingGaps(solid, level, rnd, ri) : [];
+
     // Open levels (rules 5): each upper floor is a few separate platforms, each
     // over a platform on the floor below and joined to it by its own ladder.
     const islandLadders = [];
@@ -811,7 +815,7 @@
 
     return {
       level, seed, W, H, TILE, FLOORS, style: d.style, name: levelName(level, seed, d.style, d.bonusName),
-      solid, ladders, ledges, effects, lifts, bolts, crawlers, start,
+      solid, ladders, ledges, effects, lifts, bolts, crawlers, start, swings,
       sparkInterval: d.sparkInterval,
       sparkSpeed: d.sparkSpeed,
       maxSparks: d.maxSparks,
@@ -827,6 +831,35 @@
   }
 
   // First girder row at or below `r` in column c, or -1.
+  // A swinging rope's gap: 6 or 7 tiles on an upper floor (not the top one), with
+  // solid girder for two tiles either side and girder above to hang from. The rope
+  // swings far enough to come within reach of the girder's edge on both sides.
+  const SWING_LEN = 28;
+  function swingGaps(solid, level, rnd, ri) {
+    if (level < 2) return [];
+    const want = level < 5 ? (rnd() < 0.6 ? 1 : 0) : ri(1, 2);
+    const swings = [];
+    for (let tries = 0; tries < 40 && swings.length < want; tries++) {
+      const i = ri(1, FLOORS.length - 2), r = FLOORS[i], above = FLOORS[i + 1];
+      if (swings.some((sw) => sw.row === r)) continue;
+      const w = ri(6, 7), x0 = ri(4, W - 4 - w); // a full jump covers 44px: 6 tiles is too far
+      let ok = true;
+      for (let x = x0 - 2; x < x0 + w + 2; x++) if (!solid[r][x]) ok = false;
+      const ax = x0 * TILE + (w * TILE) / 2;
+      const anchor = Math.floor(ax / TILE);
+      if (!ok || !solid[above][anchor] || !solid[above][anchor - 1]) continue;
+      for (let x = x0; x < x0 + w; x++) solid[r][x] = false;
+      const reach = (w * TILE) / 2 - 2; // the end comes within 2px of each edge
+      swings.push({
+        row: r, from: x0, to: x0 + w - 1,
+        ax, ay: (above + 1) * TILE, len: SWING_LEN,
+        amp: Math.asin(Math.min(0.97, reach / SWING_LEN)),
+        period: 140 + 4 * ri(0, 10), phase: ri(0, 139),
+      });
+    }
+    return swings;
+  }
+
   function landingRow(solid, r, c) {
     for (let rr = r; rr < H; rr++) if (solid[rr][c]) return rr;
     return -1;
@@ -851,6 +884,11 @@
       if (Math.abs(dx) === 1 || gap) add(r, c + dx);
     }
     for (const dx of [-1, 1]) if (c + dx >= 0 && c + dx < W && !solid[r][c + dx]) drop(r, c + dx);
+    for (const sw of lv.swings || []) { // swing across from either edge
+      if (r !== sw.row) continue;
+      if (c === sw.from - 1 || c === sw.from - 2) { add(r, sw.to + 1); add(r, sw.to + 2); }
+      if (c === sw.to + 1 || c === sw.to + 2) { add(r, sw.from - 1); add(r, sw.from - 2); }
+    }
     for (let up = 1; up <= 3; up++) for (let dx = -5; dx <= 5; dx++) if (dx) add(r - up, c + dx);
     for (const lf of lv.lifts || []) {
       if (Math.abs(lf.x - c) > 1) continue;
@@ -932,6 +970,13 @@
       if (l.rope && ![1, 2].some((d) => near(l.bottom + d))) return false;
       if (l.pole && !near(l.top)) return false;
       if (!l.rope && !l.pole && !near(l.top) && !near(l.bottom)) return false;
+    }
+    // a swing's edges and anchor must still be girder (hills or traps could change them)
+    for (const sw of lv.swings || []) {
+      const above = sw.ay / TILE - 1, anchor = Math.floor(sw.ax / TILE);
+      if (!worst[sw.row][sw.from - 1] || !worst[sw.row][sw.to + 1] || !worst[above][anchor]) return false;
+      if ((lv.ramps || []).some((t) => t.r === sw.row && (t.c === sw.from - 1 || t.c === sw.to + 1))) return false;
+      if (!at(sw.row, sw.from - 1) || !at(sw.row, sw.to + 1)) return false;
     }
     for (const lf of lv.lifts || []) {
       const lo = Math.floor(lf.minY / TILE), hi = Math.floor(lf.maxY / TILE);

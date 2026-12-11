@@ -560,3 +560,59 @@ test('rules 12 forecasts how a fall or jump will end', () => {
   assert.strictEqual(faller.y, 80, 'the forecast leaves the robot alone');
   assert.strictEqual(P.forecast(P.create(100, 80, 1), env), null);
 });
+
+// A swinging rope over a 6-tile gap in the floor on row 15 (columns 10-15), hanging
+// from the floor on row 10, like the ones rules 13 levels make.
+function swingWorld() {
+  const env = { ...world({ gaps: [[15, 10, 15]], speed: 1 }), rules: 13 };
+  const sw = { row: 15, from: 10, to: 15, ax: 104, ay: 88, len: 28, amp: Math.asin(22 / 28), period: 140, phase: 0 };
+  env.swings = [sw];
+  return { env, sw };
+}
+
+test('rules 13: a jump into a swinging rope grabs it, and Jump lets go the way it swings', () => {
+  const { env, sw } = swingWorld();
+  // the rope at its left end: within reach of the left edge
+  P.moveSwing(sw, sw.period * 0.75);
+  assert.ok(sw.ex <= 84, 'the swing reaches the left edge');
+  const p = P.create(76, 120, 1);
+  const events = run(p, env, (i) => (i === 0 ? { right: true, fire: true, firePressed: true } : NONE), 6);
+  assert.ok(events.includes('catch'));
+  assert.strictEqual(p.state, 'swing');
+  // ride it to the right end, then let go: a rightward jump that lands past the gap
+  let f = sw.period * 0.75;
+  for (; f < sw.period * 1.2; f++) { P.moveSwing(sw, f); P.update(p, NONE, env); }
+  assert.strictEqual(p.state, 'swing');
+  assert.ok(sw.vx > 0 && p.x > 104);
+  P.update(p, { fire: true, firePressed: true }, env);
+  assert.strictEqual(p.state, 'jump');
+  assert.strictEqual(p.jumpDir, 1);
+  for (let i = 0; i < 80 && p.state !== 'stand'; i++) P.update(p, NONE, env);
+  assert.strictEqual(p.state, 'stand');
+  assert.strictEqual(p.y, 120);
+  assert.ok(p.x >= 16 * 8, 'landed on the far side: ' + p.x);
+});
+
+test('rules 13: walking up to a swinging rope does not grab it', () => {
+  const { env, sw } = swingWorld();
+  P.moveSwing(sw, sw.period * 0.75);
+  const p = P.create(76, 120, 1);
+  run(p, env, NONE, 10);
+  assert.strictEqual(p.state, 'stand');
+});
+
+test('rules 13: the fall forecast lets a rope swing into reach', () => {
+  const { env, sw } = swingWorld();
+  // jump right off the edge just before the rope arrives: it will be caught, so no warning
+  const start = sw.period * 0.75 - 4;
+  P.moveSwing(sw, start);
+  env.swingClock = start; env.swingRate = 1;
+  const p = P.create(76, 120, 1);
+  P.update(p, { right: true, fire: true, firePressed: true }, env);
+  assert.strictEqual(P.forecast(p, env), 'land');
+  // without the rope, the same jump drops into the gap (here all the way to row 24)
+  env.swings = [];
+  const q = P.create(76, 120, 1);
+  P.update(q, { right: true, fire: true, firePressed: true }, env);
+  assert.strictEqual(P.forecast(q, env), 'tumble');
+});
