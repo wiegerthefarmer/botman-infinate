@@ -93,7 +93,14 @@
     rect(K.DGREY, x + 6, y + 33, 16, 2);
     rect(K.DGREY, x + 6, y + 16, 16, 2);
     const stored = Math.max(0, scene.bolts - receiving.length);
-    label(String(stored).slice(-6), x + 80, y + 18, K.LGREY);
+    label(String(stored).slice(-3), x + 25, y + 18, K.LGREY);
+    // the display case: what the current bot has fitted, bought here
+    if (scene.kit) {
+      rect(K.DGREY, x + 67, y + 16, 38, 1);
+      rect(K.DGREY, x + 67, y + 16, 1, 18);
+      rect(K.DGREY, x + 104, y + 16, 1, 18);
+      kitIcons(x + 70, y + 18, scene.kit, t, 'below');
+    }
     for (const age of receiving) {
       if (age < 0.25) { // a beam between the emitter and the pad, the bolt fading in
         const flick = Math.floor(age * 40) % 2;
@@ -200,6 +207,36 @@
     robot(cheer ? 'cheer' : active || Math.floor(t * 2) % 2 ? 'climbA' : 'stand', LOOKS[2], x + 70, y + 44, true);
   }
 
+  // Little pictures of the upgrades, 8 pixels square, lit when fitted.
+  function shieldIcon(x, y, on, flash) {
+    const c = on ? (flash ? K.WHITE : K.LBLUE) : K.DGREY;
+    rect(c, x + 1, y, 6, 1); rect(c, x, y + 1, 8, 4); rect(c, x + 1, y + 5, 6, 1); rect(c, x + 2, y + 6, 4, 1); rect(c, x + 3, y + 7, 2, 1);
+    if (on) rect(K.CYAN, x + 2, y + 2, 2, 2);
+  }
+  function bootIcon(x, y, level) {
+    const c = level ? [K.ORANGE, K.LRED, K.YELLOW][Math.min(level, 3) - 1] : K.DGREY;
+    rect(c, x + 2, y, 3, 5); rect(c, x + 1, y + 5, 7, 2); rect(level ? K.GREY : K.BLACK, x + 1, y + 7, 7, 1);
+  }
+  function rotorIcon(x, y, level, t) {
+    const c = level ? K.LGREY : K.DGREY;
+    const span = level && Math.floor(t * 8) % 2 ? 3 : 4;
+    rect(level ? K.CYAN : K.DGREY, x + 4 - span, y + 1, span * 2, 1);
+    rect(c, x + 3, y + 2, 2, 4); rect(c, x + 2, y + 6, 4, 2);
+  }
+  // numbers: 'below' each icon, or false for icons alone
+  function kitIcons(x, y, kit, t, numbers) {
+    const slots = [
+      [(sx) => shieldIcon(sx, y, kit.shields > 0 || kit.guard, kit.guard && Math.floor(t * 12) % 2), kit.shields],
+      [(sx) => bootIcon(sx, y, kit.boots), kit.boots],
+      [(sx) => rotorIcon(sx, y, kit.rotor, t), kit.rotor],
+    ];
+    slots.forEach(([icon, n], i) => {
+      const sx = x + i * (numbers ? 12 : 10);
+      icon(sx);
+      if (numbers) label(n ? String(n) : '-', sx, y + 9, n ? K.WHITE : K.DGREY);
+    });
+  }
+
   const CARD_WIDTH = 72;
   const CARD_GAP = 4;
   const STATIONS = ['BOLTS', 'TV', 'REBUILD', 'BOT BAY'];
@@ -292,6 +329,7 @@
         cargo('life', x + 8, floor - 3, scene.look.body, scene.look.trim);
         label(String(Math.max(0, scene.lives)), x + 20, line, K.LGREEN);
         if ((done && done.built === 'life') || scene.rebuilding) cargo('spark1', x + 39, floor - 3, K.YELLOW);
+        else if (scene.kit) kitIcons(x + 26, line, scene.kit, t, false);
       }
       const pose = cheer ? 'cheer' : Math.floor(t * 4 + i) % 2 ? 'walk1' : 'walk2';
       robot(pose, LOOKS[i], x + 61, floor, i > 1, 0.58);
