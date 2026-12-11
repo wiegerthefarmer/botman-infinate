@@ -485,15 +485,15 @@ test('rules 12 warns on hard falls and starts a tumble in midair past 56 pixels'
   assert.strictEqual(p.y, 138);
 });
 
-test('rules 12 keeps the distance already fallen when a jump becomes a drop', () => {
+test('rules 12 measures a jump that becomes a drop from the top of its arc', () => {
   const env = { ...world({ speed: 1 }), rules: 12, solid: (_, row) => row === 24 };
   const p = P.create(100, 80, 1);
   p.state = 'jump';
-  p.jumpDrop = 0;
+  p.jumpFrom = p.jumpTop = 80;
   run(p, env, NONE, 21);
   assert.strictEqual(p.state, 'fall');
   assert.strictEqual(p.y, 92);
-  assert.strictEqual(p.fallDist, 12);
+  assert.strictEqual(p.fallDist, 24); // 12px up to the apex, then 24px down
 });
 
 test('a docking lift pauses flush with the platform and can be boarded from the edge', () => {
@@ -507,4 +507,41 @@ test('a docking lift pauses flush with the platform and can be boarded from the 
   P.update(p, { up: true }, env);
   assert.strictEqual(p.ladder, lift);
   assert.strictEqual(p.state, 'climb');
+});
+
+test('rules 12: walking off one floor is safe, jumping off it down to the next damages the legs', () => {
+  // floor on row 10 ends at column 14; the next floor down is row 15 (40px below)
+  const env = { ...world({ gaps: [[10, 15, 39]], speed: 1 }), rules: 12 };
+  const walker = P.create(116, 80, 1);
+  const walked = run(walker, env, { right: true }, 60);
+  assert.ok(walked.includes('land') && !walked.includes('injured'));
+  assert.strictEqual(walker.y, 120);
+  assert.strictEqual(walker.damagedLegs, false);
+
+  const jumper = P.create(116, 80, 1);
+  const jumped = run(jumper, env, (i) => (i === 0 ? { right: true, fire: true } : NONE), 80);
+  assert.ok(jumped.includes('injured'));
+  assert.strictEqual(jumper.y, 120);
+  assert.strictEqual(jumper.damagedLegs, true);
+});
+
+test('rules 12: jump boots height does not count toward a fall', () => {
+  const env = { ...world({ gaps: [[10, 15, 39]], speed: 1 }), rules: 12, jumpBoots: 2 };
+  const p = P.create(116, 80, 1);
+  run(p, env, (i) => (i === 0 ? { right: true, fire: true } : NONE), 80);
+  assert.strictEqual(p.y, 120);
+  assert.strictEqual(p.state, 'stand');
+  assert.strictEqual(p.damagedLegs, true); // the same as a jump without boots, not a tumble
+});
+
+test('climbing up a ladder cycles hand-over-hand; climbing down slides with hands on the rails', () => {
+  const ladder = { x: 12, top: 10, bottom: 15 };
+  const env = { ...world({ ladders: [ladder], speed: 1 }), rules: 12 };
+  const p = P.create(100, 120, 1);
+  const up = new Set();
+  for (let i = 0; i < 8; i++) { P.update(p, { up: true }, env); up.add(P.pose(p).name); }
+  assert.deepStrictEqual([...up].sort(), ['ladderA', 'ladderB']);
+  const down = new Set();
+  for (let i = 0; i < 4; i++) { P.update(p, { down: true }, env); down.add(P.pose(p).name); }
+  assert.deepStrictEqual([...down], ['slide']);
 });

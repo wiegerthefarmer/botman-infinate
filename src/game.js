@@ -281,7 +281,10 @@
   // sample per frame of play (level, position, pose), so a later attempt at the
   // same code can race it. A few codes are kept, the most recent first.
   const MAX_GHOSTS = 8;
-  const GHOST_POSES = ['', 'stand', 'walk1', 'walk2', 'climbA', 'climbB', 'climbC', 'leap', 'arrive', 'rope1', 'rope2', 'pole', 'lie1', 'lie2', 'cheer', 'walk3'];
+  const GHOST_POSES = ['', 'stand', 'walk1', 'walk2', 'climbA', 'climbB', 'climbC', 'leap', 'arrive', 'rope1', 'rope2', 'pole', 'lie1', 'lie2', 'cheer', 'walk3']; // 4 bits: full
+  // The newer ladder sprites travel under the old climbing names (and are drawn from them).
+  const GHOST_SAVED_AS = { ladderA: 'climbA', ladderB: 'climbC', slide: 'pole' };
+  const GHOST_DRAWN_AS = { climbA: 'ladderA', climbC: 'ladderB' };
   function loadGhosts() {
     try { const g = JSON.parse(localStorage.getItem('botman.ghosts') || '[]'); return Array.isArray(g) ? g : []; } catch (e) { return []; }
   }
@@ -291,7 +294,7 @@
   // One frame of the robot as a number: level, x, y and pose (0 = not shown).
   function ghostSample() {
     const ps = Player.pose(player);
-    const n = GHOST_POSES.indexOf(ps.name);
+    const n = GHOST_POSES.indexOf(GHOST_SAVED_AS[ps.name] || ps.name);
     const pose = n > 0 ? n * 8 + (ps.flip ? 4 : 0) + (ps.rot & 3) : 0;
     const x = Math.max(0, Math.min(511, Math.round(player.x))), y = Math.max(0, Math.min(255, Math.round(player.y)));
     return ((Math.min(game.level, 127) * 512 + x) * 256 + y) * 128 + pose;
@@ -300,7 +303,7 @@
     const pose = v % 128; v = (v - pose) / 128;
     const y = v % 256; v = (v - y) / 256;
     const x = v % 512, level = (v - x) / 512;
-    return { level, x, y, name: GHOST_POSES[pose >> 3], flip: !!(pose & 4), rot: pose & 3 };
+    return { level, x, y, name: GHOST_DRAWN_AS[GHOST_POSES[pose >> 3]] || GHOST_POSES[pose >> 3], flip: !!(pose & 4), rot: pose & 3 };
   }
   // Keep this run's path if it beats the best on its code.
   function keepGhost(rec, score, level) {
@@ -2696,7 +2699,7 @@
       ctx.fillStyle = C64[K.CYAN];
       ctx.fillRect(x - span, y0 - 5, span * 2 + 1, 1);
     }
-    if (game.run.rules >= 12 && p.fallDist > Player.LETHAL_FALL && (p.state === 'fall' || p.state === 'jump')) {
+    if (game.run.rules >= 12 && p.fallDist > Player.safeFall(12) && (p.state === 'fall' || p.state === 'jump')) {
       text(ctx, '!', S(p.x - 4), y0 - 9, K.YELLOW);
     }
     if (daze) daze(true);
@@ -3024,7 +3027,7 @@
   function fallAlert() {
     if (!(game.run?.rules >= 12) || (game.state !== 'play' && game.state !== 'dying')) return null;
     const p = player;
-    if ((p.state === 'fall' || p.state === 'jump') && p.fallDist > Player.LETHAL_FALL) return { text: '! HARD LANDING !', colour: K.YELLOW };
+    if ((p.state === 'fall' || p.state === 'jump') && p.fallDist > Player.safeFall(12)) return { text: '! HARD LANDING !', colour: K.YELLOW };
     if (p.state === 'tumble' && p.tumbleCause === 'fall') return { text: '! HOLD UP TO GRAB !', colour: K.LRED };
     return null;
   }

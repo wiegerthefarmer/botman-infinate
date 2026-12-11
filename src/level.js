@@ -46,7 +46,8 @@
   //   9: bouncing stones, with the same seeded layouts as rules 8.
   //  10: fewer simultaneous bullets and more time to dodge.
   //  11: fewer crawler patrols, with room to pass at ladder landings.
-  //  12: lifts dock at platforms, and long falls tumble before impact.
+  //  12: lifts dock at platforms, long falls tumble before impact, and the
+  //      (at most two) crawler patrols cover their whole floor again.
   const RULES = 12;
   const PRACTICE_STYLES = ['classic', 'mirror', 'bridge', 'lifts', 'stones', 'switchback', 'offset', 'ledges', 'chains', 'ropes', 'traps', 'pieces', 'roomy', 'towers', 'open', 'busy'];
   const ROTATION = [
@@ -965,12 +966,15 @@
     return visit(lv.solid, triggers);
   }
 
-  function spacedCrawlers(lv) {
+  // Rules 11: at most two patrols, on separate floors, kept clear of ladder
+  // landings. Rules 12 keeps the two-patrol limit but gives each one its whole run.
+  function spacedCrawlers(lv, wholeRun = false) {
     const crawlers = [];
     for (const crawler of lv.crawlers) {
       if (crawlers.length === 2) break;
       const { row } = crawler;
       if (crawlers.some((other) => other.row === row)) continue;
+      if (wholeRun) { crawlers.push(crawler); continue; }
 
       // Reserve two tiles beside each ladder landing and avoid low ceilings
       // and sections that can disappear after a pickup.
@@ -1022,7 +1026,7 @@
           lv.maxSparks = Math.min(2, lv.maxSparks);
           lv.sparkInterval = Math.max(5, lv.sparkInterval);
         }
-        if (rules >= 11) lv.crawlers = spacedCrawlers(lv);
+        if (rules >= 11) lv.crawlers = spacedCrawlers(lv, rules >= 12);
         return lv;
       }
       s = (s + 0x9e3779b9) >>> 0;
