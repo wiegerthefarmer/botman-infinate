@@ -724,7 +724,7 @@
   // and ghost being chased don't change under you; anything new gets the latest.
   // The first day each rules version was used for the daily runs: a day's daily
   // keeps one version all day, so a score and ghost being chased never change.
-  const DAILY_RULES = [['2026-12-11', 5], ['2026-12-12', 6]];
+  const DAILY_RULES = [['2026-12-11', 6]];
   function rulesFor(code, replay, given) {
     if (replay) return replay.rules || 1;
     if (given) return given;
