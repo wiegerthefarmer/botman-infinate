@@ -72,6 +72,10 @@ replacement parts. If there are players online, their initials appear in the
 crew gallery. The crew's instructions say **CLIMB FOR GOOD**. The cargo's
 destination is sealed.
 
+Game menus use the C64 character grid, including Practice, Patch Notes, and
+replay entry and sharing. New artwork follows the early-1980s C64 reference
+used for Botman: crisp pixels, flat C64 colours, and compact sprites.
+
 ## Movement
 
 The robot moves in fixed steps on a frame counter, as early-80s C64 platform
@@ -209,7 +213,7 @@ The title screen asks one short question at a time:
    tower section or lose your last life. Practice scores stay off the tables.
 5. **Patch notes:** read the latest changes and open the GitHub Issues link to
    give feedback. The demo cycles through highlights and opens the full notes
-   with N.
+   with N or by tapping the Patch Notes line.
 
 Esc goes back one question. A saved run shows as a flashing **C  CONTINUE SAVED RUN**
 line (press C or click it). P or Esc on the title pauses, with **Reset the C64**
@@ -272,8 +276,7 @@ old long replay text.
   Rules 7 introduced Bridge Shift and a seeded trap shuffle. Rules 8 adds Transfer
   Shift, Under Cover, Switchback and Offset Towers, alternates featured and quieter
   Normal levels, and checks reachable pickup orders. New random and shared-code
-  Normal runs use rules 8. The December 11 daily uses rules 7, and dailies from
-  December 12 use rules 8.
+  Normal runs and dailies starting December 11 use rules 9, which adds boulder bounces.
 - **Sparks:** they ease in (one at a time to level 5, two to level 10, about seven
   seconds apart at first, closing to two and a half by level 15), never
   appear right beside the robot, and always fire when the robot crosses their line,

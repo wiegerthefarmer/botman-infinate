@@ -43,7 +43,8 @@
   //   6: falling stones more often; in hell only the hands kill (the game's side).
   //   7: bridge stages in Normal runs and a cross-browser seeded shuffle.
   //   8: a paced Normal rotation, route-focused terrain, and clean style settings.
-  const RULES = 8;
+  //   9: bouncing stones, with the same seeded layouts as rules 8.
+  const RULES = 9;
   const PRACTICE_STYLES = ['classic', 'mirror', 'bridge', 'lifts', 'stones', 'switchback', 'offset', 'ledges', 'chains', 'ropes', 'traps', 'pieces', 'roomy', 'towers', 'open', 'busy'];
   const ROTATION = [
     ['classic', 'mirror'], ['bridge'], ['lifts'], ['stones'],
@@ -477,9 +478,9 @@
     const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
     if (rules === 7 && !kind && level % 6 === 2) return buildBridge(level, seed);
     const d = difficulty(level, seed, rules, kind, style);
-    if (d.style === 'bridge') return { ...buildBridge(level, seed), rules };
+    if (d.style === 'bridge') return { ...buildBridge(level, seed), rules: 8 };
     if (rules >= 8 && kind !== 'endless' && ROUTE_NAMES[d.style]) return buildRoute(level, seed, d);
-    if (d.style === 'mirror') return rules >= 8 ? { ...buildMirror(level, seed, d), rules } : buildMirror(level, seed, d);
+    if (d.style === 'mirror') return rules >= 8 ? { ...buildMirror(level, seed, d), rules: 8 } : buildMirror(level, seed, d);
 
     const solid = Array.from({ length: H }, () => new Array(W).fill(false));
     for (const r of FLOORS) for (let x = 0; x < W; x++) solid[r][x] = true;
