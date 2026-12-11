@@ -326,6 +326,11 @@ old long replay text.
   Each bolt beams into the Bolt Store, drops down a chute to the Rebuild Bay
   and is pressed into the next bot, built up from the feet. A finished bot
   rides the lift to the Bot Bay, or is cashed in when the bay is full. In the
+  Bot Bay the next bot waits in the lift and the rest wait in storage: the
+  two together are the spare lives. When Botman is lost, the lift takes the
+  waiting bot up to the hatch and the status line flashes NEW BOT INBOUND!;
+  as it appears, its parts fly out of the hatch to where it stands, and the
+  next bot in storage steps into the lift. In the
   TV Room the crew watch a live close-up of Botman, and panic when he's in
   trouble. A display case in the Bolt Store shows what the current bot has
   fitted: shields, boots level and rotor level.
