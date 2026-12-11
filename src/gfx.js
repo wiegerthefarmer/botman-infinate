@@ -262,6 +262,38 @@
     return c;
   }
 
+  // A one-pixel line around the outside of a sprite (not into the gaps between
+  // its arms and legs), a pixel bigger each way: drawn at the sprite's x - 1, y - 1.
+  function outline(name, colour, flip = false, rot = 0) {
+    const key = 'outline:' + name + ':' + colour + ':' + flip + ':' + rot;
+    let c = spriteCache.get(key);
+    if (c) return c;
+    const src = sprite(name, colour, [colour, colour], flip, rot);
+    const w = src.width + 2, h = src.height + 2;
+    c = makeCanvas(w, h);
+    const g = c.getContext('2d');
+    g.drawImage(src, 1, 1);
+    const px = g.getImageData(0, 0, w, h);
+    const solid = (x, y) => x >= 0 && y >= 0 && x < w && y < h && px.data[(y * w + x) * 4 + 3] > 0;
+    // the space outside: everything empty that can be reached from the edges
+    const outside = new Uint8Array(w * h), queue = [];
+    for (let x = 0; x < w; x++) queue.push([x, 0], [x, h - 1]);
+    for (let y = 0; y < h; y++) queue.push([0, y], [w - 1, y]);
+    while (queue.length) {
+      const [x, y] = queue.pop();
+      if (x < 0 || y < 0 || x >= w || y >= h || outside[y * w + x] || solid(x, y)) continue;
+      outside[y * w + x] = 1;
+      queue.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
+    }
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = C64[colour];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (outside[y * w + x] && (solid(x + 1, y) || solid(x - 1, y) || solid(x, y + 1) || solid(x, y - 1))) g.fillRect(x, y, 1, 1);
+    }
+    spriteCache.set(key, c);
+    return c;
+  }
+
   // ---------------------------------------------------------------- character tiles
   // 4 double-wide pixels by 8 rows, like multicolor characters.
   const TILES = {
@@ -302,6 +334,7 @@
   }
 
   root.Gfx = {
+    outline,
     C64, FONT, ART, SHARED, SCHEMES, LOOKS, text, sprite, tile,
     colour: { BLACK, WHITE, RED, CYAN, PURPLE, GREEN, BLUE, YELLOW, ORANGE, BROWN, LRED, DGREY, GREY, LGREEN, LBLUE, LGREY },
   };

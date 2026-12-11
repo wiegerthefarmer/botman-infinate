@@ -691,7 +691,7 @@
     const s = game.lv.start;
     for (const k of Object.keys(player)) delete player[k];
     Object.assign(player, Player.create(s.x * TILE + TILE / 2, s.row * TILE, s.x < W / 2 ? 1 : -1, arriving), { stepCount: 0, climbNote: 0, damagedLegs });
-    game.repairHold = 0; game.repairNeedsRelease = false;
+    game.repairHold = 0; game.repairNeedsRelease = false; game.shieldGrace = 0;
     // Where each part of the robot flies in from when it assembles.
     player.pieceStarts = PIECES.map(() => {
       const a = Math.random() * Math.PI * 2, d = 70 + Math.random() * 90;
@@ -1389,6 +1389,9 @@
       'BRIDGES, LIFTS, SHELTERS AND',
       'SWITCHBACKS ARE NEW EVERY TIME.',
       'NO TWO RUNS CLIMB ALIKE!',
+      'A SHIELD STOPS ANY HAZARD.',
+      'UPGRADES ARE LOST WITH THE BOT.',
+      'A SALVAGED LIFE GIVES 30 BOLTS.',
     ] },
     { title: 'RULES 13', lines: [
       'SWINGING ROPES SPAN WIDE GAPS.',
@@ -1757,6 +1760,30 @@
     if (Player.kill(player, 'shot')) startDying();
   }
 
+  // Rules 14: a shield charge stops any hazard (bullets, crawlers, stones), and
+  // the robot then has a moment, flickering, to get clear. `spent` takes away
+  // what hit it. (Before rules 14 only bullets met the shield.)
+  const SHIELD_GRACE = 1.5;
+  function hazardHit(spent) {
+    if (game.run.rules < 14) { die(); return; }
+    if (game.state !== 'play' || game.shieldGrace > 0) return;
+    if (game.upgrades?.shields > 0 && Player.alive(player)) {
+      game.upgrades.shields--;
+      game.shieldGrace = SHIELD_GRACE;
+      sound.sfx('power');
+      burst(player.x, player.y - 6, [K.LBLUE, K.CYAN, K.WHITE], 10);
+      if (spent) spent();
+      return;
+    }
+    die();
+  }
+
+  // Rules 14: upgrades are fitted to the bot, so they go with it when it's lost.
+  function loseKit() {
+    if (game.run.rules < 14 || !game.upgrades) return;
+    Object.assign(game.upgrades, { shields: 0, boots: 0, rotor: 0 });
+  }
+
   // Taken by the endless hazard: every life gone, and a death of its own for each
   // hazard (drawn by drawHazardDeath), the view closing in on it.
   function hazardDeath(e) {
@@ -1988,11 +2015,12 @@
       for (const lift of game.lifts) Player.moveLift(lift, player, TILE);
     }
 
+    if (game.shieldGrace > 0) game.shieldGrace = Math.max(0, game.shieldGrace - dt);
     for (const c of game.crawlers) {
       c.x += c.dir * c.speed * pace() * dt;
       if (c.x < c.minX) { c.x = c.minX; c.dir = 1; }
       if (c.x > c.maxX) { c.x = c.maxX; c.dir = -1; }
-      if (overlapsPlayer(c.x, c.row * TILE - 3, 5, 2)) die();
+      if (overlapsPlayer(c.x, c.row * TILE - 3, 5, 2)) hazardHit();
     }
 
     // Sparks: a warning arrow flashes where one will enter, then it drifts straight
@@ -2057,7 +2085,7 @@
           const v = shotSpeed;
           const dist = row ? Math.abs(px - s.x) - SPARK_COL : Math.abs(py - s.y) - SPARK_ROW;
           // (rules 1: too close, it just drifts on)
-          if (!v2 && dist < v * fairTime()) { s.x += s.vx * dt; s.y += s.vy * dt; if (overlapsPlayer(s.x, s.y, 2, 2)) die(); continue; }
+          if (!v2 && dist < v * fairTime()) { s.x += s.vx * dt; s.y += s.vy * dt; if (overlapsPlayer(s.x, s.y, 2, 2)) hazardHit(() => { s.spent = true; }); continue; }
           s.axis = row ? 'row' : 'col';
           if (row) s.y = player.y - SPARK_LEGS; else s.x = px;
           s.vx = 0; s.vy = 0;
@@ -2081,7 +2109,8 @@
       if (s.flash) s.flash = Math.max(0, s.flash - dt);
       s.x += s.vx * dt; s.y += s.vy * dt;
       if (overlapsPlayer(s.x, s.y, 2, 2)) {
-        if (game.upgrades?.shields > 0) {
+        if (game.run.rules >= 14) hazardHit(() => { s.spent = true; });
+        else if (game.upgrades?.shields > 0) {
           game.upgrades.shields--;
           s.spent = true;
           sound.sfx('power');
@@ -2123,9 +2152,9 @@
         st.spin += Math.abs(st.vx) * dt;
         if (!solidAt(col(st.x), st.y / TILE)) st.mode = 'fall'; // off the end: down to the next one
       }
-      if (overlapsPlayer(st.x, st.y - 3, 3, 3)) die();
+      if (overlapsPlayer(st.x, st.y - 3, 3, 3)) hazardHit(() => { st.spent = true; });
     }
-    game.stones = game.stones.filter((st) => st.x > -8 && st.x < SCREEN_W + 8 && st.y < SCREEN_H + 8);
+    game.stones = game.stones.filter((st) => !st.spent && st.x > -8 && st.x < SCREEN_W + 8 && st.y < SCREEN_H + 8);
   }
 
   // A spark lets fly along its line (row or column) towards where the robot is.
@@ -2280,6 +2309,9 @@
   const ROTOR_COST = 18;
   const MAX_ROTOR = 3;
   const LIFE_SALVAGE = 20;
+  // Rules 14: a whole bot's worth of parts (it cost 30 to build).
+  const lifeSalvage = () => (game.run.rules >= 14 ? LIFE_BOTS_SALVAGE : LIFE_SALVAGE);
+  const LIFE_BOTS_SALVAGE = 30;
   const STORE_ROWS = [9, 11, 13, 15, 17];
   const STORE_CHOICES = ['up', 'right', 'down', 'left', 'fire'];
 
@@ -2321,9 +2353,9 @@
     if (shop.choice === 3) {
       if (game.lives <= 1) { shop.message = 'KEEP YOUR LAST LIFE'; sound.sfx('warn'); return; }
       game.lives--;
-      game.crewBolts += LIFE_SALVAGE;
+      game.crewBolts += lifeSalvage();
       upgrades.livesSalvaged++;
-      shop.message = '20 BOLTS SALVAGED';
+      shop.message = lifeSalvage() + ' BOLTS SALVAGED';
     } else if (shop.choice === 1 && upgrades.boots >= MAX_BOOTS) {
       shop.message = 'BOOTS AT MAX LEVEL'; sound.sfx('warn'); return;
     } else if (shop.choice === 2 && upgrades.rotor >= MAX_ROTOR) {
@@ -2502,6 +2534,7 @@
         if (game.timer <= 0 && game.bonusStage) { endBonus(false); break; } // a fall ends the bonus stage, nothing more
         if (game.timer <= 0) {
           game.lives -= 1;
+          loseKit();
           saveTurn();
           const next = nextPlayer();
           if (next < 0) {
@@ -2773,7 +2806,9 @@
     const x0 = S(p.x - img.width / 2), y0 = SY(top);
     const daze = ps.daze !== undefined && dazeRing(ps.flip ? x0 + img.width - 3 : x0 + 3, y0 - 5, ps.daze);
     if (daze) daze(false); // the far side of the ring, behind the head
+    drawKit(ps, img, x0, y0, false);
     ctx.drawImage(img, x0, y0);
+    drawKit(ps, img, x0, y0, true);
     if (p.rotor && p.state === 'fall') {
       const x = S(p.x);
       const span = Math.floor(game.time * 30) % 2 ? 8 : 4;
@@ -2793,6 +2828,34 @@
       ctx.fillStyle = C64[ps.eyes ? K.WHITE : K.YELLOW];
       ctx.fillRect(x0 + 4, y0 + 3, 2, 1);
       ctx.fillRect(x0 + 10, y0 + 3, 2, 1);
+    }
+  }
+
+  // What the bot has fitted shows on it: a blue outline while it has a shield
+  // (flashing as the shield takes a hit), coloured boots, a folded rotor on top.
+  const BOOT_COLOURS = [K.ORANGE, K.LRED, K.YELLOW];
+  function drawKit(ps, img, x0, y0, front) {
+    const kit = game.upgrades;
+    if (!kit) return;
+    if (!front) {
+      const guard = game.shieldGrace > 0;
+      if (!kit.shields && !guard) return;
+      const colour = guard ? (Math.floor(game.time * 16) % 2 ? K.WHITE : K.CYAN) : K.LBLUE;
+      ctx.drawImage(window.Gfx.outline(ps.name, colour, ps.flip, ps.rot), x0 - 1, y0 - 1);
+      return;
+    }
+    if (ps.rot) return; // tumbling: no room to tell
+    if (kit.boots > 0) {
+      const colour = BOOT_COLOURS[Math.min(kit.boots, BOOT_COLOURS.length) - 1];
+      const boots = sprite(ps.name, colour, [colour, colour], ps.flip);
+      ctx.drawImage(boots, 0, img.height - 2, img.width, 2, x0, y0 + img.height - 2, img.width, 2);
+    }
+    if (kit.rotor > 0 && !(player.rotor && player.state === 'fall')) {
+      const x = x0 + Math.floor(img.width / 2);
+      ctx.fillStyle = C64[K.LGREY];
+      ctx.fillRect(x - 1, y0 - 2, 2, 2);
+      ctx.fillStyle = C64[K.CYAN];
+      ctx.fillRect(x - 2, y0 - 3, 5, 1);
     }
   }
 
@@ -3666,7 +3729,7 @@
       'SHIELD +1      ' + SHIELD_COST + ' BOLTS',
       'JUMP BOOTS +1  ' + BOOTS_COST + ' BOLTS',
       'FOLD-OUT ROTOR ' + ROTOR_COST + ' BOLTS',
-      'SALVAGE 1 LIFE  +' + LIFE_SALVAGE + ' BOLTS',
+      'SALVAGE 1 LIFE  +' + lifeSalvage() + ' BOLTS',
       'CONTINUE TO LEVEL ' + game.shop.nextLevel,
     ];
     centre('BOLT STORE', 2, K.YELLOW, 2);
@@ -3898,6 +3961,7 @@
       bolts: game.crewBolts,
       transfers: game.crewTransfers.map((t) => ({ age: game.time - t.time, built: t.built })).filter((t) => t.age < 3.25),
       lifeBolts: LIFE_BOLTS,
+      kit: { shields: game.upgrades?.shields || 0, boots: game.upgrades?.boots || 0, rotor: game.upgrades?.rotor || 0, guard: game.shieldGrace > 0 },
       forecast: game.fallForecast,
       pose: Player.pose(player),
       feed: { source: canvas, x: OX + player.x, y: OY + player.y - 6 + (game.endless ? Math.round(game.endless.scroll) : 0) },

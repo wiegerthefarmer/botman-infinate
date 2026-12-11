@@ -15,6 +15,7 @@
   const ROOM_H = 48;
   const ROOM_GAP = 7;
   const COLUMN_H = 4 * ROOM_H + 3 * ROOM_GAP;
+  const KIT_H = 16; // the narrow strip under the rooms: what the current bot has fitted
 
   function rect(colour, x, y, w, h) {
     ctx.fillStyle = C64[colour];
@@ -200,6 +201,42 @@
     robot(cheer ? 'cheer' : active || Math.floor(t * 2) % 2 ? 'climbA' : 'stand', LOOKS[2], x + 70, y + 44, true);
   }
 
+  // Little pictures of the upgrades, 8 pixels square, lit when fitted.
+  function shieldIcon(x, y, on, flash) {
+    const c = on ? (flash ? K.WHITE : K.LBLUE) : K.DGREY;
+    rect(c, x + 1, y, 6, 1); rect(c, x, y + 1, 8, 4); rect(c, x + 1, y + 5, 6, 1); rect(c, x + 2, y + 6, 4, 1); rect(c, x + 3, y + 7, 2, 1);
+    if (on) rect(K.CYAN, x + 2, y + 2, 2, 2);
+  }
+  function bootIcon(x, y, level) {
+    const c = level ? [K.ORANGE, K.LRED, K.YELLOW][Math.min(level, 3) - 1] : K.DGREY;
+    rect(c, x + 2, y, 3, 5); rect(c, x + 1, y + 5, 7, 2); rect(level ? K.GREY : K.BLACK, x + 1, y + 7, 7, 1);
+  }
+  function rotorIcon(x, y, level, t) {
+    const c = level ? K.LGREY : K.DGREY;
+    const span = level && Math.floor(t * 8) % 2 ? 3 : 4;
+    rect(level ? K.CYAN : K.DGREY, x + 4 - span, y + 1, span * 2, 1);
+    rect(c, x + 3, y + 2, 2, 4); rect(c, x + 2, y + 6, 4, 2);
+  }
+  function kitIcons(x, y, kit, t, numbers = true) {
+    const slots = [
+      [(sx) => shieldIcon(sx, y, kit.shields > 0 || kit.guard, kit.guard && Math.floor(t * 12) % 2), kit.shields],
+      [(sx) => bootIcon(sx, y, kit.boots), kit.boots],
+      [(sx) => rotorIcon(sx, y, kit.rotor, t), kit.rotor],
+    ];
+    slots.forEach(([icon, n], i) => {
+      const sx = x + i * (numbers ? 24 : 10);
+      icon(sx);
+      if (numbers) label(n ? String(n) : '-', sx + 10, y, n ? K.WHITE : K.DGREY);
+    });
+  }
+  function kitRoom(x, y, w, kit, t) {
+    rect(K.BLACK, x, y, w, KIT_H);
+    rect(K.DGREY, x, y, w, 1);
+    rect(K.DGREY, x, y + KIT_H - 1, w, 1);
+    label('KIT', x + 4, y + 4);
+    kitIcons(x + w - 4 - 3 * 24 + 6, y + 4, kit, t);
+  }
+
   const CARD_WIDTH = 72;
   const CARD_GAP = 4;
   const STATIONS = ['BOLTS', 'TV', 'REBUILD', 'BOT BAY'];
@@ -219,8 +256,9 @@
     if (!portrait.matches) return null;
     const ceiling = Math.max(8, corner.getBoundingClientRect().bottom + 4);
     const avail = bounds.top - ceiling - 6;
-    const gridW = 2 * ROOM + GRID_GAP, gridH = 2 * ROOM_H + ROOM_GAP;
-    const pixels = Math.min(3, (width - 8) / gridW, avail / gridH);
+    const gridW = 2 * ROOM + GRID_GAP, rooms = 2 * ROOM_H + ROOM_GAP, gridH = rooms + ROOM_GAP + KIT_H;
+    // (the kit strip only shrinks the rooms when there's no room for it)
+    const pixels = Math.min(3, (width - 8) / gridW, avail / rooms, Math.max(avail / gridH, 1));
     if (pixels < 1) return null;
     const x = Math.round((width / pixels - gridW) / 2);
     const y = Math.round(ceiling / pixels + (avail / pixels - gridH) / 2);
@@ -236,6 +274,7 @@
     workshop(x2, y, t, scene, cheer, scene.repairing, true);
     tvRoom(x, y2, scene, t, cheer);
     botBay(x2, y2, scene, t, cheer);
+    if (scene.kit) kitRoom(x, y2 + ROOM_H + ROOM_GAP, 2 * ROOM + GRID_GAP, scene.kit, t);
   }
 
   function touchRail(bounds, width) {
@@ -292,6 +331,7 @@
         cargo('life', x + 8, floor - 3, scene.look.body, scene.look.trim);
         label(String(Math.max(0, scene.lives)), x + 20, line, K.LGREEN);
         if ((done && done.built === 'life') || scene.rebuilding) cargo('spark1', x + 39, floor - 3, K.YELLOW);
+        else if (scene.kit) kitIcons(x + 26, line, scene.kit, t, false);
       }
       const pose = cheer ? 'cheer' : Math.floor(t * 4 + i) % 2 ? 'walk1' : 'walk2';
       robot(pose, LOOKS[i], x + 61, floor, i > 1, 0.58);
@@ -315,7 +355,8 @@
     const rail = touch && !grid ? touchRail(bounds, canvas.clientWidth) : null;
     // desktop: the rooms stack in one column to the right of the game
     const side = canvas.clientWidth - bounds.right;
-    const fit = Math.min(3, (side - 8) / (ROOM + 14), (canvas.clientHeight - 16) / COLUMN_H);
+    const fit = Math.min(3, (side - 8) / (ROOM + 14), (canvas.clientHeight - 16) / COLUMN_H,
+      Math.max((canvas.clientHeight - 16) / (COLUMN_H + ROOM_GAP + KIT_H), 1)); // (the kit strip only when it fits)
     const pixels = grid ? grid.pixels : rail ? rail.pixels : fit >= 1 ? fit : 2;
     const w = Math.ceil(canvas.clientWidth / pixels), h = Math.ceil(canvas.clientHeight / pixels);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
@@ -351,7 +392,7 @@
 
     // One column, in the order the parts flow: store, press, bay; then the TV room.
     const x = Math.round(right + (w - right - ROOM - 8) / 2);
-    const y = Math.max(4, Math.round((top + bottom - COLUMN_H) / 2));
+    const y = Math.max(4, Math.round((top + bottom - COLUMN_H - ROOM_GAP - KIT_H) / 2));
     const step = ROOM_H + ROOM_GAP;
     // The chute: from the end of the store's belt down to the press.
     const chuteX = x + ROOM + 3, chuteTop = y + 35, chuteBottom = y + step + 36;
@@ -366,6 +407,7 @@
     workshop(x, y + step, t, scene, cheer, scene.repairing);
     botBay(x, y + step * 2, scene, t, cheer);
     tvRoom(x, y + step * 3, scene, t, cheer);
+    if (scene.kit) kitRoom(x, y + step * 4, ROOM, scene.kit, t);
   }
 
   const storePicture = document.createElement('canvas');
