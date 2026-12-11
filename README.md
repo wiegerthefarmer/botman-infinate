@@ -140,6 +140,10 @@ of girder that drops when its bolt is taken) turn up from the first level:
 - **roomy:** fewer girders and bolts and more open space, with hills: stretches of
   floor that rise a row or two, with slanted sides, which the robot walks up and
   down. Most other styles get a hill or two as well.
+- **towers:** a few very tall ladders, reaching up through two to four floors.
+- **open:** each floor broken into separate platforms with room between them, each
+  with its own ladder up from the platform below.
+- **busy:** lots of short platforms crowded between the floors.
 - **ropes:** not a ladder in sight: up by the chains, down by the poles. (Most other
   levels mix ropes in with their ladders.)
 
@@ -234,8 +238,9 @@ text) and **delete** it.
   played under, so a run recorded before a change (and its replay and ghost) still
   plays back exactly, and racing it uses its rules. Runs from before versions were
   kept count as rules 1; rules 2 brought the calmer sparks; new runs are rules 3
-  (the danger budget, the new styles and bonus stages). Daily runs use rules 3 on 2026-12-11 and rules 4 (ropes levels, hills in most
-  styles, four kinds of bonus stage) from 2026-12-12; new random runs use rules 4.
+  (the danger budget, the new styles and bonus stages). Rules 4 added rope levels, mirrored levels, hills in most styles and four kinds of
+  bonus stage; rules 5 adds towers, open and busy levels. Daily runs use rules 3 on
+  2026-12-11 and rules 5 from 2026-12-12; new random runs use rules 5.
 - **Sparks:** they ease in (one at a time to level 5, two to level 10, about seven
   seconds apart at first, closing to two and a half by level 15), never
   appear right beside the robot, and always fire when the robot crosses their line,

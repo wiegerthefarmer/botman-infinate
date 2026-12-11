@@ -38,10 +38,13 @@
   //      ladders in pieces, roomy levels with hills), bonus stages.
   //   4: levels of only ropes and poles, hills in most styles (drawn slanted),
   //      four kinds of bonus stage.
-  const RULES = 4;
+  //   5: three more styles: towers (a few very tall ladders), open (floors broken
+  //      into separate platforms) and busy (lots of short platforms).
+  const RULES = 5;
   function difficulty(level, seed = seedFor(level), rules = RULES, kind) {
     if (kind === 'bonus') return rules >= 4 ? difficultyBonus4(level) : difficultyBonus(level);
     if (rules < 2) return difficultyV1(level);
+    if (rules >= 5) return difficultyV5(level, seed);
     if (rules >= 4) return difficultyV4(level, seed);
     if (rules >= 3) return difficultyV3(level, seed);
     const pickRnd = mulberry32(seed ^ 0x5717e);
@@ -155,6 +158,27 @@
       stoneInterval: Math.max(1.4, 4.2 - hazard * 0.25),
     };
   }
+  // Rules 5: as 4, but about a third of levels from level 2 on take one of three
+  // more styles instead.
+  const STYLES5 = ['towers', 'open', 'busy'];
+  function difficultyV5(level, seed) {
+    const d = difficultyV4(level, seed);
+    const rnd = mulberry32(seed ^ 0x55aa);
+    if (level < 2 || rnd() >= 0.33) return { ...d, rules: 5 };
+    const style = STYLES5[Math.floor(rnd() * STYLES5.length)];
+    const few = Math.min(d.crawlers, 1);
+    if (style === 'towers') {
+      // a few very tall ladders, reaching up through several floors
+      return { ...d, style, rules: 5, tallLadders: 3, laddersPerFloor: 0, longLadders: 0, pieces: 0, hills: 0, ledges: 1, chains: 1, poles: 1, crawlers: few, flexible: true };
+    }
+    if (style === 'open') {
+      // each floor broken into separate platforms, with room to breathe between
+      return { ...d, style, rules: 5, islands: true, laddersPerFloor: 0, chains: 2, poles: 1, hills: 0, ledges: 0, pieces: 0, maxGapsPerFloor: 0, bolts: 6 + Math.min(level, 8), crawlers: few, flexible: true };
+    }
+    // busy: lots of short platforms between the floors
+    return { ...d, style, rules: 5, ledges: 10, laddersPerFloor: 2, chains: 2, hills: 0, bolts: d.bolts + 4 };
+  }
+
   // Rules 4 bonus stages: four kinds, taking turns.
   const BONUS_KINDS = [
     { name: 'BONUS: ROPE GARDEN', ropesOnly: true, chains: 9, poles: 5, ledges: 3, hills: 0, pieces: 0, laddersPerFloor: 0, longLadders: 0 },
@@ -212,6 +236,9 @@
     stones: ['ROCK AND ROLL', 'STONE ME', 'ROCKFALL', 'HARD HAT ZONE', 'FALLING BITS', 'PLINK PLONK', 'LOOK UP!', 'LOOSE GRAVEL'],
     pieces: ['PIECEWORK', 'BIT BY BIT', 'HALFWAY HOUSE', 'MIX AND MATCH', 'ODDS AND ENDS', 'STEP BY STEP', 'ZIG ZAG', 'PATCHWORK'],
     ropes: ['LEARN THE ROPES', 'ROPE A DOPE', 'HANG ON', 'NO LADDERS', 'POLE VAULT', 'FIREMAN', 'KNOTTY', 'TIGHTROPE'],
+    towers: ['TALL ORDER', 'SKYSCRAPER', 'HIGH LADDERS', 'UP AND AWAY', 'LONG CLIMB', 'THE TOWERS', 'BIG LADDERS', 'ALL THE WAY UP'],
+    open: ['ISLANDS', 'STEPPING STONES', 'WIDE OPEN SPACES', 'ARCHIPELAGO', 'FLOATING', 'SCATTERED', 'MIND THE GAPS', 'OUT ON A LIMB'],
+    busy: ['CROWDED HOUSE', 'BUSY BEES', 'PACKED IN', 'CLUTTER', 'JAM PACKED', 'LITTLE STEPS', 'HUSTLE', 'ELBOW ROOM'],
     mirror: ['MIRROR MIRROR', 'BOTH SIDES NOW', 'LOOKING GLASS', 'TWIN PEAKS', 'HALF AND HALF', 'EVEN STEVEN', 'SEESAW', 'BALANCING ACT'],
     roomy: ['OPEN PLAN', 'ROOM TO BREATHE', 'UPHILL', 'HILL STREET', 'ROLLING HILLS', 'SLOPES', 'FRESH AIR', 'WIDE OPEN'],
     traps: ['MIND THE GAP', 'NOW YOU SEE IT', 'BOOBY TRAPS', 'TRAPDOOR TANGO', 'LOOSE BOLTS', 'FALSE FLOOR', 'SPRUNG!', 'WATCH YOUR STEP'],
@@ -349,6 +376,32 @@
       }
     }
 
+    // Open levels (rules 5): each upper floor is a few separate platforms, each
+    // over a platform on the floor below and joined to it by its own ladder.
+    const islandLadders = [];
+    if (d.islands) {
+      let below = [{ from: 0, to: W - 1 }];
+      for (let i = 1; i < FLOORS.length; i++) {
+        const r = FLOORS[i], runs = [];
+        solid[r].fill(false);
+        const want = ri(2, 4);
+        for (let tries = 0; tries < 80 && runs.length < want; tries++) {
+          const B = below[ri(0, below.length - 1)], w = ri(5, 9);
+          const x0 = Math.max(0, Math.min(W - w, ri(B.from - w + 3, B.to - 2)));
+          const run = { from: x0, to: x0 + w - 1 };
+          if (runs.some((o) => run.from <= o.to + 4 && run.to >= o.from - 4)) continue;
+          const a = Math.max(run.from, B.from) + 1, b = Math.min(run.to, B.to) - 1;
+          if (b < a) continue;
+          const c = ri(a, b);
+          if (islandLadders.some((l) => Math.abs(l.x - c) < 2)) continue;
+          runs.push(run);
+          islandLadders.push({ x: c, top: r, bottom: FLOORS[i - 1] });
+          for (let x = run.from; x <= run.to; x++) solid[r][x] = true;
+        }
+        below = runs.length ? runs : below;
+      }
+    }
+
     // Lifts: a shaft through the upper floors with a moving ladder down each side.
     const lifts = [];
     let shaft = null;
@@ -394,8 +447,8 @@
 
     // Ladders join each floor to the one above. Never stack two ladders in one
     // column, and keep ladders in the same span apart.
-    const ladders = [];
-    const usedCols = new Set();
+    const ladders = [...islandLadders];
+    const usedCols = new Set(islandLadders.map((l) => l.x));
     for (let i = 0; i < FLOORS.length - 1; i++) {
       const bottom = FLOORS[i], top = FLOORS[i + 1];
       const want = d.laddersPerFloor;
@@ -410,6 +463,22 @@
       for (const c of placed) {
         ladders.push({ x: c, top, bottom });
         usedCols.add(c);
+      }
+    }
+
+    // Tall ladders (rules 5): from a low floor up through two to four floors, with
+    // a step of girder at each floor they pass so you can get off there.
+    for (let n = 0; n < (d.tallLadders || 0); n++) {
+      for (let tries = 0; tries < 200; tries++) {
+        const b = n === 0 ? 0 : ri(0, 1), t = Math.min(FLOORS.length - 1, b + ri(2, 4));
+        const c = ri(3, W - 4);
+        if (!solid[FLOORS[b]][c] || !solid[FLOORS[t]][c] || !solid[FLOORS[t]][c - 1] || !solid[FLOORS[t]][c + 1]) continue;
+        if ([...usedCols].some((u) => Math.abs(u - c) < 6)) continue;
+        if (shaft && c >= shaft.from - 1 && c <= shaft.to + 1) continue;
+        for (let j = b + 1; j < t; j++) for (let x = c - 1; x <= c + 1; x++) solid[FLOORS[j]][x] = true;
+        ladders.push({ x: c, top: FLOORS[t], bottom: FLOORS[b] });
+        usedCols.add(c);
+        break;
       }
     }
 
@@ -614,6 +683,7 @@
       maxSparks: d.maxSparks,
       ...(d.rules >= 3 ? { rules: 3, stones: d.stones, stoneInterval: d.stoneInterval, stoneSpeed: d.stoneSpeed, bonus: d.style === 'bonus' } : {}),
       ...(d.rules >= 4 ? { rules: 4, ropesOnly: !!d.ropesOnly, ramps: hillTiles.filter((t) => t.slope) } : {}),
+      ...(d.rules >= 5 ? { rules: 5, flexible: !!d.flexible } : {}),
     };
   }
 
@@ -700,7 +770,7 @@
     const plain = lv.ladders.filter((l) => !l.rope && !l.pole);
     // (a ropes-only level has no ladders: the reachability checks below decide)
     // (nor does a mirrored level, whose floors bend: its ladders follow them)
-    for (let i = 0; i < FLOORS.length - 1 && !lv.ropesOnly && !lv.bent; i++) {
+    for (let i = 0; i < FLOORS.length - 1 && !lv.ropesOnly && !lv.bent && !lv.flexible; i++) {
       if (!plain.some((l) => l.bottom === FLOORS[i])) return false;
     }
     // Worst case: every booby trap has gone off, and no bridge has appeared.

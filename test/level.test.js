@@ -18,7 +18,7 @@ test('no gap is wider than the player can jump, and the bottom floor is whole', 
   for (let n = 1; n <= 300; n++) {
     const lv = L.generateLevel(n);
     assert.ok(lv.solid[L.FLOORS[0]].every(Boolean));
-    if (lv.bent) continue; // mirrored levels open up in the middle for their big ladder
+    if (lv.bent || lv.style === 'open') continue; // mirrored and open levels have wide spaces by design
     for (const r of L.FLOORS) {
       let run = 0;
       const lifts = lv.lifts || [];
@@ -190,4 +190,16 @@ test('rules 4: mirrored levels, different every run, with slopes, a tall middle 
   assert.ok(ropes >= n * 0.6, 'with ropes: ' + ropes + ' of ' + n);
   assert.ok(slopes >= n * 0.5, 'with slopes: ' + slopes + ' of ' + n);
   assert.ok(firsts.size > 1, 'level 1 differs from run to run');
+});
+
+test('rules 5: towers, open and busy levels, all valid', () => {
+  const seen = {};
+  for (let n = 2; n <= 30; n++) for (let k = 0; k < 10; k++) {
+    const lv = L.generateLevel(n, (k * 7919 + n * 31) >>> 0, 5);
+    assert.ok(L.validate(lv), 'level ' + n);
+    seen[lv.style] = (seen[lv.style] || 0) + 1;
+    if (lv.style === 'towers') assert.ok(lv.ladders.some((l) => !l.rope && !l.pole && l.bottom - l.top >= 10), 'a ladder through two floors or more');
+    if (lv.style === 'open') for (const r of L.FLOORS.slice(1)) assert.ok(lv.solid[r].filter(Boolean).length < L.W - 8, 'room between platforms');
+  }
+  for (const st of ['towers', 'open', 'busy']) assert.ok(seen[st] >= 10, st + ': ' + seen[st]);
 });
