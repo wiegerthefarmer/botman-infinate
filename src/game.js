@@ -3921,7 +3921,7 @@
         const teach = game.level === 1 && !game.replay && game.runsPlayed <= 3; // the first few runs: the controls
         const bridge = game.lv.style === 'bridge' && !game.bolts[0].got;
         const transfer = game.lv.name === 'TRANSFER SHIFT';
-        box([10, teach ? 18 : bridge || transfer ? 17 : game.ghost && !game.replay ? 16 : 15], true);
+        box([9.5, (teach ? 18 : bridge || transfer ? 17 : game.ghost && !game.replay ? 16 : 15) + 0.5], true, K.LBLUE);
         if (teach) {
           const touch = document.body.classList.contains('touch');
           centre(touch ? 'STICK: MOVE   JUMP: JUMP' : 'ARROWS: MOVE   SPACE: JUMP', 17, K.LBLUE);
