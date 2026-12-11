@@ -283,8 +283,8 @@
   const MAX_GHOSTS = 8;
   const GHOST_POSES = ['', 'stand', 'walk1', 'walk2', 'climbA', 'climbB', 'climbC', 'leap', 'arrive', 'rope1', 'rope2', 'pole', 'lie1', 'lie2', 'cheer', 'walk3']; // 4 bits: full
   // The newer ladder sprites travel under the old climbing names (and are drawn from them).
-  const GHOST_SAVED_AS = { ladderA: 'climbA', ladderB: 'climbC', slide: 'pole' };
-  const GHOST_DRAWN_AS = { climbA: 'ladderA', climbC: 'ladderB' };
+  const GHOST_SAVED_AS = { ladderA: 'climbA', ladderB: 'climbC', ladderC: 'climbC' };
+  const GHOST_DRAWN_AS = { climbA: 'ladderA', climbC: 'ladderC' };
   function loadGhosts() {
     try { const g = JSON.parse(localStorage.getItem('botman.ghosts') || '[]'); return Array.isArray(g) ? g : []; } catch (e) { return []; }
   }

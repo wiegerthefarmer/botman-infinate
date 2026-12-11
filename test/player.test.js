@@ -534,14 +534,14 @@ test('rules 12: jump boots height does not count toward a fall', () => {
   assert.strictEqual(p.damagedLegs, true); // the same as a jump without boots, not a tumble
 });
 
-test('climbing up a ladder cycles hand-over-hand; climbing down slides with hands on the rails', () => {
+test('climbing up a ladder cycles the arms-up frames; climbing down holds both hands up and slides', () => {
   const ladder = { x: 12, top: 10, bottom: 15 };
   const env = { ...world({ ladders: [ladder], speed: 1 }), rules: 12 };
   const p = P.create(100, 120, 1);
   const up = new Set();
   for (let i = 0; i < 8; i++) { P.update(p, { up: true }, env); up.add(P.pose(p).name); }
-  assert.deepStrictEqual([...up].sort(), ['ladderA', 'ladderB']);
+  assert.deepStrictEqual([...up].sort(), ['ladderA', 'ladderB', 'ladderC']);
   const down = new Set();
   for (let i = 0; i < 4; i++) { P.update(p, { down: true }, env); down.add(P.pose(p).name); }
-  assert.deepStrictEqual([...down], ['slide']);
+  assert.deepStrictEqual([...down], ['ladderB']);
 });

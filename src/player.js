@@ -520,8 +520,8 @@
       case 'climb':
         if (p.ladder && p.ladder.rope) return { name: p.climbPhase ? 'rope2' : 'rope1', flip: false, rot: 0 };
         if (p.ladder && p.ladder.pole) return { name: 'pole', flip: false, rot: 0 };
-        if (p.climbDown) return { name: 'slide', flip: false, rot: 0 }; // down: hands on the rails, sliding
-        return { name: ['ladderA', 'ladderB', 'ladderA', 'ladderB'][p.climbPhase], flip: p.climbPhase === 2, rot: 0 };
+        if (p.climbDown) return { name: 'ladderB', flip: false, rot: 0 }; // down: both hands up, sliding
+        return { name: ['ladderA', 'ladderB', 'ladderA', 'ladderC'][p.climbPhase], flip: p.climbPhase === 2, rot: 0 };
       case 'jump': return { name: p.jumpDir ? 'leap' : 'arrive', flip: p.face < 0, rot: 0 }; // straight up: a jumping jack
       case 'fall': return { name: 'climbB', flip: false, rot: 0 };
       case 'tumble': return { name: 'climbB', flip: false, rot: p.phase === 'plunge' ? 1 : p.rot };
