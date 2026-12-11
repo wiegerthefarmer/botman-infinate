@@ -1871,6 +1871,20 @@
     game.lifeFlash = 3; // EXTRA LIFE! in the HUD, and nothing more
     sound.sfx('oneup'); // a soft little rising chime
   }
+  // Rules 13: whenever the bank holds a whole bot's worth of bolts outside a pickup
+  // (after salvaging a life at the store), the bot is finished and shipped at once,
+  // with the same factory animation: a life if there's room, otherwise points.
+  function settleBank() {
+    while (game.crewBolts >= LIFE_BOLTS) {
+      game.crewBolts -= LIFE_BOLTS;
+      const built = game.lives < MAX_LIVES ? 'life' : 'points';
+      if (built === 'life') giveLife();
+      else { game.pointsFlash = 3; addScore(BOT_POINTS); sound.sfx('oneup'); }
+      // as if its last part had just reached the press
+      game.crewTransfers.push({ time: game.time - 1.3, built });
+    }
+  }
+
   // The score to beat on this run code: fixed when the run began (from the record,
   // or the replay being watched), 0 when there was none.
   const runTarget = () => (game.record ? game.record.target || 0 : game.replay ? game.replay.rep.target || 0 : 0);
@@ -2293,6 +2307,7 @@
     if (!inp.firePressed) return;
     if (shop.choice === 4) {
       startLevel(shop.nextLevel, null, shop.damagedLegs);
+      if (game.run.rules >= 13) settleBank(); // a salvage can leave 30 or more in the bank
       return;
     }
     const upgrades = game.upgrades;
