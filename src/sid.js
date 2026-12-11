@@ -6,6 +6,7 @@
 
   function sidModule() {
     const CLOCK = 985248; // PAL C64 clock in Hz
+    const MUSIC_VOLUME = 0.6;
     const FRAME_HZ = 50;  // PAL vertical blank: the music driver ticks here
     const ATTACK_MS = [2, 8, 16, 24, 38, 56, 68, 80, 100, 250, 500, 800, 1000, 3000, 5000, 8000];
     const DECAY_MS = ATTACK_MS.map((v) => v * 3);
@@ -649,6 +650,8 @@
         this.music = [0, 1, 2].map(() => ({ inst: null, n: 0, frame: 0, gate: false, retrig: false, pw: 0x800, pwDir: 1 }));
         this.sfx = [null, null, null];
         this.song = null;
+        this.musicGain = 1;
+        this.finishTheme = false;
         this.muted = false;
         this.paused = false;
         this.frameCount = 0;
@@ -657,6 +660,13 @@
       command(m) {
         if (m.cmd === 'song') this.playSong(m.name);
         else if (m.cmd === 'theme') this.playTheme(m.index);
+        else if (m.cmd === 'finishTheme') {
+          this.finishTheme = !!m.value;
+          if (!this.finishTheme) {
+            if (!this.song && this.musicGain === 0) this.playSong('main');
+            this.musicGain = 1;
+          }
+        }
         else if (m.cmd === 'stop') this.stopSong();
         else if (m.cmd === 'sfx') this.playSfx(m.name, m.note, m.opts);
         else if (m.cmd === 'silence') this.sfx = [null, null, null];
@@ -673,6 +683,7 @@
       playSong(name) {
         const s = (this.custom && this.custom[name]) || SONGS[name];
         if (!s) return;
+        this.musicGain = 1;
         this.song = { def: s, row: 0, tick: 0, filter: s.filter };
         for (const ch of this.music) { ch.inst = null; ch.gate = false; }
         const f = s.filter;
@@ -736,11 +747,17 @@
         this.frameCount++;
         const s = this.song;
         if (s) {
+          const tracks = s.def.tracks;
+          const len = tracks[0].length;
+          const { speed } = s.def;
+          const finishTheme = this.finishTheme && s.def === this.custom?.main;
+          if (finishTheme) {
+            const framesLeft = (len - s.row) * speed + (s.tick === 0 ? 0 : speed - s.tick);
+            this.musicGain = Math.min(1, framesLeft / (2 * FRAME_HZ));
+          }
           if (s.tick === 0) {
-            const tracks = s.def.tracks;
-            const len = tracks[0].length;
             if (s.row >= len) {
-              if (s.def.loopRow !== undefined) s.row = s.def.loopRow;
+              if (s.def.loopRow !== undefined && !finishTheme) s.row = s.def.loopRow;
               else if (s.def.next) { this.playSong(s.def.next); return this.tick(); }
               else { this.stopSong(); }
             }
@@ -776,7 +793,7 @@
         for (let k = 0; k < out.length; k++) {
           if (this.countdown <= 0) { this.tick(); this.countdown += this.samplesPerFrame; }
           this.countdown--;
-          out[k] = Math.max(-1, Math.min(1, this.chip.clock() + this.fxChip.clock()));
+          out[k] = Math.max(-1, Math.min(1, this.chip.clock() * MUSIC_VOLUME * this.musicGain + this.fxChip.clock()));
         }
       }
     }
@@ -844,6 +861,7 @@
       if (this.muted) this.port.postMessage({ cmd: 'mute', value: true });
       for (const m of this.pending) this.port.postMessage(m);
       if (this.paused) this.port.postMessage({ cmd: 'pause', value: true });
+      if (this.finishTheme) this.port.postMessage({ cmd: 'finishTheme', value: true });
       this.pending = [];
     }
 
@@ -854,6 +872,10 @@
     }
     song(name) { this.send({ cmd: 'song', name }); }
     theme(index) { this.send({ cmd: 'theme', index }); }
+    setThemeEnding(value) {
+      this.finishTheme = value;
+      if (this.port) this.port.postMessage({ cmd: 'finishTheme', value });
+    }
     stop() { this.send({ cmd: 'stop' }); }
     sfx(name, note, opts) { this.send({ cmd: 'sfx', name, note, opts }); }
     silence() { this.send({ cmd: 'silence' }); }

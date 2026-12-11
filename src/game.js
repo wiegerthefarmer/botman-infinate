@@ -783,8 +783,8 @@
   function endReplay() {
     sound.setPaused(false);
     game.replay = null;
-    if (game.replayBack) { const tab = game.replayBack; game.replayBack = null; sound.theme(game.tune); showScores(30, false, tab); }
-    else openReplays(true);
+    if (game.replayBack) { const tab = game.replayBack; game.replayBack = null; showScores(30, false, tab); }
+    else openReplays();
   }
 
   // Hot-seat turns: the current player's numbers live on game.* while they play.
@@ -982,11 +982,9 @@
     } else if (entered) { showScores(5, false, 'local'); afterGameScores(); }
     else toTitle();
   }
-  // Straight after a game: the tables show for a moment, with the next title tune
-  // starting under them and carrying on into the title; fire or Esc moves on.
+  // Straight after a game, the tables show for a moment; fire or Esc moves on.
   function afterGameScores() {
     game.scoresAfterGame = true;
-    playNextTune();
   }
 
   function updateEntry() {
@@ -1035,7 +1033,7 @@
     }
   }
 
-  function openReplays(restartMusic) {
+  function openReplays() {
     game.state = 'replays';
     game.lv = null;
     const rv = (game.rv = { rows: [], sel: 0, loading: Online.on, error: false });
@@ -1045,7 +1043,6 @@
         () => { rv.loading = false; rv.error = true; },
       );
     }
-    if (restartMusic) sound.theme(game.tune);
   }
   // Lay out a row of actions, centred, two spaces apart; returns each one's columns.
   function layoutActions(items) {
@@ -1253,7 +1250,7 @@
   function leaveChallenge() {
     const back = game.ch && game.ch.back;
     game.ch = null;
-    if (back === 'replays') openReplays(false);
+    if (back === 'replays') openReplays();
     else if (back) showScores(30, false, back);
     else toTitle(true);
   }
@@ -1506,7 +1503,11 @@
 
   function updatePatchNotes() {
     const n = game.notes, row = clickRow();
-    if (hit('Escape') || row === 22) { game.state = n.back; return; }
+    const back = () => {
+      if (n.back !== 'title') sound.stop();
+      game.state = n.back;
+    };
+    if (hit('Escape') || row === 22) { back(); return; }
     const delta = Number(hit('ArrowRight')) - Number(hit('ArrowLeft'));
     const vertical = Number(hit('ArrowDown')) - Number(hit('ArrowUp'));
     n.sel = (n.sel + vertical + 3) % 3;
@@ -1515,7 +1516,7 @@
       window.open('https://github.com/wiegerthefarmer/botman-infinate/issues', '_blank', 'noopener,noreferrer');
       return;
     }
-    if (fire && n.sel === 2) { game.state = n.back; return; }
+    if (fire && n.sel === 2) { back(); return; }
     const pageStep = delta || (row === 18 ? (click.x < SCREEN_W / 2 ? -1 : 1) : fire ? 1 : 0);
     if (pageStep) n.page = (n.page + pageStep + NOTES.length) % NOTES.length;
   }
@@ -1625,7 +1626,7 @@
       sound.sfx('bolt');
       if (m.step === 'mode') {
         if (pick === 1) { m.step = 'play'; m.value = m.lava ? 2 : 1; }
-        if (pick === 2) openReplays(false);
+        if (pick === 2) openReplays();
         if (pick === 3) showScores(Infinity, false, Online.on ? 'world' : 'local', true);
         if (pick === 4) openPractice();
         if (pick === 5) openPatchNotes('title');
@@ -3337,8 +3338,18 @@
   // ---------- loop ----------
   let last = performance.now(), acc = 0;
   const PLAYING = new Set(['intro', 'play', 'dying', 'clear', 'over', 'replayEnd']);
+  const MENUS = new Set(['title', 'entry', 'scores', 'replays', 'practice', 'notes', 'replayCode', 'replayShare', 'challenge']);
+  let previousMenuState;
   function present() {
     drawResuming();
+    const inSubmenu = game.state !== 'title' && MENUS.has(game.state);
+    const wasInSubmenu = previousMenuState !== 'title' && MENUS.has(previousMenuState);
+    if (inSubmenu && !wasInSubmenu) {
+      if (previousMenuState !== 'title') sound.theme(Math.max(0, game.tune));
+      sound.setThemeEnding(true);
+    }
+    if (game.state === 'title' && previousMenuState !== 'title') sound.setThemeEnding(false);
+    previousMenuState = game.state;
     const playing = PLAYING.has(game.state);
     const w = playing ? SCREEN_W : CANVAS_W, h = playing ? SCREEN_H : CANVAS_H;
     // Blow the picture up by a whole number first, so the browser's own scaling to the
@@ -3361,7 +3372,7 @@
       rebuilding: (game.state === 'dying' && game.lives > 0) || player.state === 'arrive',
       x: player.x,
       height: SCREEN_H - player.y + (game.endless ? game.endless.risen * TILE : (game.level - 1) * SCREEN_H),
-    } : game.state === 'title' ? { menu: true, clock: game.titleTime } : null);
+    } : MENUS.has(game.state) ? { menu: true, clock: game.time } : null);
     if (playing) vctx.drawImage(canvas, OX, OY, SCREEN_W, SCREEN_H, 0, 0, w * k, h * k);
     else vctx.drawImage(canvas, 0, 0, w * k, h * k);
   }
