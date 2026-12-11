@@ -23,7 +23,9 @@ test('no gap is wider than the player can jump, and the bottom floor is whole', 
       const lifts = lv.lifts || [];
       const inShaft = (x) => lifts.length > 1 && x >= Math.min(...lifts.map((l) => l.x)) && x <= Math.max(...lifts.map((l) => l.x));
       for (let x = 0; x < L.W; x++) {
-        run = lv.solid[r][x] || inShaft(x) ? 0 : run + 1;
+        // (a hill lifts the floor a row or two: that's not a gap)
+        const hill = r > 2 && (lv.solid[r - 1][x] || lv.solid[r - 2][x]);
+        run = lv.solid[r][x] || inShaft(x) || hill ? 0 : run + 1;
         assert.ok(run <= L.MAX_GAP, `gap of ${run} on row ${r}, level ${n}`);
       }
     }
@@ -39,7 +41,7 @@ test('difficulty rises with the level', () => {
 test('styles vary from run to run, and every feature shows up', () => {
   // the same level number gets different styles in different runs
   const fourth = new Set(), shafts = new Set();
-  for (let k = 0; k < 40; k++) {
+  for (let k = 0; k < 160; k++) {
     const lv = L.generateLevel(4, 1000 + k * 7919);
     fourth.add(lv.style);
     if (lv.lifts.length) shafts.add(lv.lifts[0].x);
@@ -120,4 +122,32 @@ test('endless mode: levels stack, each standing on a whole bottom floor', () => 
     assert.ok(L.validate(lv), 'level ' + n + ' can be climbed');
     for (let r = 0; r < L.FLOORS[L.FLOORS.length - 1]; r++) assert.ok(!lv.solid[r].some(Boolean), 'level ' + n + ': nothing above the top floor');
   }
+});
+
+test('rules 3: a danger budget eases the game in, and the new styles all appear', () => {
+  // early levels: no crawlers, one bullet at a time, well spaced
+  for (const n of [1, 2, 3]) for (let k = 0; k < 30; k++) {
+    const d = L.difficulty(n, 500 + k * 7919, 3);
+    assert.strictEqual(d.crawlers, 0, 'level ' + n);
+    assert.ok(d.maxSparks >= 2 && d.sparkInterval >= 5.5, 'level ' + n + ': ' + d.sparkInterval);
+  }
+  // a level with a lift shaft or falling stones has fewer other dangers
+  const at = (style) => { for (let k = 0; k < 400; k++) { const d = L.difficulty(12, k * 104729, 3); if (d.style === style) return d; } };
+  const plain = at('classic'), lifts = at('lifts');
+  assert.ok(lifts.crawlers <= plain.crawlers && lifts.sparkInterval >= plain.sparkInterval);
+  // it does get harder
+  assert.ok(L.difficulty(30, 1, 3).sparkInterval < L.difficulty(5, 1, 3).sparkInterval);
+  const seen = new Set(), feats = { hills: 0, pieces: 0, stones: 0 };
+  for (let n = 1; n <= 40; n++) {
+    const lv = L.generateLevel(n, n * 7919, 3);
+    seen.add(lv.style);
+    if (lv.stones) feats.stones++;
+    if (lv.style === 'roomy' && lv.solid.some((row, r) => r > 4 && row.some((t, c) => t && !L.FLOORS.includes(r) && lv.solid[r + 1] && !lv.solid[r + 1][c]))) feats.hills++;
+    if (lv.style === 'pieces') feats.pieces++;
+  }
+  for (const st of ['stones', 'pieces', 'roomy']) assert.ok(seen.has(st), st);
+  for (const [k, v] of Object.entries(feats)) assert.ok(v > 0, k);
+  // the bonus stage: no dangers, lots of bolts
+  const b = L.generateLevel(5, 99, 3, 'bonus');
+  assert.ok(b.bonus && b.bolts.length >= 12 && !b.crawlers.length && !b.lifts.length && b.maxSparks === 0);
 });
