@@ -18,6 +18,7 @@ test('no gap is wider than the player can jump, and the bottom floor is whole', 
   for (let n = 1; n <= 300; n++) {
     const lv = L.generateLevel(n);
     assert.ok(lv.solid[L.FLOORS[0]].every(Boolean));
+    if (lv.bent) continue; // mirrored levels open up in the middle for their big ladder
     for (const r of L.FLOORS) {
       let run = 0;
       const lifts = lv.lifts || [];
@@ -48,9 +49,9 @@ test('styles vary from run to run, and every feature shows up', () => {
   }
   assert.ok(fourth.size >= 4, 'level 4 styles: ' + [...fourth]);
   assert.ok(shafts.size >= 3, 'lift shafts in different places: ' + [...shafts]);
-  // level 1 always starts plainly, but with break-away floors
+  // level 1 starts gently (plain or mirrored), with break-away floors (rules 2)
   for (let k = 0; k < 20; k++) {
-    const lv = L.generateLevel(1, 77 + k * 104729);
+    const lv = L.generateLevel(1, 77 + k * 104729, 2);
     assert.strictEqual(lv.style, 'classic');
     assert.ok(lv.effects.some((e) => e.type === 'vanish'), 'level 1 has a break-away floor');
   }
@@ -150,4 +151,43 @@ test('rules 3: a danger budget eases the game in, and the new styles all appear'
   // the bonus stage: no dangers, lots of bolts
   const b = L.generateLevel(5, 99, 3, 'bonus');
   assert.ok(b.bonus && b.bolts.length >= 12 && !b.crawlers.length && !b.lifts.length && b.maxSparks === 0);
+});
+
+test('rules 4: levels of only ropes and poles, hills in most styles, four kinds of bonus stage', () => {
+  let ropes = 0, hillLevels = 0;
+  for (let n = 1; n <= 30; n++) for (let k = 0; k < 10; k++) {
+    const lv = L.generateLevel(n, (k * 7919 + n * 31) >>> 0, 4);
+    assert.ok(L.validate(lv), 'level ' + n);
+    if (lv.ropesOnly) { ropes++; assert.ok(lv.ladders.every((l) => l.rope || l.pole), 'only ropes and poles'); }
+    if (lv.ramps.length) hillLevels++;
+  }
+  assert.ok(ropes >= 10, 'ropes-only levels: ' + ropes);
+  assert.ok(hillLevels >= 80, 'levels with hills: ' + hillLevels + ' of 300');
+  const names = new Set();
+  for (let n = 5; n <= 20; n += 5) {
+    const b = L.generateLevel(n, 99, 4, 'bonus');
+    assert.ok(b.bonus && L.validate(b) && !b.crawlers.length && b.maxSparks === 0);
+    names.add(b.name);
+  }
+  assert.strictEqual(names.size, 4, [...names].join(', '));
+});
+
+test('rules 4: mirrored levels, different every run, with slopes, a tall middle ladder and ropes', () => {
+  let n = 0, ropes = 0, slopes = 0;
+  const firsts = new Set();
+  for (let k = 0; k < 120; k++) {
+    const lv = L.generateLevel(1 + (k % 12), (k * 7919 + 13) >>> 0, 4);
+    if (lv.level === 1) firsts.add(JSON.stringify(lv.solid));
+    if (lv.style !== 'mirror') continue;
+    n++;
+    assert.ok(L.validate(lv));
+    for (let r = 0; r < L.H; r++) for (let c = 0; c < L.W; c++) assert.strictEqual(lv.solid[r][c], lv.solid[r][L.W - 1 - c], 'mirrored');
+    assert.ok(lv.ladders.some((l) => l.x === L.W / 2 && l.bottom === L.FLOORS[0] && l.top < L.FLOORS[1]), 'a tall ladder up the middle');
+    if (lv.ladders.some((l) => l.rope)) ropes++;
+    if (lv.ramps.length) slopes++;
+  }
+  assert.ok(n >= 15, 'mirrored levels: ' + n);
+  assert.ok(ropes >= n * 0.6, 'with ropes: ' + ropes + ' of ' + n);
+  assert.ok(slopes >= n * 0.5, 'with slopes: ' + slopes + ' of ' + n);
+  assert.ok(firsts.size > 1, 'level 1 differs from run to run');
 });

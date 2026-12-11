@@ -165,6 +165,9 @@
       alberti: { ad: 0x02, sr: 0x68, gate: 3, table: [{ w: TRI }] },
       strings: { ad: 0x58, sr: 0xa9, pw: 0x700, pwSweep: 0x10, table: [{ w: PULSE }], vib: [14, 0.14, 7] },
       flute: { ad: 0x28, sr: 0xa9, table: [{ w: TRI }], vib: [10, 0.2, 6], glide: 2 },
+      // the bonus stage's buzzing tune: a bright pulse with a quick, narrow wobble
+      bee: { ad: 0x00, sr: 0x99, pw: 0x300, pwSweep: 0x48, table: [{ w: PULSE }], vib: [3, 0.12, 2] },
+      pluck: { ad: 0x00, sr: 0x40, gate: 2, pw: 0x400, table: [{ w: PULSE }] },
       // Plain, nearly square pulse for the opening's long held notes: instant
       // attack, steady sustain, quick release; no filter, sweep or vibrato.
       hold: { ad: 0x00, sr: 0x91, pw: 0x888, table: [{ w: PULSE }] },
@@ -557,12 +560,47 @@
       return { speed: DEATH.speed, tracks: [parse(toll), parse(melody), parse(rock)], filter: { mask: 0, cutoff: 0x400, res: 0, mode: LP } };
     }
 
+    // The bonus stage: Rimsky-Korsakov's Flight of the Bumblebee (1900, public
+    // domain), its famous buzzing chromatic run, at a gallop: the bee on a bright
+    // pulse, plucked bass on the beats, chords between.
+    function bumblebeeSong() {
+      const run = [
+        'e6:bee d#6 d6 c#6 d6 c#6 c6 b5 c6 b5 a#5 a5 g#5 g5 f#5 f5',
+        'e5 f5 e5 d#5 d5 c#5 c5 b4 c5 c#5 d5 d#5 e5 f5 e5 d#5',
+        'e5 f5 e5 d#5 d5 c#5 c5 b4 c5 c#5 d5 d#5 e5 f5 e5 d#5',
+        'e5 f5 e5 d#5 e5 f5 e5 d#5 e5 f5 f#5 g5 g#5 a5 a#5 b5',
+        'e6 d#6 d6 c#6 d6 c#6 c6 b5 c6 b5 a#5 a5 g#5 g5 f#5 f5',
+        'e5 f5 e5 d#5 d5 c#5 c5 b4 c5 c#5 d5 d#5 e5 f5 e5 d#5',
+        'a5 g#5 g5 f#5 g5 f#5 f5 e5 f5 e5 d#5 d5 c#5 c5 b4 a#4',
+        'a4 . . . e5 . . . a5 . . . . . . -',
+      ];
+      const bass = [
+        'a2:pluck . . . e2 . . . a2 . . . e2 . . .',
+        'a2 . . . e2 . . . a2 . . . e2 . . .',
+        'a2 . . . e2 . . . a2 . . . e2 . . .',
+        'e2 . . . g#2 . . . b2 . . . e3 . . .',
+        'a2 . . . e2 . . . a2 . . . e2 . . .',
+        'a2 . . . e2 . . . a2 . . . e2 . . .',
+        'd3 . . . a2 . . . e3 . . . e2 . . .',
+        'a2 . . . e2 . . . a2 . . . . . . -',
+      ];
+      const chord = (c) => `${c} . . . ${c} . . . ${c} . . . ${c} . . .`;
+      const chords = [chord('a3:arpMin'), chord('a3:arpMin'), chord('a3:arpMin'), chord('e3:arpMaj'), chord('a3:arpMin'), chord('a3:arpMin'),
+        'd3:arpMin . . . d3:arpMin . . . e3:arpMaj . . . e3:arpMaj . . .', 'a3:arpMin . . . e3:arpMaj . . . a3:arpMin . . . . . . -'];
+      return {
+        speed: 3, loopRow: 0,
+        tracks: [parse(bass.join(' ')), parse(chords.join(' ')), parse(run.join(' '))],
+        filter: { mask: 0, cutoff: 0x400, res: 0, mode: LP },
+      };
+    }
+
     const theme0 = makeTheme(0);
     const SONGS = {
       title: { ...theme0.intro, next: 'titleMain' },
       titleMain: theme0.main,
       demo: demoSong(),
       death: deathSong(),
+      bumblebee: bumblebeeSong(),
       start: {
         speed: 4,
         tracks: [
