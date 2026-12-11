@@ -1354,10 +1354,11 @@
   // then NORMAL or ENDLESS; then which run. A saved run shows as a banner.
   const MENU = {
     mode: ['PLAY', 'REPLAYS', 'HIGH SCORES'],
-    play: ['NORMAL', 'ENDLESS'],
-    which: ['RANDOM RUN', 'DAILY RUN', 'ENTER A RUN CODE'],
+    play: ['NORMAL', 'ENDLESS', 'BACK'],
+    which: ['RANDOM RUN', 'DAILY RUN', 'ENTER A RUN CODE', 'BACK'],
   };
   const MENU_ROW = 17;
+  const SPEED_BACK_ROW = 22;
   const CONTINUE_ROW = 20;
   const menuBack = { play: 'mode', which: 'play', code: 'which', rcode: 'mode', players: 'which', speed: 'which' };
 
@@ -1416,6 +1417,7 @@
       if (ce.pos < 7) ce.pos++;
     }
     if (hit('Space', 'Enter', 'PadStart')) {
+      if (ce.letters.every((c) => c === ' ')) { menuGoBack(m); return; } // nothing typed: back
       const run = Runs.normaliseCode(ce.letters.join(''));
       if (run) { m.run = run; sound.sfx('bolt'); afterRunPicked(m); }
       else if (ce.pos < 7) ce.pos++;
@@ -1428,6 +1430,14 @@
     m.players = 1; m.step = 'speed'; m.cur = 0; m.value = m.speeds[0];
   }
 
+  // One question back: Esc, or BACK picked with the stick and fire.
+  function menuGoBack(m) {
+    m.step = m.lava && m.step === 'speed' ? 'play' : menuBack[m.step] || 'mode';
+    if (m.step === 'play' || m.step === 'mode') m.run = null;
+    m.value = 1; m.onBack = false;
+    sound.sfx('back');
+  }
+
   // Title-screen questions, answered with a number key, or with left/right and fire.
   function updateMenu() {
     const m = game.menu;
@@ -1436,11 +1446,7 @@
       if (hit('Escape', 'KeyP')) { game.paused = false; sound.sfx('pauseOff'); return; }
       updatePauseMenu(); return;
     }
-    if (m.step !== 'mode' && hit('Escape')) {
-      m.step = m.lava && m.step === 'speed' ? 'play' : menuBack[m.step] || 'mode';
-      if (m.step === 'play' || m.step === 'mode') m.run = null;
-      m.value = 1; sound.sfx('back'); return;
-    }
+    if (m.step !== 'mode' && hit('Escape')) { menuGoBack(m); return; }
     if (m.step === 'code') { updateCodeEntry(m); return; }
     if (m.step === 'rcode') { updateReplayCodeEntry(m); return; }
     if (m.step === 'mode' && loadSaved() && (hit('KeyC') || (click && clickRow() === CONTINUE_ROW))) { delete pressed.Enter; continueRun(loadSaved()); return; }
@@ -1454,6 +1460,7 @@
       if (hit('ArrowDown', 'KeyS', 'ArrowRight', 'KeyD')) { m.value = Math.min(items.length, m.value + 1); sound.sfx('climb', 60 + m.value); }
       if (!pick && hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) pick = m.value;
       if (!pick) return;
+      if (items[pick - 1] === 'BACK') { menuGoBack(m); return; }
       sound.sfx('bolt');
       if (m.step === 'mode') {
         if (pick === 1) { m.step = 'play'; m.value = m.lava ? 2 : 1; }
@@ -1476,9 +1483,15 @@
     const max = m.step === 'players' ? 4 : 8;
     let pick = 0;
     for (let n = 1; n <= max; n++) if (hit('Digit' + n, 'Numpad' + n)) pick = n;
-    if (hit('ArrowLeft', 'KeyA', 'ArrowDown', 'KeyS')) { m.value = Math.max(1, m.value - 1); sound.sfx('climb', 60 + m.value); }
-    if (hit('ArrowRight', 'KeyD', 'ArrowUp', 'KeyW')) { m.value = Math.min(max, m.value + 1); sound.sfx('climb', 60 + m.value); }
-    if (!pick && hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) pick = m.value;
+    // down moves to BACK under the question, up comes back to it
+    if (click && clickRow() === SPEED_BACK_ROW) { delete pressed.Enter; menuGoBack(m); return; }
+    if (hit('ArrowDown', 'KeyS') && !m.onBack) { m.onBack = true; sound.sfx('climb', 58); }
+    if (hit('ArrowUp', 'KeyW') && m.onBack) { m.onBack = false; sound.sfx('climb', 64); }
+    if (!m.onBack) {
+      if (hit('ArrowLeft', 'KeyA')) { m.value = Math.max(1, m.value - 1); sound.sfx('climb', 60 + m.value); }
+      if (hit('ArrowRight', 'KeyD')) { m.value = Math.min(max, m.value + 1); sound.sfx('climb', 60 + m.value); }
+    }
+    if (!pick && hit('Space', 'Enter', 'PadStart', 'KeyZ', 'KeyX')) { if (m.onBack) { menuGoBack(m); return; } pick = m.value; }
     if (!pick) return;
     sound.sfx('bolt');
     if (m.step === 'players') {
@@ -2458,7 +2471,7 @@
         textAt((i + 1) + '  ' + label + extra, 8, MENU_ROW + i, sel ? K.YELLOW : K.LBLUE);
         if (sel) arrow(MENU_ROW + i);
       });
-      if (!game.paused) hint(m.step === 'mode' ? 'FIRE: PICK  P: PAUSE' : 'FIRE: PICK  ESC: BACK');
+      if (!game.paused) hint(m.step === 'mode' ? 'FIRE: PICK  P: PAUSE' : 'UP/DOWN: CHOOSE  FIRE: PICK');
       return;
     }
     if (m.step === 'code') {
@@ -2472,7 +2485,7 @@
       textAt('-', 17, 20, K.GREY);
       arrow(20);
       centre('TYPE IT, OR UP/DOWN AND LEFT/RIGHT', 22, K.GREY);
-      hint('FIRE: DONE  ESC: BACK');
+      hint('FIRE: DONE   NOTHING TYPED: BACK');
       return;
     }
     if (m.step === 'rcode') {
@@ -2505,8 +2518,9 @@
       if (used && (done || active)) answer(active ? m.value : m.speeds[i], active, 23, 20 + i, colour);
     }
     // Colour-cycling arrow pointing at the current question.
-    arrow(m.step === 'players' ? 18 : 20 + m.cur);
-    hint('LEFT/RIGHT: CHANGE  FIRE: PICK');
+    textAt('BACK', 9, SPEED_BACK_ROW, m.onBack ? K.YELLOW : K.LBLUE);
+    arrow(m.onBack ? SPEED_BACK_ROW : m.step === 'players' ? 18 : 20 + m.cur);
+    hint(m.onBack ? 'UP: SPEED  FIRE: BACK' : 'LEFT/RIGHT: CHANGE  DOWN: BACK');
   }
 
   function runLabel(code) {
