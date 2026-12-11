@@ -170,3 +170,15 @@ test('rules 4: levels of only ropes and poles, hills in most styles, four kinds 
   }
   assert.strictEqual(names.size, 4, [...names].join(', '));
 });
+
+test('rules 4: level 1 is always the same hand-built level, with ladders and ropes', () => {
+  const a = L.generateLevel(1, 1, 4), b = L.generateLevel(1, 987654321, 4);
+  assert.deepStrictEqual(a.solid, b.solid);
+  assert.deepStrictEqual(a.ladders, b.ladders);
+  assert.strictEqual(a.name, 'FIRST SHIFT');
+  assert.ok(L.validate(a));
+  assert.ok(a.ladders.some((l) => l.rope) && a.ladders.some((l) => !l.rope && !l.pole) && a.ladders.some((l) => l.pole));
+  assert.ok(a.effects.some((e) => e.type === 'vanish'), 'floors that drop away');
+  // earlier rules keep their own level 1, made from the seed
+  assert.notDeepStrictEqual(L.generateLevel(1, 1, 3).solid, L.generateLevel(1, 987654321, 3).solid);
+});

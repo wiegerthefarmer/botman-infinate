@@ -140,7 +140,13 @@ of girder that drops when its bolt is taken) turn up from the first level:
 - **roomy:** fewer girders and bolts and more open space, with hills: stretches of
   floor that rise a row or two, with slanted sides, which the robot walks up and
   down. Most other styles get a hill or two as well.
-- **ropes:** not a ladder in sight: up by the chains, down by the poles.
+- **ropes:** not a ladder in sight: up by the chains, down by the poles. (Most other
+  levels mix ropes in with their ladders.)
+
+**Level 1** is always the same, built by hand: ladders and ropes, a pole, a ledge and
+two floors that drop away when their bolts are taken. It's meant to be learned by
+heart and played again and again, a nod to the first level of the old cartridge
+(though its layout is this game's own).
 - **traps:** some bolts are booby-trapped, so collecting one drops a nearby stretch
   of girder, and others build a bridge across a gap.
 

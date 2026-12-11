@@ -136,7 +136,8 @@
     return {
       ...d, style, rules: 4, budget,
       ledges: style === 'ledges' ? 5 : ropes ? 2 : level >= 2 && style !== 'roomy' ? 1 : 0,
-      chains: ropes ? 8 : style === 'chains' ? 3 : level >= 4 && style !== 'roomy' ? 1 : 0,
+      // ropes and ladders together are the heart of it: most levels have a rope or two
+      chains: ropes ? 8 : style === 'chains' ? 3 : style === 'roomy' ? 1 : 1 + (rnd() < 0.5 ? 1 : 0),
       poles: ropes ? 5 : style === 'chains' ? 2 : level >= 7 ? 1 : 0,
       longLadders: ropes ? 0 : style === 'chains' || level >= 6 ? 1 : 0,
       traps: (style === 'traps' ? 4 : 2) + Math.min(2, Math.floor(level / 8)),
@@ -623,8 +624,44 @@
     return true;
   }
 
+  // Level 1 (rules 4): always the same, built by hand, so it can be learned by heart
+  // and played again and again. Ladders and ropes, a pole, a ledge, a couple of
+  // floors that drop away. Columns and rows are tiles; floors are rows 24, 19, 14,
+  // 9 and 4.
+  const FIRST_SHIFT = {
+    gaps: { 4: [[18, 20]], 9: [[8, 9], [30, 31]], 14: [[20, 22]], 19: [[12, 13], [27, 28]] },
+    ledges: [[21, 15, 19], [7, 4, 7]],                       // row, from, to
+    ladders: [[6, 19, 24], [33, 19, 24], [24, 14, 19], [4, 9, 14], [35, 9, 14], [14, 4, 9], [26, 4, 9]], // x, top, bottom
+    chains: [[10, 14, 17], [17, 9, 12], [34, 4, 8]],         // x, top (the girder it hangs from), bottom
+    poles: [[30, 14, 19]],
+    bolts: [[9, 24], [20, 24], [37, 24], [3, 19], [17, 21], [36, 19], [1, 14], [28, 14], [12, 9], [38, 9], [6, 7], [22, 4], [37, 4]], // x, girder row
+    traps: [[8, 9, 21, 23], [7, 14, 13, 15]],               // bolt, row, from, to: those floors drop when it's taken
+    start: { x: 2, row: 24 },
+  };
+  function firstShift(seed) {
+    const L = FIRST_SHIFT, d = difficultyV4(1, seed);
+    const solid = Array.from({ length: H }, () => new Array(W).fill(false));
+    for (const r of FLOORS) for (let x = 0; x < W; x++) solid[r][x] = true;
+    for (const [r, list] of Object.entries(L.gaps)) for (const [a, b] of list) for (let x = a; x <= b; x++) solid[r][x] = false;
+    const ledges = L.ledges.map(([row, from, to]) => { for (let x = from; x <= to; x++) solid[row][x] = true; return { row, from, to }; });
+    const ladders = [
+      ...L.ladders.map(([x, top, bottom]) => ({ x, top, bottom })),
+      ...L.chains.map(([x, top, bottom]) => ({ x, top, bottom, rope: true })),
+      ...L.poles.map(([x, top, bottom]) => ({ x, top, bottom, pole: true })),
+    ];
+    return {
+      level: 1, seed, W, H, TILE, FLOORS, style: 'classic', name: 'FIRST SHIFT',
+      solid, ladders, ledges, lifts: [], crawlers: [], start: { ...L.start },
+      bolts: L.bolts.map(([x, r]) => ({ x, row: r - 1, floor: r })),
+      effects: L.traps.map(([bolt, row, from, to]) => ({ bolt, type: 'vanish', row, from, to })),
+      sparkInterval: d.sparkInterval, sparkSpeed: d.sparkSpeed, maxSparks: d.maxSparks,
+      rules: 4, stones: false, stoneInterval: d.stoneInterval, stoneSpeed: d.stoneSpeed, bonus: false, ropesOnly: false, ramps: [],
+    };
+  }
+
   // kind 'bonus': a bonus stage (rules 3).
   function generateLevel(level, seed, rules = RULES, kind) {
+    if (level === 1 && rules >= 4 && !kind) return firstShift(seed === undefined ? seedFor(1) : seed >>> 0);
     let s = seed === undefined ? seedFor(level) : seed >>> 0;
     for (let attempt = 0; attempt < 50; attempt++) {
       const lv = build(level, s, rules, kind);
@@ -635,7 +672,7 @@
   }
 
 
-  const api = { W, H, TILE, FLOORS, MAX_GAP, STYLES, RULES, levelName, seedFor, difficulty, generateLevel, validate, reachable, applyEffect };
+  const api = { W, H, TILE, FLOORS, MAX_GAP, STYLES, RULES, FIRST_SHIFT, levelName, seedFor, difficulty, generateLevel, validate, reachable, applyEffect };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Level = api;
 })(typeof window !== 'undefined' ? window : globalThis);
