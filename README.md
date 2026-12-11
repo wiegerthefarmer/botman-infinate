@@ -150,8 +150,10 @@ The title screen asks one short question at a time:
    and one life on a never-ending tower made of the normal levels stacked one on
    another, each standing on the top floor of the one below and keeping its own
    colours. Once you stand on the second floor from the top, the view glides up a
-   floor, lava and all. Climb as high as you can while the hazard rises from below (lava
-   for now; it could as well be water or a black hole), faster the higher you get.
+   floor, lava and all. Climb as high as you can while today's hazard rises from below,
+   faster the higher you get. There's one hazard a day, the same for everyone:
+   lava, a flood, a black hole, an electric current, poison gas, or hell, whose
+   hands reach up out of it and pull down anyone they catch.
    100 points a floor, plus bolts. Endless runs have
    their own world tables: ENDLESS (today's) and TOP CLIMB (the best on any day).
 2. **Replays:** every run you play is recorded as your joystick input, frame by
