@@ -96,7 +96,10 @@ test('no dead ends: from every reachable spot you can get back to the start', ()
 test('every chain, pole, ladder and lift can be got onto', () => {
   for (let n = 1; n <= 300; n++) {
     const lv = L.generateLevel(n);
-    const seen = L.reachable(lv);
+    // (on a bridge level, the far side's ladders wait for the bridge)
+    const solid = lv.solid.map((row) => row.slice());
+    if (lv.style === 'bridge') L.applyEffect(solid, lv.effects[0]);
+    const seen = L.reachable(lv, solid);
     const at = (r, c) => [-1, 0, 1].some((dx) => seen.has(r + ',' + (c + dx)));
     for (const l of lv.ladders) {
       if (l.rope) assert.ok(at(l.bottom + 1, l.x) || at(l.bottom + 2, l.x), `level ${n}: chain at ${l.x}`);
@@ -378,4 +381,47 @@ test('rules 13 swinging ropes are their own featured style, over wide gaps with 
   assert.ok(count > 20);
   // rules 12 levels have none
   assert.ok(L.generateLevel(6, 12345, 12).swings === undefined || L.generateLevel(6, 12345, 12).swings.length === 0);
+});
+
+test('rules 14: each run takes the styles in its own order, never one twice running', () => {
+  const R = require('../src/runs.js');
+  const orders = new Set();
+  for (let k = 0; k < 40; k++) {
+    const run = R.runSeed('TEST-' + String(k).padStart(4, '0'));
+    const styles = Array.from({ length: 40 }, (_, i) => L.generateLevel(i + 1, R.levelSeed(run, i + 1), 14, undefined, undefined, run).style);
+    assert.ok(['classic', 'mirror'].includes(styles[0]), 'level 1 opens plainly');
+    const group = (s) => ['classic', 'mirror'].includes(s) ? 'plain' : ['roomy', 'ropes'].includes(s) ? 'roomy' :
+      ['towers', 'open', 'busy'].includes(s) ? 'tall' : ['switchback', 'offset'].includes(s) ? 'route' :
+      ['ledges', 'pieces', 'traps', 'chains'].includes(s) ? 'mixed' : s;
+    for (let i = 1; i < styles.length; i++) assert.notStrictEqual(group(styles[i]), group(styles[i - 1]), `run ${k}, level ${i + 1}`);
+    // levels 2-10 are one of each of the nine kinds
+    assert.strictEqual(new Set(styles.slice(1, 10).map(group)).size, 9);
+    orders.add(styles.slice(1, 10).map(group).join());
+  }
+  assert.ok(orders.size >= 35, 'orders differ from run to run');
+  // without a run seed (and in older rules) the order stays the fixed rotation
+  assert.strictEqual(L.generateLevel(2, 99, 14).style, 'bridge');
+  assert.strictEqual(L.generateLevel(2, 99, 13, undefined, undefined, 1234).style, 'bridge');
+});
+
+test('rules 14: the route styles are generated, a different layout each time', () => {
+  for (const style of ['bridge', 'lifts', 'stones', 'switchback', 'offset']) {
+    const layouts = new Set();
+    for (let k = 0; k < 60; k++) {
+      const lv = L.generateLevel(2 + (k % 30), (k * 7919 + 17) >>> 0, 14, undefined, style);
+      assert.strictEqual(lv.style, style);
+      assert.ok(L.validate(lv), `${style} ${k}`);
+      if (style === 'lifts') assert.ok(lv.lifts.length && lv.lifts.every((lf) => lf.docks));
+      if (style === 'stones') assert.ok(lv.stones && lv.maxSparks === 0);
+      if (style === 'bridge') {
+        const closed = L.reachable(lv);
+        assert.ok(lv.bolts.some((b) => !closed.has(b.floor + ',' + b.x)), 'bolts wait beyond the bridge');
+      }
+      // the same shape mirrored counts as the same layout
+      const key = (rows) => rows.map((row) => row.map(Number).join('')).join('/');
+      const a = key(lv.solid), b = key(lv.solid.map((row) => row.slice().reverse()));
+      layouts.add(a < b ? a : b);
+    }
+    assert.strictEqual(layouts.size, 60, style);
+  }
 });

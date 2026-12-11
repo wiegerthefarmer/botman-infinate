@@ -49,7 +49,9 @@
   //  12: lifts dock at platforms, long falls tumble before impact, and the
   //      (at most two) crawler patrols cover their whole floor again.
   //  13: a featured style with swinging ropes over wide gaps (level 5, then every 9th).
-  const RULES = 13;
+  //  14: each run shuffles the order of the styles, and the five drawn route
+  //      styles (bridge, lifts, stones, switchback, offset) are generated instead.
+  const RULES = 14;
   const PRACTICE_STYLES = ['classic', 'mirror', 'bridge', 'lifts', 'stones', 'switchback', 'offset', 'ledges', 'chains', 'ropes', 'traps', 'pieces', 'roomy', 'towers', 'open', 'busy', 'swings'];
   const ROTATION = [
     ['classic', 'mirror'], ['bridge'], ['lifts'], ['stones'],
@@ -58,17 +60,36 @@
 
   // Rules 13 adds the swinging-rope style to the rotation, after the stones.
   const ROTATION13 = [...ROTATION.slice(0, 4), ['swings'], ...ROTATION.slice(4)];
-  function styleV8(level, seed, kind, requested, rules) {
+  // Rules 14: after the first level, each run takes the styles in its own shuffled
+  // order, a fresh shuffle each time round, never the same style twice running.
+  function rotationOrder(runSeed, round) {
+    const rnd = mulberry32((runSeed ^ Math.imul(round + 1, 0x2545f491)) >>> 0);
+    const order = ROTATION13.map((_, i) => i);
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(rnd() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    const last = round ? rotationOrder(runSeed, round - 1).at(-1) : 0;
+    if (order[0] === last) [order[0], order[1]] = [order[1], order[0]];
+    return order;
+  }
+  function rotationSlot(level, runSeed) {
+    if (level === 1) return 0;
+    const n = ROTATION13.length, k = level - 2;
+    return rotationOrder(runSeed >>> 0, Math.floor(k / n))[k % n];
+  }
+  function styleV8(level, seed, kind, requested, rules, runSeed) {
     if (requested) return requested;
     if (kind === 'endless') return difficulty(level, seed, 7, kind).style;
     const rotation = rules >= 13 ? ROTATION13 : ROTATION;
-    const options = rotation[(level - 1) % rotation.length];
+    const slot = rules >= 14 && runSeed !== undefined ? rotationSlot(level, runSeed) : (level - 1) % rotation.length;
+    const options = rotation[slot];
     return options[Math.floor(mulberry32(seed ^ 0x8b07)() * options.length)];
   }
-  function difficulty(level, seed = seedFor(level), rules = RULES, kind, requested) {
+  function difficulty(level, seed = seedFor(level), rules = RULES, kind, requested, runSeed) {
     if (kind === 'bonus') return rules >= 4 ? difficultyBonus4(level) : difficultyBonus(level);
     if (rules >= 8) {
-      const selected = styleV8(level, seed, kind, requested, rules);
+      const selected = styleV8(level, seed, kind, requested, rules, runSeed);
       return { ...difficultyV5(level, seed, selected), rules: 8 };
     }
     if (rules < 2) return difficultyV1(level);
@@ -276,6 +297,10 @@
     mirror: ['MIRROR MIRROR', 'BOTH SIDES NOW', 'LOOKING GLASS', 'TWIN PEAKS', 'HALF AND HALF', 'EVEN STEVEN', 'SEESAW', 'BALANCING ACT'],
     roomy: ['OPEN PLAN', 'ROOM TO BREATHE', 'UPHILL', 'HILL STREET', 'ROLLING HILLS', 'SLOPES', 'FRESH AIR', 'WIDE OPEN'],
     swings: ['HANG TIME', 'SWING SHIFT', 'LET GO!', 'IN THE SWING', 'BACK AND FORTH', 'PENDULUM', 'ROPE TRICK', 'TICK TOCK'],
+    // (rules 14: the route styles get names from here too)
+    bridge: ['BRIDGE SHIFT', 'FLIP THE SWITCH', 'MIND THE BRIDGE', 'OPEN SESAME', 'OTHER SIDE', 'CLOSE THE GAP', 'SPAN IT', 'DRAWBRIDGE'],
+    switchback: ['SWITCHBACK', 'ZIG ZAG', 'BACK AND FORTH', 'TO AND FRO', 'LONG WAY ROUND', 'HAIRPINS', 'DOUBLE BACK', 'WINDING UP'],
+    offset: ['OFFSET TOWERS', 'OUT OF STEP', 'TWIN TOWERS', 'CROSSOVER', 'STAGGERED', 'SIDE BY SIDE', 'HALF STEPS', 'LEAPFROG'],
     traps: ['MIND THE GAP', 'NOW YOU SEE IT', 'BOOBY TRAPS', 'TRAPDOOR TANGO', 'LOOSE BOLTS', 'FALSE FLOOR', 'SPRUNG!', 'WATCH YOUR STEP'],
   };
   function levelName(level, seed, style, bonusName) {
@@ -482,11 +507,212 @@
     };
   }
 
-  function build(level, seed, rules, kind, style) {
+  // Rules 14: the route styles are generated, not drawn. Each keeps its idea
+  // (shelves that zigzag up, two staggered towers, lifts between decks, shelters
+  // from the stones, a deck closed by a bridge) but gets a layout of its own.
+  // Returns null when a plan doesn't fit; the next seed is tried.
+  const ROUTE_STYLES14 = ['bridge', 'lifts', 'stones', 'switchback', 'offset'];
+  function buildRoute14(level, seed, d) {
+    const rnd = mulberry32(seed ^ 0x14a0e);
+    const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+    const pick = (a) => a[ri(0, a.length - 1)];
+    const floor = FLOORS[0];
+    const solid = Array.from({ length: H }, () => new Array(W).fill(false));
+    solid[floor].fill(true);
+    const ground = { row: floor, from: 0, to: W - 1 };
+    const plats = [ground], links = [], lifts = [], ladders = [], bolts = [], effects = [];
+    const platform = (row, from, to) => {
+      const p = { row, from: Math.max(0, from), to: Math.min(W - 1, to) };
+      plats.push(p);
+      return p;
+    };
+    // a ladder from `up` down to `down`, somewhere in columns a..b (both covered)
+    const link = (up, down, a = 0, b = W - 1, optional = false) => links.push({ up, down, a, b, optional });
+
+    if (d.style === 'switchback') {
+      // Shelves stacked up the screen, the ladders alternating ends, so the way
+      // up walks the length of every shelf.
+      const rows = [];
+      for (let row = floor; row > 4;) {
+        let next = row - ri(4, 6);
+        if (next < 4) { if (row - 4 < 4) break; next = 4; }
+        rows.push(next); row = next;
+      }
+      let side = rnd() < 0.5 ? 0 : 1;
+      const zone = () => { const c = side ? ri(W - 1 - ri(9, 13), W - 4) : ri(3, ri(9, 13)); side = 1 - side; return c; };
+      const cols = rows.map(zone); // the ladder up to each shelf, at alternate ends
+      cols.push(zone());           // (and where the top shelf reaches)
+      let below = ground;
+      rows.forEach((r, k) => {
+        const a = cols[k], b = cols[k + 1];
+        const shelf = platform(r, Math.min(a, b) - ri(2, 7), Math.max(a, b) + ri(2, 7));
+        link(shelf, below, a, a);
+        const lo = Math.min(a, b) + 4, hi = Math.max(a, b) - 6;
+        if (rnd() < 0.5 && hi > lo) shelf.gap = { from: ri(lo, hi), w: ri(2, MAX_GAP) }; // a hop on the way along
+        below = shelf;
+      });
+    } else if (d.style === 'offset') {
+      // Two towers of shelves either side of a split, their floors out of step,
+      // so the way up crosses over where they come close.
+      const split = ri(16, 24);
+      for (const [lo, hi] of [[1, split - 2], [split + 1, W - 2]]) {
+        let row = floor, below = ground;
+        const first = ri(4, 8);
+        for (let k = 0; row - 4 >= 4; k++) {
+          const next = Math.max(4, row - (k ? ri(4, 8) : first));
+          if (row - next < 4) break;
+          const w = ri(6, Math.max(7, hi - lo + 1));
+          const from = ri(lo, Math.max(lo, hi - w + 1));
+          const shelf = platform(next, from, from + w - 1);
+          link(shelf, below);
+          below = shelf; row = next;
+        }
+      }
+      if (rnd() < 0.5) {
+        // now and then a long ladder from the ground past the first shelf
+        const tall = plats.filter((p) => p.row <= floor - 9 && p.row >= floor - 17);
+        if (tall.length) link(pick(tall), ground, 0, W - 1, true);
+      }
+    } else if (d.style === 'lifts') {
+      // Moving ladders carry the robot between decks no ladder joins.
+      const lift = (x, top, bottom) => lifts.push({ x, top, bottom });
+      const plan = ri(0, 2);
+      if (plan === 0) {
+        // a landing on one side of the shaft, a high deck on the other
+        const s = ri(12, 27), low = ri(15, 20), high = ri(4, 9);
+        const landing = platform(low, ri(2, 7), s - 1);
+        const deck = platform(high, s + 1, W - 1 - ri(1, 6));
+        link(landing, ground);
+        lift(s, high, low);
+        if (high >= 9) link(platform(high - ri(4, 5), deck.from + ri(2, 6), deck.to - ri(0, 4)), deck);
+        if (rnd() < 0.6) link(platform(ri(Math.max(15, high + 6), 20), s + 3, W - 1 - ri(1, 4)), ground);
+      } else if (plan === 1) {
+        // two shafts, a deck between them
+        const s1 = ri(8, 14), s2 = ri(s1 + 9, 31);
+        const low = ri(17, 20), mid = ri(11, 13), high = ri(4, 6);
+        link(platform(low, ri(1, 4), s1 - 1), ground);
+        platform(mid, s1 + 1, s2 - 1);
+        platform(high, s2 + 1, W - 1 - ri(1, 5));
+        lift(s1, mid, low);
+        lift(s2, high, mid);
+      } else {
+        // a lift from the ground up to a deck, and a climb above that
+        const s = ri(10, 29), deck = ri(10, 14);
+        const upper = platform(deck, s + 1, W - 1 - ri(1, 5));
+        lift(s, deck, floor);
+        link(platform(ri(4, 6), upper.from + ri(0, 6), W - 1 - ri(0, 3)), upper);
+        if (s >= 14) link(platform(ri(15, 19), ri(1, 4), s - 3), ground);
+      }
+    } else if (d.style === 'stones') {
+      // Wide shelves to shelter under, broken by lanes the stones fall down.
+      let row = floor, tier = [ground];
+      while (row - 5 >= 4) {
+        const next = Math.max(4, row - ri(5, 7));
+        if (row - next < 5) break;
+        const n = ri(1, 3), shelves = [];
+        let x = ri(1, 6);
+        const room = W - 1 - ri(1, 6) - x;
+        const lanes = Array.from({ length: n - 1 }, () => ri(3, 6));
+        const each = Math.floor((room - lanes.reduce((a, b) => a + b, 0)) / n);
+        if (each < 5) break;
+        for (let k = 0; k < n; k++) {
+          const w = ri(Math.max(5, each - 4), each);
+          shelves.push(platform(next, x, x + w - 1));
+          x += w + (lanes[k] || 0);
+        }
+        for (const s of shelves) {
+          const under = tier.filter((b) => Math.min(s.to, b.to) - Math.max(s.from, b.from) >= 4);
+          if (!under.length) return null;
+          link(s, pick(under));
+        }
+        tier = shelves; row = next;
+      }
+    } else {
+      // bridge: a deck split by a gap too wide to jump, closed by collecting the
+      // switch bolt on the near side; the far side's bolts wait for it.
+      const deck = ri(5, 9), g0 = ri(11, 23), gw = ri(5, 10);
+      const near = platform(deck, ri(1, 4), g0 - 1);
+      const far = platform(deck, g0 + gw, W - 1 - ri(1, 4));
+      if (far.to - far.from < 5 || near.to - near.from < 5) return null;
+      const mid = platform(ri(deck + 5, floor - 5), ri(1, near.to - 6), ri(near.to + 1, near.to + 8));
+      link(near, mid, near.from, near.to);
+      link(mid, ground);
+      if (rnd() < 0.5) link(near, ground, near.from, mid.from - 2, true);
+      if (deck >= 9) link(platform(deck - ri(4, 5), far.from + ri(0, 3), far.to), far);
+      effects.push({ type: 'bridge', bolt: 0, row: deck, from: g0, to: g0 + gw - 1 });
+      plats.trigger = near;
+    }
+
+    for (const p of plats) solid[p.row].fill(true, p.from, p.to + 1);
+    for (const p of plats) if (p.gap) solid[p.row].fill(false, p.gap.from, p.gap.from + p.gap.w);
+    const used = [];
+    for (const { up, down, a, b, optional } of links) {
+      const cols = [];
+      for (let c = Math.max(a, up.from + 1, down.from + 1); c <= Math.min(b, up.to - 1, down.to - 1); c++) {
+        if (!solid[up.row][c - 1] || !solid[up.row][c] || !solid[up.row][c + 1] || !solid[down.row][c]) continue;
+        if (used.some((u) => Math.abs(u.x - c) < 3 && up.row <= u.bottom && down.row >= u.top)) continue;
+        let clear = true;
+        for (let r = up.row + 1; r < down.row; r++) if (solid[r][c]) clear = false;
+        if (clear) cols.push(c);
+      }
+      if (!cols.length) { if (optional) continue; return null; }
+      const c = pick(cols);
+      ladders.push({ x: c, top: up.row, bottom: down.row });
+      used.push(ladders.at(-1));
+    }
+    for (const lf of lifts) {
+      // the shaft has to be clear, and nothing else may land beside it
+      for (let r = lf.top; r < lf.bottom; r++) if (solid[r][lf.x]) return null;
+      if (used.some((u) => Math.abs(u.x - lf.x) < 3 && lf.top <= u.bottom && lf.bottom >= u.top)) return null;
+      lf.minY = (lf.top - 1) * TILE; lf.maxY = lf.bottom * TILE; lf.h = 3 * TILE;
+      lf.y = lf.minY + 2 * ri(0, (lf.maxY - lf.h - lf.minY) / 2);
+      lf.dir = rnd() < 0.5 ? -1 : 1;
+      delete lf.top; delete lf.bottom;
+    }
+
+    const start = { x: ri(2, W - 3), row: floor };
+    const onLadder = (c, r) => ladders.some((l) => Math.abs(l.x - c) < 1 && r >= l.top && r <= l.bottom);
+    const scatter = (p, n) => {
+      for (let t = 0; t < 40 && n > 0; t++) {
+        const c = ri(Math.max(1, p.from), Math.min(W - 2, p.to));
+        if (!solid[p.row][c] || solid[p.row - 1][c] || onLadder(c, p.row)) continue;
+        if (bolts.some((b) => b.floor === p.row && Math.abs(b.x - c) < 3)) continue;
+        if (lifts.some((lf) => Math.abs(lf.x - c) < 2)) continue;
+        if (p === ground && Math.abs(c - start.x) < 4) continue;
+        bolts.push({ x: c, row: p.row - 1, floor: p.row });
+        n--;
+      }
+    };
+    if (plats.trigger) scatter(plats.trigger, 1); // the bridge's switch is bolt 0
+    if (plats.trigger && !bolts.length) return null;
+    scatter(ground, 2);
+    for (const p of plats.slice(1)) scatter(p, p.to - p.from >= 14 ? 2 : 1);
+
+    // and now and then the whole thing the other way round
+    if (rnd() < 0.5) {
+      const fx = (x) => W - 1 - x;
+      solid.forEach((row) => row.reverse());
+      for (const o of [...ladders, ...bolts, ...lifts, start]) o.x = fx(o.x);
+      for (const e of effects) [e.from, e.to] = [fx(e.to), fx(e.from)];
+    }
+    const bridge = d.style === 'bridge';
+    return {
+      level, seed, W, H, TILE, FLOORS, rules: 8, style: d.style, name: levelName(level, seed, d.style),
+      solid, start, flexible: true, ladders, bolts, lifts, effects,
+      ledges: [], ramps: [], crawlers: [],
+      sparkInterval: bridge ? Math.max(4, 8 - level * 0.18) : Math.max(4.5, d.sparkInterval),
+      sparkSpeed: bridge ? Math.min(52, 28 + level) : d.sparkSpeed,
+      maxSparks: d.stones ? 0 : bridge ? (level < 14 ? 1 : 2) : d.lifts || level < 12 ? 1 : 2,
+      stones: !!d.stones, stoneInterval: d.stoneInterval, stoneSpeed: d.stoneSpeed,
+    };
+  }
+
+  function build(level, seed, rules, kind, style, runSeed) {
     const rnd = mulberry32(seed);
     const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
     if (rules === 7 && !kind && level % 6 === 2) return buildBridge(level, seed);
-    const d = difficulty(level, seed, rules, kind, style);
+    const d = difficulty(level, seed, rules, kind, style, runSeed);
+    if (rules >= 14 && kind !== 'endless' && ROUTE_STYLES14.includes(d.style)) return buildRoute14(level, seed, d);
     if (d.style === 'bridge') return { ...buildBridge(level, seed), rules: 8 };
     if (rules >= 8 && kind !== 'endless' && ROUTE_NAMES[d.style]) return buildRoute(level, seed, d);
     if (d.style === 'mirror') return rules >= 8 ? { ...buildMirror(level, seed, d), rules: 8 } : buildMirror(level, seed, d);
@@ -1067,11 +1293,12 @@
   }
 
   // kind 'bonus': a bonus stage (rules 3).
-  function generateLevel(level, seed, rules = RULES, kind, style) {
+  // runSeed (rules 14): the run's seed, which sets the order of the styles.
+  function generateLevel(level, seed, rules = RULES, kind, style, runSeed) {
     let s = seed === undefined ? seedFor(level) : seed >>> 0;
     for (let attempt = 0; attempt < 50; attempt++) {
-      const lv = build(level, s, rules, kind, style);
-      if ((rules < 12 || dockLifts(lv)) && validate(lv)) {
+      const lv = build(level, s, rules, kind, style, runSeed);
+      if (lv && (rules < 12 || dockLifts(lv)) && validate(lv)) {
         if (rules >= 10 && lv.maxSparks > 0) {
           lv.maxSparks = Math.min(2, lv.maxSparks);
           lv.sparkInterval = Math.max(5, lv.sparkInterval);

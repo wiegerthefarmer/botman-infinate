@@ -171,6 +171,15 @@ of girder that drops when its bolt is taken) turn up from the first level:
 - **Switchback and Offset Towers:** climb alternating shelves or work two
   staggered towers with tall ladders.
 
+In rules 14 these five are generated like the rest, not drawn: each keeps its
+idea but gets a layout of its own every time. Bridges sit at different heights
+and widths, sometimes with more to climb beyond them. Lift levels have one or two
+shafts, sometimes from the ground. Stone shelters come in tiers split by lanes,
+and switchbacks and towers vary in shelf count, height and length. Each run also
+shuffles the order of the styles. Level 1 still opens plainly; after that every
+nine levels bring one of each kind of level, in an order of the run's own, and
+never the same kind twice running.
+
 Every level is checked for bolt reachability and return routes after its traps
 have gone off. Bridge Shift checks access to the switch and both deck states. One-way
 chains and poles never leave you stranded.
@@ -279,8 +288,10 @@ old long replay text.
   Rules 7 introduced Bridge Shift and a seeded trap shuffle. Rules 8 adds Transfer
   Shift, Under Cover, Switchback and Offset Towers, alternates featured and quieter
   Normal levels, and checks reachable pickup orders. Rules 9 adds boulder bounces.
+  Rules 13 adds swinging ropes, and rules 14 generates the route styles and
+  shuffles the style order for each run.
   Dailies on December 11 use rules 12. Dailies starting December 12, new random
-  and shared-code Normal runs, and Practice use rules 13.
+  and shared-code Normal runs, and Practice use rules 14.
 - **Sparks:** in rules 10, at most two sparks are active, including ones about to
   enter. Spawns are at least four seconds apart and sparks flash before firing
   along the robot's row or column.
@@ -299,7 +310,7 @@ old long replay text.
   tech both stay visible during installation. The tech gives a thumbs-up
   before the level resumes.
 - **Swinging ropes:** rules 13 adds a featured style (level 5, then every ninth
-  level, and in Practice as SWINGING ROPES). Each upper floor but the top has a
+  level; in rules 14, once in every nine levels; and in Practice as SWINGING ROPES). Each upper floor but the top has a
   gap of six or seven tiles (too wide to jump) with a rope hanging over it from
   the girder above, swinging like a pendulum. Jump into the rope's end to grab
   it, ride it, and press Jump to let go: Botman leaps off the way it's swinging.

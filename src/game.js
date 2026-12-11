@@ -448,7 +448,7 @@
   const FLOOR_ROWS = Level.FLOORS[0] - Level.FLOORS[1];                       // 5: one floor
   function loadLevel(n, seed, got, kind) {
     game.level = n;
-    game.lv = generateLevel(n, seed, game.run.rules, kind, game.practice && game.practice.style);
+    game.lv = generateLevel(n, seed, game.run.rules, kind, game.practice && game.practice.style, game.run.seed);
     game.scheme = SCHEMES[(n - 1) % SCHEMES.length];
     game.bolts = game.lv.bolts.map((b, i) => ({ ...b, got: !!(got && got[i]) }));
     game.bolts.forEach((b, i) => { if (b.got) triggerEffects(i, false); }); // a returning player's traps stay sprung
@@ -720,7 +720,7 @@
   // New non-daily runs use the latest rules.
   // The first day each rules version was used for the daily runs: a day's daily
   // keeps one version all day, so a score and ghost being chased never change.
-  const DAILY_RULES = [['2026-12-11', 12], ['2026-12-12', 13]];
+  const DAILY_RULES = [['2026-12-11', 12], ['2026-12-12', 14]];
   function rulesFor(code, replay, given) {
     if (replay) return replay.rules || 1;
     if (given) return given;
@@ -1384,6 +1384,12 @@
   const SEED_CHARS = ' 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-';
 
   const NOTES = [
+    { title: 'RULES 14', lines: [
+      'EVERY RUN SHUFFLES THE STYLES.',
+      'BRIDGES, LIFTS, SHELTERS AND',
+      'SWITCHBACKS ARE NEW EVERY TIME.',
+      'NO TWO RUNS CLIMB ALIKE!',
+    ] },
     { title: 'RULES 13', lines: [
       'SWINGING ROPES SPAN WIDE GAPS.',
       'JUMP INTO A ROPE TO GRAB IT.',
