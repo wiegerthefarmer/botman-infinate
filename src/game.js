@@ -722,7 +722,7 @@
     // how many runs this browser has started: the first few show the controls
     try { game.runsPlayed = Number(localStorage.getItem('botman.runs')) || 0; if (!replay && !practice) localStorage.setItem('botman.runs', String(++game.runsPlayed)); } catch (e) { game.runsPlayed = 99; }
     game.players = speeds.slice(0, lava ? 1 : 4).map((speed) => ({ score: 0, lives: 3, level: 1, speed, got: null }));
-    game.crewBolts = 0; game.crewLastBolt = -Infinity;
+    game.crewBolts = 0; game.crewTransfers = [];
     game.hazardDeath = null; game.zoom = null;
     game.replay = replay ? { frames: Runs.unpackFrames(replay.frames), i: 0, rep: replay, resume: !!replay.resume } : null;
     game.record = replay || practice ? null : { code, speeds: speeds.slice(0, lava ? 1 : 4), frames: [], track: speeds.length === 1 && !lava ? [] : null, when: Date.now(), mode: game.run.mode, rules: game.run.rules };
@@ -1823,7 +1823,9 @@
         : overlapsPlayer(bx, by, 3, 3);
       if (!near) continue;
       b.got = true;
-      game.crewBolts++; game.crewLastBolt = game.time;
+      game.crewBolts++;
+      game.crewTransfers = game.crewTransfers.filter((time) => game.time - time < 3.25);
+      game.crewTransfers.push(game.time);
       addScore(100);
       sound.sfx('bolt');
       // the last bolt of a level: a twinkle on top
@@ -3322,13 +3324,16 @@
     window.Crew.draw(view, playing ? {
       clock: game.time,
       state: game.state,
-      onlineNames: game.onlineNames,
       bolts: game.crewBolts,
-      sinceBolt: game.time - game.crewLastBolt,
+      transfers: game.crewTransfers.map((time) => game.time - time).filter((age) => age < 3.25),
+      lives: game.lives,
+      look: myLook(),
+      lifeFlash: game.lifeFlash > 0,
+      assembly: player.state === 'arrive' ? player.arriveClock / Player.ARRIVE_FRAMES : null,
       rebuilding: (game.state === 'dying' && game.lives > 0) || player.state === 'arrive',
       x: player.x,
       height: SCREEN_H - player.y + (game.endless ? game.endless.risen * TILE : (game.level - 1) * SCREEN_H),
-    } : null);
+    } : game.state === 'title' ? { menu: true, clock: game.titleTime } : null);
     if (playing) vctx.drawImage(canvas, OX, OY, SCREEN_W, SCREEN_H, 0, 0, w * k, h * k);
     else vctx.drawImage(canvas, 0, 0, w * k, h * k);
   }

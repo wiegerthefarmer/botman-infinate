@@ -66,11 +66,11 @@ designs are original.
 - **Screen:** the C64 border frames the demo and the menus. During play it goes,
   and the game screen fills the window.
 
-On wide screens, the tower's maintenance crew works around the playfield. They
-cheer for the climber, file away the bolts, care for baby robots, and prepare
-replacement parts. If there are players online, their initials appear in the
-crew gallery. The crew's instructions say **CLIMB FOR GOOD**. The cargo's
-destination is sealed.
+The industrial backdrop frames the title menu and the playfield. On wide
+screens, the maintenance bots work around the playfield. Collected
+bolts move from storage to the rebuild press, and the bot bay shows how many
+lives are ready. Nursery bots tend the younger robots. On narrow screens a
+compact strip shows the bolt total and ready lives above the playfield.
 
 Game menus use the C64 character grid, including Practice, Patch Notes, and
 replay entry and sharing. New artwork follows the early-1980s C64 reference
