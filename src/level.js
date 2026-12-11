@@ -44,7 +44,8 @@
   //   7: bridge stages in Normal runs and a cross-browser seeded shuffle.
   //   8: a paced Normal rotation, route-focused terrain, and clean style settings.
   //   9: bouncing stones, with the same seeded layouts as rules 8.
-  const RULES = 9;
+  //  10: fewer simultaneous bullets and more time to dodge.
+  const RULES = 10;
   const PRACTICE_STYLES = ['classic', 'mirror', 'bridge', 'lifts', 'stones', 'switchback', 'offset', 'ledges', 'chains', 'ropes', 'traps', 'pieces', 'roomy', 'towers', 'open', 'busy'];
   const ROTATION = [
     ['classic', 'mirror'], ['bridge'], ['lifts'], ['stones'],
@@ -967,7 +968,13 @@
     let s = seed === undefined ? seedFor(level) : seed >>> 0;
     for (let attempt = 0; attempt < 50; attempt++) {
       const lv = build(level, s, rules, kind, style);
-      if (validate(lv)) return lv;
+      if (validate(lv)) {
+        if (rules >= 10 && lv.maxSparks > 0) {
+          lv.maxSparks = Math.min(2, lv.maxSparks);
+          lv.sparkInterval = Math.max(5, lv.sparkInterval);
+        }
+        return lv;
+      }
       s = (s + 0x9e3779b9) >>> 0;
     }
     throw new Error('Could not generate a valid level ' + level);

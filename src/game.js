@@ -623,7 +623,7 @@
     }
   }
 
-  function startLevel(n, got) {
+  function startLevel(n, got, damagedLegs = false) {
     if (game.run.mode === 'lava') { // endless: the levels one on top of the other
       game.levelFrame0 = 0;
       startEndless();
@@ -651,7 +651,7 @@
     game.levelFrame0 = game.record ? game.record.frames.length : game.replay ? game.replay.i : 0;
     loadLevel(n, Runs.levelSeed(game.run.seed, 5000 + n), null, 'bonus');
     game.rng = seededRandom(game.lv.seed ^ 0x5eed);
-    game.bonusStage = { time: BONUS_TIME, result: null };
+    game.bonusStage = { time: BONUS_TIME, result: null, damagedLegs: player.damagedLegs };
     spawnPlayer(true);
     game.state = 'intro';
     game.timer = 2;
@@ -670,10 +670,11 @@
     sound.song('clear');
   }
 
-  function spawnPlayer(arriving) {
+  function spawnPlayer(arriving, damagedLegs = false) {
     const s = game.lv.start;
     for (const k of Object.keys(player)) delete player[k];
-    Object.assign(player, Player.create(s.x * TILE + TILE / 2, s.row * TILE, s.x < W / 2 ? 1 : -1, arriving), { stepCount: 0, climbNote: 0 });
+    Object.assign(player, Player.create(s.x * TILE + TILE / 2, s.row * TILE, s.x < W / 2 ? 1 : -1, arriving), { stepCount: 0, climbNote: 0, damagedLegs });
+    game.repairHold = 0; game.repairNeedsRelease = false;
     // Where each part of the robot flies in from when it assembles.
     player.pieceStarts = PIECES.map(() => {
       const a = Math.random() * Math.PI * 2, d = 70 + Math.random() * 90;
@@ -723,6 +724,9 @@
     try { game.runsPlayed = Number(localStorage.getItem('botman.runs')) || 0; if (!replay && !practice) localStorage.setItem('botman.runs', String(++game.runsPlayed)); } catch (e) { game.runsPlayed = 99; }
     game.players = speeds.slice(0, lava ? 1 : 4).map((speed) => ({ score: 0, lives: 3, level: 1, speed, got: null }));
     game.crewBolts = 0; game.crewTransfers = [];
+    game.upgrades = { shields: 0, shieldsBought: 0, boots: 0, rotor: 0, livesSalvaged: 0 };
+    game.summaryQuit = false;
+    game.repair = null; game.repairHold = 0;
     game.hazardDeath = null; game.zoom = null;
     game.replay = replay ? { frames: Runs.unpackFrames(replay.frames), i: 0, rep: replay, resume: !!replay.resume, paused: false, rate: 0 } : null;
     game.record = replay || practice ? null : { code, speeds: speeds.slice(0, lava ? 1 : 4), frames: [], track: speeds.length === 1 && !lava ? [] : null, when: Date.now(), mode: game.run.mode, rules: game.run.rules };
@@ -781,6 +785,7 @@
   }
 
   function endReplay() {
+    game.repair = null; game.repairHold = 0;
     sound.setPaused(false);
     game.replay = null;
     if (game.replayBack) { const tab = game.replayBack; game.replayBack = null; showScores(30, false, tab); }
@@ -925,7 +930,11 @@
   function quitToTitle() {
     game.paused = false;
     saveTurn();
-    endGame(true);
+    if (game.run?.rules >= 10 && !game.practice) {
+      game.summaryQuit = true;
+      game.state = 'over';
+      game.timer = 0;
+    } else endGame(true);
   }
 
   // The game is over: the run is saved, then players who made the table enter
@@ -1366,6 +1375,18 @@
   const SEED_CHARS = ' 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-';
 
   const NOTES = [
+    { title: 'RULES 10', lines: [
+      'FEWER BULLETS CAN SHARE A SCREEN.',
+      'BULLETS FLASH BEFORE THEY FIRE.',
+      'LONGER BREAKS BETWEEN BULLETS.',
+      'HOLD UP TO CATCH A LADDER OR ROPE.',
+      'HARD LANDINGS CAN BEND YOUR LEGS.',
+      'HOLD UP ON SOLID GROUND TO REPAIR.',
+      'REPAIR COSTS 10 BOLTS.',
+      '30 BANKED BOLTS BUILD AN EXTRA LIFE.',
+      'UPGRADES AFTER EACH BONUS STAGE.',
+      'LIVES CAN BE SALVAGED AT THE STORE.',
+    ] },
     { title: 'RULES 9', lines: [
       'BOULDERS BOUNCE ON THE GIRDERS.',
       'PRACTICE AND NOTES USE THE C64 MENUS.',
@@ -1597,7 +1618,7 @@
   function menuGoBack(m) {
     m.step = m.lava && m.step === 'speed' ? 'play' : menuBack[m.step] || 'mode';
     if (m.step === 'play' || m.step === 'mode') m.run = null;
-    m.value = 1; m.onBack = false;
+    m.value = m.step === 'which' ? 2 : 1; m.onBack = false;
     sound.sfx('back');
   }
 
@@ -1635,7 +1656,7 @@
       // endless is always today's tower: the same climb for everyone, one table a day
       if (m.step === 'play') {
         m.lava = pick === 2;
-        if (m.lava) { m.run = Runs.dailyCode(); afterRunPicked(m); } else { m.step = 'which'; m.value = 1; }
+        if (m.lava) { m.run = Runs.dailyCode(); afterRunPicked(m); } else { m.step = 'which'; m.value = 2; }
         return;
       }
       // which run: then the speed
@@ -1678,6 +1699,9 @@
     get ladders() { return game.lifts && game.lifts.length ? game.lv.ladders.concat(game.lifts) : game.lv.ladders; },
     get speed() { return game.speed; },
     get rules() { return game.run ? game.run.rules : Level.RULES; },
+    get bonus() { return !!game.bonusStage; },
+    get jumpBoots() { return game.upgrades?.boots || 0; },
+    get rotorLevel() { return game.upgrades?.rotor || 0; },
     // rules 6: hell's rising ground can be stood on (only its hands kill)
     get ground() { return walkableHell() ? Math.round(game.endless.lavaY) : undefined; },
   };
@@ -1769,6 +1793,11 @@
         const frames = l ? ((l.bottom * TILE - player.y) / Player.FALL_Y) * halfStep : 30;
         sound.sfx('slide', undefined, { len: Math.max(8, frames) });
       }
+      else if (e === 'injured') { game.shake = 0.25; sound.sfx('clang'); }
+      else if (e === 'rescued') {
+        game.state = 'play'; game.zoom = null;
+        sound.silence(); sound.sfx('land');
+      }
       else if (e === 'died' && game.state === 'play') startDying();
       else if (e === 'dazed') sound.song('death');
       else if (e === 'bounce') { sound.sfx('boing'); sound.sfx('crash'); sound.sfx('clang'); game.shake = 0.25; }
@@ -1785,8 +1814,8 @@
     return Math.abs(x - player.x) < hw + PW / 2 - 1 && Math.abs(y - (player.y - h / 2)) < hh + h / 2 - 1;
   }
 
-  // Extra lives: one for every EXTRA_LIFE points, and one for clearing every fifth level.
-  const EXTRA_LIFE = 3000, LEVEL_LIFE = 5, MAX_LIVES = 6;
+  // Rules 10 rewards collected bolts. Older runs keep the score threshold.
+  const LIFE_POINTS = 3000, LIFE_BOLTS = 30, LEVEL_LIFE = 5, MAX_LIVES = 6;
   function giveLife() {
     if (game.lives >= MAX_LIVES) return;
     game.lives += 1;
@@ -1797,9 +1826,9 @@
   // or the replay being watched), 0 when there was none.
   const runTarget = () => (game.record ? game.record.target || 0 : game.replay ? game.replay.rep.target || 0 : 0);
   function addScore(n) {
-    const before = Math.floor(game.score / EXTRA_LIFE);
+    const before = Math.floor(game.score / LIFE_POINTS);
     game.score += n;
-    if (Math.floor(game.score / EXTRA_LIFE) > before) giveLife();
+    if (game.run.rules < 10 && Math.floor(game.score / LIFE_POINTS) > before) giveLife();
     // passing the best score anyone has posted on this run code: a celebration and a free life
     const target = runTarget();
     if (target > 0 && !game.beatTarget && game.score > target) {
@@ -1826,6 +1855,10 @@
       if (!near) continue;
       b.got = true;
       game.crewBolts++;
+      if (game.run.rules >= 10 && game.crewBolts >= LIFE_BOLTS && game.lives < MAX_LIVES) {
+        game.crewBolts -= LIFE_BOLTS;
+        giveLife();
+      }
       game.crewTransfers = game.crewTransfers.filter((time) => game.time - time < 3.25);
       game.crewTransfers.push(game.time);
       addScore(100);
@@ -1886,10 +1919,13 @@
     // for a moment, then fires along that line at the player, fast. The aim always
     // leaves time to react: shots along a row fly at leg height, so a jump clears
     // them, and shots down a column miss once the player steps aside.
+    const gentlerBullets = game.run.rules >= 10;
+    const sparkPace = gentlerBullets ? Math.min(pace(), 1.5) : pace();
+    const shotSpeed = lv.sparkSpeed * sparkPace * 1.5;
     game.graceTimer -= dt;
     game.sparkTimer -= dt;
     if (game.sparkTimer <= 0 && game.graceTimer <= 0 && game.sparks.length + game.warnings.length < lv.maxSparks) {
-      game.sparkTimer = lv.sparkInterval / pace();
+      game.sparkTimer = gentlerBullets ? Math.max(4, lv.sparkInterval / sparkPace) : lv.sparkInterval / sparkPace;
       const fromTop = game.rng() < 0.25;
       let side = game.rng() < 0.5 ? -1 : 1;
       // (one random number for the place, as rules 1 drew it, so old replays match)
@@ -1914,7 +1950,7 @@
       w.t -= dt;
       if (w.t > 0) continue;
       if (w.stone) { game.stones.push({ x: w.x, y: 14, mode: 'fall', v: lv.stoneSpeed * pace(), spin: 0 }); sound.sfx('clank'); continue; }
-      const v = lv.sparkSpeed * pace();
+      const v = lv.sparkSpeed * sparkPace;
       game.sparks.push(w.side
         ? { x: w.side < 0 ? -4 : SCREEN_W + 4, y: w.y, vx: -w.side * v, vy: 0, mode: 'drift' }
         : { x: w.x, y: 16, vx: 0, vy: v, mode: 'drift' });
@@ -1934,11 +1970,9 @@
         s.lastDx = dx; s.lastDy = dy;
         const row = Math.abs(dy) <= SPARK_ROW || crossedRow, col = Math.abs(dx) <= SPARK_COL || crossedCol;
         if (row || col) {
-          // lined up: it fires at once, with a bang, at full speed, along the row (at
-          // leg height, so a jump clears it) or down the column. It only fires from
-          // far enough away to leave time to react (a moment plus a few of the
-          // player's steps); closer than that it carries on as it was.
-          const v = lv.sparkSpeed * pace() * 1.5;
+          // Shots travel at leg height along a row or down a column.
+          // Rules 10 always telegraphs the shot, even from across the room.
+          const v = shotSpeed;
           const dist = row ? Math.abs(px - s.x) - SPARK_COL : Math.abs(py - s.y) - SPARK_ROW;
           // (rules 1: too close, it just drifts on)
           if (!v2 && dist < v * fairTime()) { s.x += s.vx * dt; s.y += s.vy * dt; if (overlapsPlayer(s.x, s.y, 2, 2)) die(); continue; }
@@ -1949,19 +1983,31 @@
           // enough to react, then fires along that line; a robot that keeps
           // walking is out of it by then
           const wait = (v * fairTime() - dist) / v;
-          if (wait > 0) { s.mode = 'aim'; s.aimT = wait + 0.1; sound.sfx('clank'); continue; }
+          if (gentlerBullets || wait > 0) {
+            s.mode = 'aim';
+            s.aimT = Math.max(gentlerBullets ? 0.2 : 0, wait) + 0.1;
+            sound.sfx('clank');
+            continue;
+          }
           fireSpark(s, v);
         }
       }
       if (s.mode === 'aim') {
         s.aimT -= dt; s.flash = 0.1;
-        if (s.aimT <= 0) fireSpark(s, lv.sparkSpeed * pace() * 1.5);
+        if (s.aimT <= 0) fireSpark(s, shotSpeed);
       }
       if (s.flash) s.flash = Math.max(0, s.flash - dt);
       s.x += s.vx * dt; s.y += s.vy * dt;
-      if (overlapsPlayer(s.x, s.y, 2, 2)) die();
+      if (overlapsPlayer(s.x, s.y, 2, 2)) {
+        if (game.upgrades?.shields > 0) {
+          game.upgrades.shields--;
+          s.spent = true;
+          sound.sfx('power');
+          burst(s.x, s.y, [K.CYAN, K.WHITE], 8);
+        } else die();
+      }
     }
-    game.sparks = game.sparks.filter((s) => s.x > -20 && s.x < SCREEN_W + 20 && s.y > 0 && s.y < SCREEN_H + 20);
+    game.sparks = game.sparks.filter((s) => !s.spent && s.x > -20 && s.x < SCREEN_W + 20 && s.y > 0 && s.y < SCREEN_H + 20);
   }
 
   // Falling stones (a rules-3 style, in place of bullets): one drops from the top
@@ -2035,11 +2081,12 @@
     if (hit('Escape', 'KeyQ') || (overlayClick && row === 17)) { endReplay(); return true; }
 
     const move = Number(hit('ArrowRight', 'KeyD')) - Number(hit('ArrowLeft', 'KeyA'));
-    const hudClick = row === 1 && click.x >= 112 && click.x < 256;
+    const hudSpeed = row === 1 && click.x >= 104 && click.x < 176;
+    const hudPause = row === 1 && click.x >= 192 && click.x < 256;
     if (move) replay.rate = Math.max(0, Math.min(REPLAY_RATES.length - 1, replay.rate + move));
-    else if (hudClick || (overlayClick && row === 13)) replay.rate = (replay.rate + 1) % REPLAY_RATES.length;
+    else if (hudSpeed || (overlayClick && row === 13)) replay.rate = (replay.rate + 1) % REPLAY_RATES.length;
 
-    if (hit('KeyP', 'PadStart') || (replay.paused && ((!click && input.start()) || (overlayClick && row === 15)))) {
+    if (hudPause || hit('KeyP', 'PadStart') || (replay.paused && ((!click && input.start()) || (overlayClick && row === 15)))) {
       replay.paused = !replay.paused;
       sound.setPaused(replay.paused);
       return true;
@@ -2048,10 +2095,173 @@
     return replay.paused;
   }
 
+  const REPAIR_COST = 10;
+  const REPAIR_HOLD = 60;
+  const REPAIR_COMPLETE = 78;
+  const REPAIR_ZOOM = 18;
+  const REPAIR_FRAMES = REPAIR_COMPLETE + REPAIR_ZOOM;
+  const BOLT_STORE_FRAMES = 174;
+  const BOLT_STORE_CONFIRM = 84;
+  const BOLT_STORE_ZOOM = 16;
+
+  function canCallForRepair() {
+    return player.damagedLegs &&
+      player.state === 'stand' && Player.supported(env, player.x, player.y) &&
+      !Player.ladderFor(env, player.x, player.y, -1);
+  }
+
+  function callForRepair(inp) {
+    if (!inp.up) game.repairNeedsRelease = false;
+    if (game.repairNeedsRelease || !canCallForRepair() || !inp.up || inp.down || inp.left || inp.right || inp.fire) {
+      game.repairHold = 0;
+      return false;
+    }
+    if (++game.repairHold < REPAIR_HOLD) return false;
+    const shortOnBolts = game.crewBolts < REPAIR_COST;
+    game.repairHold = 0;
+    game.repairNeedsRelease = true;
+    game.repair = { frame: 0, stage: 'store', shortOnBolts };
+    sound.sfx(shortOnBolts ? 'warn' : 'clank');
+    return true;
+  }
+
+  function updateRepair() {
+    const repair = game.repair;
+    if (repair.stage === 'store') {
+      const inp = recordedInput();
+      if (game.record?.track) game.record.track.push(ghostSample());
+      if (!inp.up) {
+        repair.stage = 'storeExit';
+        repair.frame = Math.min(repair.frame, BOLT_STORE_ZOOM);
+        return;
+      }
+      const frame = ++repair.frame;
+      if (frame === 22 || frame === 40 || frame === 56) sound.sfx('climb', frame === 40 ? 54 : 61);
+      if (repair.shortOnBolts && frame >= BOLT_STORE_FRAMES) {
+        repair.stage = 'storeExit';
+        repair.frame = BOLT_STORE_ZOOM;
+      } else if (!repair.shortOnBolts && frame >= BOLT_STORE_CONFIRM) {
+        repair.stage = 'install';
+        repair.frame = 0;
+        game.crewBolts -= REPAIR_COST;
+        sound.sfx('clank');
+      }
+      return;
+    }
+    if (repair.stage === 'storeExit') {
+      if (--repair.frame <= 0) game.repair = null;
+      return;
+    }
+
+    const frame = ++repair.frame;
+    if (frame === 42 || frame === 54) sound.sfx('clank');
+    if (frame === 64) sound.sfx('power');
+    if (frame === REPAIR_COMPLETE) {
+      player.damagedLegs = false;
+      player.limpStep = 0;
+    }
+    if (frame >= REPAIR_FRAMES) game.repair = null;
+  }
+
+  const SHIELD_COST = 12;
+  const BOOTS_COST = 18;
+  const MAX_BOOTS = 3;
+  const ROTOR_COST = 18;
+  const MAX_ROTOR = 3;
+  const LIFE_SALVAGE = 20;
+  const STORE_ROWS = [9, 11, 13, 15, 17];
+  const STORE_CHOICES = ['up', 'right', 'down', 'left', 'fire'];
+
+  function openUpgradeStore(nextLevel, damagedLegs) {
+    game.shop = { nextLevel, damagedLegs, choice: 0, message: '' };
+    game.state = 'upgradeStore';
+  }
+
+  function updateUpgradeStore() {
+    const shop = game.shop;
+    let inp;
+    if (game.replay) inp = recordedInput();
+    else {
+      const row = STORE_ROWS.indexOf(clickRow());
+      inp = row >= 0
+        ? { [STORE_CHOICES[row]]: true, firePressed: true }
+        : { tapY: input.tapY(), firePressed: input.start() || hit('KeyZ', 'KeyX') };
+      if (game.record) {
+        game.record.frames.push(Runs.encodeInput(inp));
+        if (game.record.track) game.record.track.push(ghostSample());
+      }
+    }
+    // A direction bit with Fire encodes a directly selected row. Stick navigation uses taps.
+    const direct = STORE_CHOICES.findIndex((direction) => inp[direction]);
+    if (direct >= 0) shop.choice = direct;
+    if (inp.tapY) {
+      shop.choice = (shop.choice + inp.tapY + STORE_ROWS.length) % STORE_ROWS.length;
+      shop.message = '';
+      sound.sfx('climb', 65);
+    }
+    if (!inp.firePressed) return;
+    if (shop.choice === 4) {
+      startLevel(shop.nextLevel, null, shop.damagedLegs);
+      return;
+    }
+    const upgrades = game.upgrades;
+    const cost = [SHIELD_COST, BOOTS_COST, ROTOR_COST][shop.choice];
+    if (shop.choice === 3) {
+      if (game.lives <= 1) { shop.message = 'KEEP YOUR LAST LIFE'; sound.sfx('warn'); return; }
+      game.lives--;
+      game.crewBolts += LIFE_SALVAGE;
+      upgrades.livesSalvaged++;
+      shop.message = '20 BOLTS SALVAGED';
+    } else if (shop.choice === 1 && upgrades.boots >= MAX_BOOTS) {
+      shop.message = 'BOOTS AT MAX LEVEL'; sound.sfx('warn'); return;
+    } else if (shop.choice === 2 && upgrades.rotor >= MAX_ROTOR) {
+      shop.message = 'ROTOR AT MAX LEVEL'; sound.sfx('warn'); return;
+    } else if (game.crewBolts < cost) {
+      shop.message = 'NEED ' + (cost - game.crewBolts) + ' MORE BOLTS'; sound.sfx('warn'); return;
+    } else {
+      game.crewBolts -= cost;
+      if (shop.choice === 0) {
+        upgrades.shields++;
+        upgrades.shieldsBought++;
+        shop.message = 'SHIELD CHARGE FITTED';
+      } else if (shop.choice === 1) {
+        upgrades.boots++;
+        shop.message = 'JUMP BOOTS UPGRADED';
+      } else {
+        upgrades.rotor++;
+        shop.message = 'HOLD JUMP TO GLIDE';
+      }
+    }
+    sound.sfx('power');
+  }
+
+  function recordedInput() {
+    if (game.replay) {
+      const replay = game.replay;
+      return replay.i < replay.frames.length ? Runs.decodeInput(replay.frames[replay.i++]) : {};
+    }
+    const inp = liveInput();
+    if (game.record) game.record.frames.push(Runs.encodeInput(inp));
+    return inp;
+  }
+
   function update(dt) {
     if (boss.on) { pressed = {}; anyPressed = false; click = null; return; }
     pollGamepads();
     if (watchingReplay() && updateReplayControls()) {
+      pressed = {}; anyPressed = false; click = null;
+      return;
+    }
+    if (game.state === 'upgradeStore') {
+      if (game.replay && game.replay.i >= game.replay.frames.length) {
+        if (game.replay.resume) handOver();
+        else endReplay();
+      } else updateUpgradeStore();
+      pressed = {}; anyPressed = false; click = null;
+      return;
+    }
+    if (game.repair) {
+      updateRepair();
       pressed = {}; anyPressed = false; click = null;
       return;
     }
@@ -2144,16 +2354,16 @@
           // The recorded inputs drive the robot during playback.
           const r = game.replay;
           if (r.i >= r.frames.length) { game.state = 'replayEnd'; game.timer = 2; break; }
-          inp = Runs.decodeInput(r.frames[r.i++]);
+          inp = recordedInput();
         } else {
           if (input.pause()) { game.paused = !game.paused; game.pauseSel = 0; sound.sfx(game.paused ? 'pauseOn' : 'pauseOff'); }
           if (game.paused) { updatePauseMenu(); break; }
-          inp = liveInput();
-          if (game.record) game.record.frames.push(Runs.encodeInput(inp));
+          inp = recordedInput();
         }
-        updatePlayer(inp);
+        const repairing = callForRepair(inp);
+        if (!repairing) updatePlayer(inp);
         if (game.record && game.record.track) game.record.track.push(ghostSample());
-        if (game.state === 'play') updateWorld(dt);
+        if (!repairing && game.state === 'play') updateWorld(dt);
         break;
       }
       case 'replayEnd':
@@ -2166,8 +2376,11 @@
       case 'challenge':
         updateChallenge();
         break;
-      case 'dying':
-        updatePlayer({});
+      case 'dying': {
+        const canCatch = game.run.rules >= 10 && player.state === 'tumble' && !game.hazardDeath;
+        updatePlayer(canCatch ? recordedInput() : {});
+        if (canCatch && game.record?.track) game.record.track.push(ghostSample());
+        if (game.state === 'play') break;
         collectBolts(); // falling to its death through a bolt still collects it
         // and catching the level's last bolt on the way down wins the level: no life lost
         if (!game.endless && player.state === 'tumble' && game.bolts.every((b) => b.got)) { if (game.bonusStage) endBonus(true); else levelCleared(); break; }
@@ -2193,6 +2406,7 @@
           }
         }
         break;
+      }
       case 'clear': {
         game.timer -= dt;
         // after a cheer, the robot comes apart, each part clanking off in turn
@@ -2208,16 +2422,21 @@
           if (game.practice) { finishPractice('PRACTICE CLEARED. TRY AGAIN?'); break; }
           // rules 3: after every fifth level, a bonus stage before the next one
           const n = game.level;
-          if (game.bonusStage) { game.bonusStage = null; startLevel(n + 1, null); }
+          if (game.bonusStage) {
+            const { damagedLegs } = game.bonusStage;
+            game.bonusStage = null;
+            if (game.run.rules >= 10) openUpgradeStore(n + 1, damagedLegs);
+            else startLevel(n + 1, null, damagedLegs);
+          }
           else if (game.run.rules >= 3 && !game.endless && n % 5 === 0) startBonus(n);
-          else startLevel(n + 1, null);
+          else startLevel(n + 1, null, player.damagedLegs);
         }
         break;
       }
       case 'over':
         game.timer -= dt;
-        if (game.replay) { if (game.timer <= -1.5 || hit('Enter')) endReplay(); break; }
-        if (game.timer <= 0 && input.start()) endGame(false);
+        if (game.replay) { if (game.timer <= (game.run.rules >= 10 ? -6 : -1.5) || hit('Enter')) endReplay(); break; }
+        if (game.timer <= 0 && input.start()) endGame(game.summaryQuit);
         break;
     }
     if (pressed.KeyM) sound.toggleMute();
@@ -2414,8 +2633,9 @@
       if (game.clearClock >= CLEAR_CHEER) { drawAssembly(p, disassemblyClock(), true); return; }
     }
     if (game.hazardDeath) return; // drawn in front of the hazard surface
+    if (game.repair?.stage === 'install') { drawLegRepair(p); return; }
     if (p.state === 'dead') { drawWreck(p, p.lieStep); return; }
-    const ps = game.state === 'clear' ? { name: 'cheer', flip: false, rot: 0 } : Player.pose(p);
+    const ps = game.state === 'clear' || game.repairHold > 0 ? { name: 'cheer', flip: false, rot: 0 } : Player.pose(p);
     if (ps.name === 'assemble') { drawAssembly(p, ps.clock); return; }
     const look = myLook();
     const img = sprite(ps.name, look.body, look.trim, ps.flip, ps.rot);
@@ -2425,11 +2645,79 @@
     const daze = ps.daze !== undefined && dazeRing(ps.flip ? x0 + img.width - 3 : x0 + 3, y0 - 5, ps.daze);
     if (daze) daze(false); // the far side of the ring, behind the head
     ctx.drawImage(img, x0, y0);
+    if (p.rotor && p.state === 'fall') {
+      const x = S(p.x);
+      const span = Math.floor(game.time * 30) % 2 ? 8 : 4;
+      ctx.fillStyle = C64[K.LGREY];
+      ctx.fillRect(x - 1, y0 - 4, 2, 4);
+      ctx.fillStyle = C64[K.CYAN];
+      ctx.fillRect(x - span, y0 - 5, span * 2 + 1, 1);
+    }
     if (daze) daze(true);
     if (ps.eyes !== undefined) { // powering up: the eyes flash
       ctx.fillStyle = C64[ps.eyes ? K.WHITE : K.YELLOW];
       ctx.fillRect(x0 + 4, y0 + 3, 2, 1);
       ctx.fillRect(x0 + 10, y0 + 3, 2, 1);
+    }
+  }
+
+  function drawBoltStoreCutaway(repair) {
+    const { frame } = repair;
+    const store = window.Crew.boltStorePicture(game.crewBolts, frame / Player.FPS);
+    const scale = Math.min(2, 1 + frame / BOLT_STORE_ZOOM);
+    const width = Math.round(store.width * scale), height = Math.round(store.height * scale);
+    const x = OX + Math.floor((SCREEN_W - width) / 2), y = OY + 102;
+    ctx.fillStyle = C64[K.BLACK];
+    ctx.fillRect(OX, OY + 16, SCREEN_W, SCREEN_H - 16);
+    ctx.drawImage(store, x, y, width, height);
+    if (frame < BOLT_STORE_ZOOM || repair.stage === 'storeExit') return;
+
+    const bx = OX + 48, by = OY + 40, bw = SCREEN_W - 96;
+    ctx.fillStyle = C64[K.LBLUE];
+    ctx.fillRect(bx, by, bw, 48);
+    ctx.fillRect(OX + SCREEN_W / 2, by + 48, 8, 5);
+    ctx.fillRect(OX + SCREEN_W / 2 + 4, by + 53, 4, 3);
+    ctx.fillStyle = C64[K.BLACK];
+    ctx.fillRect(bx + 2, by + 2, bw - 4, 44);
+    centre('AYE, I CAN FIX THAT.', 6, K.WHITE);
+    if (repair.shortOnBolts) {
+      centre('WE NEED MORE BOLTS.', 7, K.WHITE);
+      centre(REPAIR_COST + ' SHOULD DO IT!', 9, K.YELLOW);
+    } else {
+      centre('I HAVE THE PARTS.', 7, K.WHITE);
+      centre('HOLD UP. SENDING LEGS!', 9, K.YELLOW);
+    }
+  }
+
+  function drawLegRepair(p) {
+    const frame = game.repair.frame, look = myLook();
+    const body = sprite('cheer', look.body, look.trim);
+    const legs = sprite('stand', look.body, look.trim);
+    const x = S(p.x - body.width / 2), y = SY(p.y - body.height);
+    const seam = 9;
+    ctx.drawImage(body, 0, 0, body.width, seam, x, y, body.width, seam);
+    const split = legs.width / 2;
+    const rows = legs.height - seam;
+    for (const [i, attach] of [42, 54].entries()) {
+      const flight = 1 - Math.max(0, Math.min(1, (frame - (attach - 20)) / 20));
+      const side = i ? 1 : -1;
+      const sx = i * split;
+      if (frame >= attach - 20) {
+        const lx = x + sx + Math.round(side * 24 * flight * flight);
+        const ly = y + seam - Math.round(9 * flight);
+        ctx.drawImage(legs, sx, seam, split, rows, lx, ly, split, rows);
+        if (frame < attach + 5) {
+          ctx.fillStyle = C64[frame % 2 ? K.YELLOW : K.WHITE];
+          ctx.fillRect(lx + Math.floor(split / 2), ly - 2, 2, 2);
+        }
+      } else if (frame < 16) {
+        const offset = Math.floor(frame / 4);
+        ctx.drawImage(legs, sx, seam, split, rows, x + sx + side * offset, y + seam + offset, split, rows);
+      }
+    }
+    if (frame >= 64 && frame < 78 && frame % 4 < 2) {
+      ctx.fillStyle = C64[K.WHITE];
+      ctx.fillRect(x + split - 1, y + 3, 2, 1);
     }
   }
 
@@ -2668,7 +2956,12 @@
     const mid = watchingReplay() ? 'REPLAY ' + (game.replay.paused ? REPLAY_RATES[game.replay.rate] : replayRate()) + 'X' : clock || game.lv.name;
     const beat = game.hiFlash > 0, extra = beat || game.lifeFlash > 0;
     const shown = beat ? (Math.floor(game.time * 3) % 2 ? 'NEW HIGH SCORE!' : '+1 LIFE!') : extra ? 'EXTRA LIFE!' : mid;
-    text(ctx, shown, OX + Math.floor((10 + 33) / 2 - shown.length / 2) * 8, OY + 8, extra ? BANNER[Math.floor(game.time * 12) % BANNER.length] : watchingReplay() ? K.YELLOW : K.ORANGE);
+    if (watchingReplay()) {
+      text(ctx, mid, OX + 104, OY + 8, K.YELLOW);
+      text(ctx, game.replay.paused ? 'RESUME' : 'P:PAUSE', OX + 192, OY + 8, K.LBLUE);
+    } else {
+      text(ctx, shown, OX + Math.floor((10 + 33) / 2 - shown.length / 2) * 8, OY + 8, extra ? BANNER[Math.floor(game.time * 12) % BANNER.length] : K.ORANGE);
+    }
     for (let i = 0; i < Math.max(0, game.lives); i++) {
       ctx.drawImage(sprite('life', myLook().body, myLook().trim), OX + SCREEN_W - 14 - i * 14, OY + 10);
     }
@@ -3177,6 +3470,26 @@
     centre(share.message || 'SEND THIS CODE TO A FRIEND', 22, K.GREY);
   }
 
+  function drawUpgradeStore() {
+    const { shields, boots, rotor } = game.upgrades;
+    const lines = [
+      'SHIELD +1      ' + SHIELD_COST + ' BOLTS',
+      'JUMP BOOTS +1  ' + BOOTS_COST + ' BOLTS',
+      'FOLD-OUT ROTOR ' + ROTOR_COST + ' BOLTS',
+      'SALVAGE 1 LIFE  +' + LIFE_SALVAGE + ' BOLTS',
+      'CONTINUE TO LEVEL ' + game.shop.nextLevel,
+    ];
+    centre('BOLT STORE', 2, K.YELLOW, 2);
+    centre('BOLTS ' + game.crewBolts + '   LIVES ' + game.lives, 5, K.WHITE);
+    centre('SHIELDS ' + shields + '  BOOTS ' + boots + '  ROTOR ' + rotor, 7, K.LBLUE);
+    lines.forEach((line, i) => {
+      const selected = i === game.shop.choice;
+      centre((selected ? '> ' : '  ') + line, STORE_ROWS[i], selected ? K.YELLOW : K.GREY);
+    });
+    centre(game.shop.message, 19, K.LGREEN);
+    centre('UP/DOWN: CHOOSE   FIRE: PICK', 22, K.GREY);
+  }
+
   function draw() {
     if (game.state === 'power') { drawPower(); return; }
     if (game.state === 'boot') { /* the demo draws its own border */ }
@@ -3214,6 +3527,9 @@
       case 'replayShare':
         drawReplayShare();
         return;
+      case 'upgradeStore':
+        drawUpgradeStore();
+        return;
       case 'challenge':
         drawChallenge();
         return;
@@ -3222,9 +3538,12 @@
     const scroll = game.endless ? Math.round(game.endless.scroll) : 0;
     ctx.save();
     // the last life lost: close in on the robot, up to twice the size
-    if (game.zoom) {
+    if (game.zoom || game.repair?.stage === 'install') {
       ctx.beginPath(); ctx.rect(OX, OY + 16, SCREEN_W, SCREEN_H - 16); ctx.clip();
-      const e = Math.min(1, game.zoom.t / 0.8), k = 1 + e * e * (3 - 2 * e); // eased in
+      const e = game.repair
+        ? Math.min(1, game.repair.frame / REPAIR_ZOOM, (REPAIR_FRAMES - game.repair.frame) / REPAIR_ZOOM)
+        : Math.min(1, game.zoom.t / 0.8);
+      const k = 1 + e * e * (3 - 2 * e) * (game.repair ? 2 : 1);
       const half = SCREEN_W / (2 * k), halfH = (SCREEN_H - 16) / (2 * k);
       const death = game.hazardDeath;
       const focusX = death ? death.hx : player.x;
@@ -3262,6 +3581,20 @@
     }
     ctx.restore();
     drawHud();
+    if (game.repair && game.repair.stage !== 'install') drawBoltStoreCutaway(game.repair);
+    else if (game.state === 'play' && player.damagedLegs && !game.paused && !game.replay?.paused) {
+      let message = 'LEGS DAMAGED';
+      if (game.repair) message = 'REBUILD BAY  FITTING NEW LEGS';
+      else if (game.repairHold) message = 'CALLING REBUILD BAY ' + Math.floor(game.repairHold * 100 / REPAIR_HOLD) + '%';
+      else if (canCallForRepair()) message = game.crewBolts >= REPAIR_COST
+        ? 'HOLD UP TO REPAIR  ' + REPAIR_COST + ' BOLTS'
+        : 'HOLD UP TO CALL   BOLTS ' + game.crewBolts + '/' + REPAIR_COST;
+      else if (game.crewBolts < REPAIR_COST) message = 'LEGS DAMAGED  BOLTS ' + game.crewBolts + '/' + REPAIR_COST;
+      const w = (message.length + 2) * 8;
+      ctx.fillStyle = C64[K.BLACK];
+      ctx.fillRect(OX + (SCREEN_W - w) / 2, OY + 24 * 8 - 1, w, 8);
+      centre(message, 24, K.YELLOW);
+    }
 
     const box = (rows, wide) => {
       ctx.fillStyle = C64[K.BLACK];
@@ -3305,10 +3638,19 @@
         break;
       case 'over': {
         const n = game.players.length;
-        box([9, 14 + n]);
-        centre('GAME OVER', 9, K.LRED);
+        const summary = game.run.rules >= 10 && !game.practice;
+        box([9, summary ? 20 + n : 14 + n], summary);
+        centre(summary ? 'RUN SUMMARY' : 'GAME OVER', 9, K.LRED);
         game.players.forEach((P, i) => centre((n > 1 ? 'PLAYER #' + (i + 1) + '  ' : '') + pad(P.score, 6) + (game.endless ? '  FLOORS ' + pad(game.endless.climbed, 3) : '  LEVEL ' + pad(P.level, 2)), 11 + i, n > 1 ? lookOf(i).body : K.WHITE));
-        if (game.timer <= 0 && Math.floor(game.time * 2) % 2 === 0) centre('PRESS FIRE', 13 + n, K.LGREEN);
+        if (summary) {
+          const upgrades = game.upgrades;
+          centre('SHIELDS BOUGHT ' + upgrades.shieldsBought, 13 + n, K.CYAN);
+          centre('JUMP BOOTS LEVEL ' + upgrades.boots, 14 + n, K.CYAN);
+          centre('ROTOR LEVEL ' + upgrades.rotor, 15 + n, K.CYAN);
+          centre('LIVES SALVAGED ' + upgrades.livesSalvaged, 16 + n, K.CYAN);
+          centre('BOLTS LEFT ' + game.crewBolts, 17 + n, K.WHITE);
+        }
+        if (game.timer <= 0 && Math.floor(game.time * 2) % 2 === 0) centre('PRESS FIRE', (summary ? 19 : 13) + n, K.LGREEN);
         break;
       }
     }
@@ -3338,7 +3680,7 @@
   // ---------- loop ----------
   let last = performance.now(), acc = 0;
   const PLAYING = new Set(['intro', 'play', 'dying', 'clear', 'over', 'replayEnd']);
-  const MENUS = new Set(['title', 'entry', 'scores', 'replays', 'practice', 'notes', 'replayCode', 'replayShare', 'challenge']);
+  const MENUS = new Set(['upgradeStore', 'title', 'entry', 'scores', 'replays', 'practice', 'notes', 'replayCode', 'replayShare', 'challenge']);
   let previousMenuState;
   function present() {
     drawResuming();
@@ -3369,6 +3711,7 @@
       look: myLook(),
       lifeFlash: game.lifeFlash > 0,
       assembly: player.state === 'arrive' ? player.arriveClock / Player.ARRIVE_FRAMES : null,
+      repairing: game.repair?.stage === 'install',
       rebuilding: (game.state === 'dying' && game.lives > 0) || player.state === 'arrive',
       x: player.x,
       height: SCREEN_H - player.y + (game.endless ? game.endless.risen * TILE : (game.level - 1) * SCREEN_H),
@@ -3379,7 +3722,9 @@
   function frame(now) {
     acc += Math.min(0.1, (now - last) / 1000);
     last = now;
-    const fast = watchingReplay() && !game.replay.paused ? replayRate() : 1;
+    const rate = replayRate();
+    sound.setReplayRate(rate);
+    const fast = game.replay?.paused ? 1 : rate;
     if (game.replay && game.replay.resume) {
       // continuing a saved run: race through its inputs, about 12ms of work a frame
       const t0 = performance.now();

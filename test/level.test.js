@@ -281,3 +281,16 @@ test('rules 8: a player can board, ride and disembark Transfer Shift in both dir
     ride(lower, -sign, (y) => y >= lower);
   }
 });
+
+test('rules 10 reduces bullet pressure without changing the level 13 layout', () => {
+  const oldLevel = L.generateLevel(13, 1234, 9, undefined, 'classic');
+  const newLevel = L.generateLevel(13, 1234, 10, undefined, 'classic');
+
+  assert.deepStrictEqual(newLevel, {
+    ...oldLevel,
+    maxSparks: 2,
+    sparkInterval: Math.max(5, oldLevel.sparkInterval),
+  });
+  assert.ok(oldLevel.maxSparks > newLevel.maxSparks);
+  assert.strictEqual(L.generateLevel(13, 1234, 10, undefined, 'stones').maxSparks, 0);
+});

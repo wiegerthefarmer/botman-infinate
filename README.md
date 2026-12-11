@@ -278,13 +278,28 @@ old long replay text.
   bonus stage; rules 5 adds towers, open and busy levels. Rules 6 brought falling stones more often and hell's ground safe to stand on.
   Rules 7 introduced Bridge Shift and a seeded trap shuffle. Rules 8 adds Transfer
   Shift, Under Cover, Switchback and Offset Towers, alternates featured and quieter
-  Normal levels, and checks reachable pickup orders. New random and shared-code
-  Normal runs and dailies starting December 11 use rules 9, which adds boulder bounces.
-- **Sparks:** they ease in (one at a time to level 5, two to level 10, about seven
-  seconds apart at first, closing to two and a half by level 15), never
-  appear right beside the robot, and always fire when the robot crosses their line,
-  even while walking; one that's too close stops and takes aim first, so there's
-  time to get out of the way.
+  Normal levels, and checks reachable pickup orders. Rules 9 adds boulder bounces
+  and is used for dailies starting December 11. New random and shared-code Normal
+  runs and Practice use rules 10.
+- **Sparks:** in rules 10, at most two sparks are active, including ones about to
+  enter. Spawns are at least four seconds apart and sparks flash before firing
+  along the robot's row or column.
+- **Falls and repairs:** in rules 10, hold Up within reach of a ladder or rope
+  to catch it during a fall or tumble. Landing after 45–64 pixels of free fall
+  damages the legs and reduces walking speed by 25%. A longer fall or a second
+  hard landing on damaged legs is fatal unless you catch something during the
+  tumble. Hold Up for one second on a solid girder away from a ladder to
+  call the Bolt Store. Keep holding Up through its reply to spend ten bolts
+  and start the repair. Once the legs are on their way, you can let go. The
+  level freezes during the call and installation.
+- **Bolt Store:** 30 banked bolts automatically build one extra life if there
+  is room in the Bot Bay. Spending bolts on repairs or upgrades reduces that
+  balance. The store opens between levels after each Normal bonus stage. A
+  12-bolt shield charge absorbs one bullet, and 18-bolt jump boots stack up to
+  level 3 for a higher, longer jump. The 18-bolt fold-out rotor also stacks
+  to level 3. Hold Jump while falling to slow your descent and steer with
+  Left or Right. It can recover a fall-induced tumble. At the store only, a spare life can be
+  salvaged for 20 bolts. The run summary lists upgrades bought and lives salvaged.
 
 ## Title screen and robot looks
 
@@ -340,7 +355,7 @@ npm start        # then visit http://localhost:8000
 | ← → or A D | walk (in menus: change; holding repeats) |
 | ↑ ↓ or W S | climb ladders |
 | Z, X or Space | jump |
-| P / Esc | pause (then Resume, Save and quit, Restart run or Quit to title; R restarts and Q quits at once). Saved runs come back with C (CONTINUE SAVED RUN) on the title screen; P or Esc on the title opens a pause menu with RESET THE C64. Extra life every 3,000 points and for every fifth level cleared (up to 6) |
+| P / Esc | pause (then Resume, Save and quit, Restart run or Quit to title; R restarts and Q quits at once). Saved runs come back with C (CONTINUE SAVED RUN) on the title screen; P or Esc on the title opens a pause menu with RESET THE C64. Extra life every 30 bolts in rules 10 (3,000 points in older rules) and for every fifth level cleared (up to 6) |
 | B | boss key: hides the game behind a dull spreadsheet, paused and silent; B again to come back |
 | M | sound on/off |
 | T | next title tune (on the title screen) |

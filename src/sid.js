@@ -652,6 +652,7 @@
         this.song = null;
         this.musicGain = 1;
         this.finishTheme = false;
+        this.replayRate = 1;
         this.muted = false;
         this.paused = false;
         this.frameCount = 0;
@@ -671,6 +672,7 @@
         else if (m.cmd === 'sfx') this.playSfx(m.name, m.note, m.opts);
         else if (m.cmd === 'silence') this.sfx = [null, null, null];
         else if (m.cmd === 'mute') this.muted = !!m.value;
+        else if (m.cmd === 'replayRate') this.replayRate = m.value;
         else if (m.cmd === 'pause') this.paused = !!m.value;
       }
 
@@ -743,8 +745,7 @@
         ch.frame++;
       }
 
-      tick() {
-        this.frameCount++;
+      tickMusic() {
         const s = this.song;
         if (s) {
           const tracks = s.def.tracks;
@@ -758,7 +759,7 @@
           if (s.tick === 0) {
             if (s.row >= len) {
               if (s.def.loopRow !== undefined && !finishTheme) s.row = s.def.loopRow;
-              else if (s.def.next) { this.playSong(s.def.next); return this.tick(); }
+              else if (s.def.next) { this.playSong(s.def.next); return this.tickMusic(); }
               else { this.stopSong(); }
             }
             if (this.song) {
@@ -775,8 +776,14 @@
             this.chip.cutoff = f.cutoff + (f.wobble ? Math.round(Math.sin(this.frameCount / 23) * f.wobble) : 0);
           }
         }
+        for (let i = 0; i < 3; i++) this.runChannel(i, this.music[i]);
+      }
+
+      tick() {
+        this.frameCount++;
+        const rate = this.song?.def === SONGS.death ? this.replayRate : 1;
+        for (let i = 0; i < rate; i++) this.tickMusic();
         for (let i = 0; i < 3; i++) {
-          this.runChannel(i, this.music[i]);
           const fx = this.sfx[i];
           if (fx) {
             this.runChannel(i, fx, this.fxChip);
@@ -861,6 +868,7 @@
       if (this.muted) this.port.postMessage({ cmd: 'mute', value: true });
       for (const m of this.pending) this.port.postMessage(m);
       if (this.paused) this.port.postMessage({ cmd: 'pause', value: true });
+      if (this.replayRate) this.port.postMessage({ cmd: 'replayRate', value: this.replayRate });
       if (this.finishTheme) this.port.postMessage({ cmd: 'finishTheme', value: true });
       this.pending = [];
     }
@@ -879,6 +887,11 @@
     stop() { this.send({ cmd: 'stop' }); }
     sfx(name, note, opts) { this.send({ cmd: 'sfx', name, note, opts }); }
     silence() { this.send({ cmd: 'silence' }); }
+    setReplayRate(value) {
+      if (value === this.replayRate) return;
+      this.replayRate = value;
+      if (this.port) this.port.postMessage({ cmd: 'replayRate', value });
+    }
     setPaused(value) {
       this.paused = value;
       if (this.port) this.port.postMessage({ cmd: 'pause', value });
