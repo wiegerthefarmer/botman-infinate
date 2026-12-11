@@ -650,6 +650,7 @@
         this.sfx = [null, null, null];
         this.song = null;
         this.muted = false;
+        this.paused = false;
         this.frameCount = 0;
       }
 
@@ -660,6 +661,7 @@
         else if (m.cmd === 'sfx') this.playSfx(m.name, m.note, m.opts);
         else if (m.cmd === 'silence') this.sfx = [null, null, null];
         else if (m.cmd === 'mute') this.muted = !!m.value;
+        else if (m.cmd === 'pause') this.paused = !!m.value;
       }
 
       playTheme(index) {
@@ -770,6 +772,7 @@
       }
 
       render(out) {
+        if (this.paused) { out.fill(0); return; }
         for (let k = 0; k < out.length; k++) {
           if (this.countdown <= 0) { this.tick(); this.countdown += this.samplesPerFrame; }
           this.countdown--;
@@ -783,7 +786,7 @@
 
   // ---------------------------------------------------------------- browser glue
   class SidAudio {
-    constructor() { this.ctx = null; this.node = null; this.port = null; this.muted = false; this.pending = []; }
+    constructor() { this.ctx = null; this.node = null; this.port = null; this.muted = false; this.paused = false; this.pending = []; }
 
     // Must be called from inside a key, click or tap handler: browsers only allow
     // sound to start from a user gesture, and iPhones/iPads only on a finished tap.
@@ -840,6 +843,7 @@
       this.node.connect(this.ctx.destination);
       if (this.muted) this.port.postMessage({ cmd: 'mute', value: true });
       for (const m of this.pending) this.port.postMessage(m);
+      if (this.paused) this.port.postMessage({ cmd: 'pause', value: true });
       this.pending = [];
     }
 
@@ -853,6 +857,10 @@
     stop() { this.send({ cmd: 'stop' }); }
     sfx(name, note, opts) { this.send({ cmd: 'sfx', name, note, opts }); }
     silence() { this.send({ cmd: 'silence' }); }
+    setPaused(value) {
+      this.paused = value;
+      if (this.port) this.port.postMessage({ cmd: 'pause', value });
+    }
     toggleMute() { this.muted = !this.muted; this.send({ cmd: 'mute', value: this.muted }); }
   }
 

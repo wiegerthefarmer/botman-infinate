@@ -173,7 +173,7 @@
     if (pauseBtn) {
       pauseBtn.addEventListener('pointerdown', (e) => {
         e.preventDefault(); e.stopPropagation(); sound.init();
-        if (game.state === 'play' || (game.state === 'title' && game.menu.step === 'mode')) { pressed.KeyP = true; anyPressed = true; }
+        if (watchingReplay() || game.state === 'play' || (game.state === 'title' && game.menu.step === 'mode')) { pressed.KeyP = true; anyPressed = true; }
       });
     }
     // Show the touch controls on touch screens (and on the first touch anywhere),
@@ -724,7 +724,7 @@
     game.players = speeds.slice(0, lava ? 1 : 4).map((speed) => ({ score: 0, lives: 3, level: 1, speed, got: null }));
     game.crewBolts = 0; game.crewTransfers = [];
     game.hazardDeath = null; game.zoom = null;
-    game.replay = replay ? { frames: Runs.unpackFrames(replay.frames), i: 0, rep: replay, resume: !!replay.resume } : null;
+    game.replay = replay ? { frames: Runs.unpackFrames(replay.frames), i: 0, rep: replay, resume: !!replay.resume, paused: false, rate: 0 } : null;
     game.record = replay || practice ? null : { code, speeds: speeds.slice(0, lava ? 1 : 4), frames: [], track: speeds.length === 1 && !lava ? [] : null, when: Date.now(), mode: game.run.mode, rules: game.run.rules };
     // the best score anyone has posted on this run code: shown as HI, and beating it
     // is celebrated with a free life. Fixed when play starts, so replays match.
@@ -781,6 +781,7 @@
   }
 
   function endReplay() {
+    sound.setPaused(false);
     game.replay = null;
     if (game.replayBack) { const tab = game.replayBack; game.replayBack = null; sound.theme(game.tune); showScores(30, false, tab); }
     else openReplays(true);
@@ -2023,9 +2024,36 @@
     }
   }
 
+  const REPLAY_RATES = [1, 2, 4];
+  const watchingReplay = () => !!(game.replay && !game.replay.resume);
+  const replayRate = () => watchingReplay() ? (input.fire() ? 4 : REPLAY_RATES[game.replay.rate]) : 1;
+
+  function updateReplayControls() {
+    const replay = game.replay, row = clickRow();
+    const overlayClick = replay.paused && click && click.x >= 56 && click.x <= SCREEN_W - 56;
+    if (hit('Escape', 'KeyQ') || (overlayClick && row === 17)) { endReplay(); return true; }
+
+    const move = Number(hit('ArrowRight', 'KeyD')) - Number(hit('ArrowLeft', 'KeyA'));
+    const hudClick = row === 1 && click.x >= 112 && click.x < 256;
+    if (move) replay.rate = Math.max(0, Math.min(REPLAY_RATES.length - 1, replay.rate + move));
+    else if (hudClick || (overlayClick && row === 13)) replay.rate = (replay.rate + 1) % REPLAY_RATES.length;
+
+    if (hit('KeyP', 'PadStart') || (replay.paused && ((!click && input.start()) || (overlayClick && row === 15)))) {
+      replay.paused = !replay.paused;
+      sound.setPaused(replay.paused);
+      return true;
+    }
+    if (replay.paused && hit('KeyM')) sound.toggleMute();
+    return replay.paused;
+  }
+
   function update(dt) {
     if (boss.on) { pressed = {}; anyPressed = false; click = null; return; }
     pollGamepads();
+    if (watchingReplay() && updateReplayControls()) {
+      pressed = {}; anyPressed = false; click = null;
+      return;
+    }
     if (game.lifeFlash > 0) game.lifeFlash -= dt;
     if (game.hiFlash > 0) game.hiFlash -= dt;
     if (game.shake > 0) game.shake -= dt;
@@ -2037,12 +2065,6 @@
     game.particles = game.particles.filter((q) => q.life > 0);
     keyRepeat();
 
-    // Watching a replay: Esc, P, Q or Start leaves it at any point.
-    if (game.replay && !game.replay.resume && ['intro', 'play', 'dying', 'clear', 'over'].includes(game.state) && hit('Escape', 'KeyP', 'KeyQ', 'PadStart')) {
-      endReplay();
-      pressed = {}; anyPressed = false;
-      return;
-    }
     switch (game.state) {
       case 'power':
         // Switched on: the familiar blue screen with LOAD"*",8,1 typed out, waiting
@@ -2118,8 +2140,7 @@
         let inp;
         if (game.replay && game.replay.resume && game.replay.i >= game.replay.frames.length) { handOver(); break; }
         if (game.replay) {
-          // watching: Esc or P leaves; the recorded inputs drive the robot
-          if (!game.replay.resume && hit('Escape', 'KeyP', 'KeyQ', 'PadStart')) { endReplay(); break; }
+          // The recorded inputs drive the robot during playback.
           const r = game.replay;
           if (r.i >= r.frames.length) { game.state = 'replayEnd'; game.timer = 2; break; }
           inp = Runs.decodeInput(r.frames[r.i++]);
@@ -2136,7 +2157,7 @@
       }
       case 'replayEnd':
         game.timer -= dt;
-        if (game.timer <= 0 || hit('Escape', 'Space', 'Enter')) endReplay();
+        if (game.timer <= 0 || hit('Enter')) endReplay();
         break;
       case 'replays':
         updateReplays();
@@ -2145,7 +2166,6 @@
         updateChallenge();
         break;
       case 'dying':
-        if (game.replay && hit('Escape', 'KeyP', 'KeyQ', 'PadStart')) { endReplay(); break; }
         updatePlayer({});
         collectBolts(); // falling to its death through a bolt still collects it
         // and catching the level's last bolt on the way down wins the level: no life lost
@@ -2195,7 +2215,7 @@
       }
       case 'over':
         game.timer -= dt;
-        if (game.replay) { if (game.timer <= -1.5 || hit('Escape', 'Space', 'Enter')) endReplay(); break; }
+        if (game.replay) { if (game.timer <= -1.5 || hit('Enter')) endReplay(); break; }
         if (game.timer <= 0 && input.start()) endGame(false);
         break;
     }
@@ -2641,13 +2661,13 @@
     const left = game.bolts.filter((b) => !b.got).length;
     if (!game.endless) text(ctx, 'BOLTS ' + pad(left, 2), OX, OY + 8, K.CYAN);
 
-    // the level's name, in the middle of the second line (blinking REPLAY when watching)
+    // The replay speed or level name goes in the middle of the second line.
     // (on a bonus stage, the clock instead of the level's name)
     const clock = game.bonusStage ? 'BONUS  TIME ' + pad(Math.ceil(game.bonusStage.time), 2) : null;
-    const mid = game.replay && !game.replay.resume && Math.floor(game.time * 2) % 2 === 0 ? 'REPLAY' : clock || game.lv.name;
+    const mid = watchingReplay() ? 'REPLAY ' + (game.replay.paused ? REPLAY_RATES[game.replay.rate] : replayRate()) + 'X' : clock || game.lv.name;
     const beat = game.hiFlash > 0, extra = beat || game.lifeFlash > 0;
     const shown = beat ? (Math.floor(game.time * 3) % 2 ? 'NEW HIGH SCORE!' : '+1 LIFE!') : extra ? 'EXTRA LIFE!' : mid;
-    text(ctx, shown, OX + Math.floor((10 + 33) / 2 - shown.length / 2) * 8, OY + 8, extra ? BANNER[Math.floor(game.time * 12) % BANNER.length] : mid === 'REPLAY' ? K.YELLOW : K.ORANGE);
+    text(ctx, shown, OX + Math.floor((10 + 33) / 2 - shown.length / 2) * 8, OY + 8, extra ? BANNER[Math.floor(game.time * 12) % BANNER.length] : watchingReplay() ? K.YELLOW : K.ORANGE);
     for (let i = 0; i < Math.max(0, game.lives); i++) {
       ctx.drawImage(sprite('life', myLook().body, myLook().trim), OX + SCREEN_W - 14 - i * 14, OY + 10);
     }
@@ -3291,6 +3311,14 @@
         break;
       }
     }
+    if (watchingReplay() && game.replay.paused) {
+      box([10, 19], true);
+      centre('REPLAY PAUSED', 10, K.YELLOW);
+      centre('<  SPEED ' + REPLAY_RATES[game.replay.rate] + 'X  >', 13, K.LBLUE);
+      centre('RESUME', 15, K.WHITE);
+      centre('EXIT REPLAY', 17, K.LBLUE);
+      centre('P: RESUME   LEFT/RIGHT: SPEED', 19, K.GREY);
+    }
     if (game.paused && (game.state === 'play' || game.state === 'title')) {
       const items = pauseItems(), last = 12 + items.length;
       box([10, last + 1 + (game.run && game.state === 'play' ? 1 : 0)]);
@@ -3340,15 +3368,21 @@
   function frame(now) {
     acc += Math.min(0.1, (now - last) / 1000);
     last = now;
-    // watching a replay: holding fire runs it at four times the speed
-    const fast = game.replay && input.fire() ? 4 : 1;
+    const fast = watchingReplay() && !game.replay.paused ? replayRate() : 1;
     if (game.replay && game.replay.resume) {
       // continuing a saved run: race through its inputs, about 12ms of work a frame
       const t0 = performance.now();
       while (game.replay && game.replay.resume && performance.now() - t0 < 12) update(STEP);
       acc = 0;
     }
-    while (acc >= STEP) { for (let k = 0; k < fast; k++) update(STEP); acc -= STEP; }
+    while (acc >= STEP) {
+      const replay = game.replay;
+      for (let k = 0; k < fast; k++) {
+        update(STEP);
+        if (game.replay !== replay || game.replay?.paused) break;
+      }
+      acc -= STEP;
+    }
     draw();
     present();
     requestAnimationFrame(frame);

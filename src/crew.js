@@ -6,6 +6,10 @@
   const ctx = canvas.getContext('2d');
   const { C64, sprite, SHARED, LOOKS, text, colour: K } = root.Gfx;
   const reducedMotion = root.matchMedia('(prefers-reduced-motion: reduce)');
+  const landscapeControls = root.matchMedia('(orientation: landscape) and (max-height: 600px)');
+  const stick = document.getElementById('stick');
+  const jump = document.getElementById('fire');
+  const corner = document.querySelector('.playbtns');
   const ROOM = 108;
   const ROOM_H = 48;
 
@@ -120,17 +124,78 @@
     robot(cheer ? 'cheer' : active || Math.floor(t * 2) % 2 ? 'climbA' : 'stand', LOOKS[2], x + 70, y + 44, true);
   }
 
-  function phoneStrip(w, top, scene) {
-    const y = Math.floor(top - 22);
-    if (y < 0 || w < 144) return;
-    rect(K.BLACK, 0, y, w, 20);
-    rect(K.DGREY, 0, y + 19, w, 1);
-    cargo('bolt', 12, y + 9);
-    const incoming = scene.transfers.some((age) => age < 0.7);
-    label(String(scene.bolts).slice(-5), 23, y + 6, incoming ? K.YELLOW : K.LGREY);
-    label('BAY', w - 70, y + 6);
-    cargo(scene.rebuilding ? 'spark1' : 'life', w - 34, y + 9, scene.look.body, scene.look.trim);
-    label(String(Math.max(0, scene.lives)), w - 22, y + 6, K.LGREEN);
+  const CARD_WIDTH = 72;
+  const CARD_GAP = 4;
+  const STATIONS = ['BOLTS', 'NURSERY', 'REBUILD', 'BOT BAY'];
+
+  function horizontalRail(bounds, width) {
+    const h = 22, total = CARD_WIDTH * STATIONS.length + CARD_GAP * (STATIONS.length - 1);
+    const pixels = Math.min(1, (width - 12) / total, (bounds.top - 24) / h);
+    if (pixels < 0.68) return null;
+    const left = (width / pixels - total) / 2;
+    const y = Math.floor((bounds.top - 6) / pixels - h);
+    return { pixels, h, positions: STATIONS.map((_, i) => [left + i * (CARD_WIDTH + CARD_GAP), y]) };
+  }
+
+  function touchRail(bounds, width) {
+    if (!landscapeControls.matches) return horizontalRail(bounds, width);
+    const stickBox = stick.getBoundingClientRect();
+    const jumpBox = jump.getBoundingClientRect();
+    if (!stickBox.width || !jumpBox.width) return null;
+
+    // Measure the actual touch areas and corner buttons, including safe-area
+    // padding. Two small stations fit above each control.
+    const gap = 8;
+    const ceiling = Math.max(gap, corner.getBoundingClientRect().bottom + 4);
+    const floor = Math.min(stickBox.top, jumpBox.top) - gap;
+    const availableWidth = Math.min(bounds.left - stickBox.left, jumpBox.right - bounds.right) - gap;
+    const h = floor - ceiling < 2 * 22 + CARD_GAP ? 18 : 22;
+    const pixels = Math.min(1, availableWidth / CARD_WIDTH, (floor - ceiling) / (2 * h + CARD_GAP));
+    if (pixels < 0.68) return horizontalRail(bounds, width);
+
+    const panelWidth = CARD_WIDTH * pixels;
+    const align = (box, min, max) => Math.max(min, Math.min(max, box.left + (box.width - panelWidth) / 2)) / pixels;
+    const left = align(stickBox, stickBox.left, bounds.left - gap - panelWidth);
+    const right = align(jumpBox, bounds.right + gap, jumpBox.right - panelWidth);
+    const y = Math.floor(floor / pixels - (2 * h + CARD_GAP));
+    return { pixels, h, positions: [[left, y], [left, y + h + CARD_GAP], [right, y], [right, y + h + CARD_GAP]] };
+  }
+
+  function drawRail(rail, scene, t, receiving, work, lifting, cheer) {
+    for (let i = 0; i < STATIONS.length; i++) {
+      const [x, y] = rail.positions[i], name = STATIONS[i], h = rail.h;
+      rect(K.BLACK, x, y, CARD_WIDTH, h);
+      rect(K.DGREY, x, y, CARD_WIDTH, 1);
+      rect(K.GREY, x, y + h - 1, CARD_WIDTH, 1);
+      label(name, x + 3, y + 2);
+      const floor = y + h - 2, line = y + h - 9;
+      if (i === 0) {
+        cargo(receiving.length ? 'spark1' : 'bolt', x + 8, floor - 3, K.YELLOW);
+        label(String(scene.bolts).slice(-5), x + 16, line, K.LGREY);
+      } else if (i === 1) {
+        rect(K.DGREY, x + 5, floor - 3, 27, 3);
+        robot(cheer ? 'cheer' : 'stand', LOOKS[1], x + 11, floor - 1, false, 0.45);
+        robot(cheer ? 'cheer' : 'stand', LOOKS[2], x + 24, floor - 1, false, 0.45);
+      } else if (i === 2) {
+        rect(K.DGREY, x + 7, floor - 6, 20, 6);
+        rect(K.GREY, x + 12, floor - 6, 6, work.length ? 5 : 2);
+        if (work.length) cargo('spark2', x + 24, floor - 3, K.YELLOW);
+      } else {
+        cargo('life', x + 8, floor - 3, scene.look.body, scene.look.trim);
+        label(String(Math.max(0, scene.lives)), x + 20, line, K.LGREEN);
+        if (lifting.length || scene.rebuilding) cargo('spark1', x + 39, floor - 3, K.YELLOW);
+      }
+      const pose = cheer ? 'cheer' : Math.floor(t * 4 + i) % 2 ? 'walk1' : 'walk2';
+      robot(pose, LOOKS[i], x + 61, floor, i > 1, 0.58);
+    }
+  }
+
+  function masthead(w, top, touch) {
+    if (top < 9) return;
+    const name = 'BOTMAN INFINITE';
+    const portrait = touch && !landscapeControls.matches;
+    const x = portrait ? 8 : (w - name.length * 8) / 2;
+    label(name, x, Math.min(7, Math.floor(top - 9)), K.LGREY);
   }
 
   function draw(view, scene) {
@@ -138,33 +203,40 @@
     if (!scene) return;
     const bounds = view.getBoundingClientRect();
     const side = Math.min(bounds.left, canvas.clientWidth - bounds.right);
-    const pixels = side >= 112 ? Math.min(2, side / 112) : 2;
+    const touch = document.body.classList.contains('touch') && !scene.menu;
+    const rail = touch ? touchRail(bounds, canvas.clientWidth) : null;
+    const pixels = rail ? rail.pixels : side >= 112 ? Math.min(2, side / 112) : 2;
     const w = Math.ceil(canvas.clientWidth / pixels), h = Math.ceil(canvas.clientHeight / pixels);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     ctx.imageSmoothingEnabled = false;
     const left = bounds.left / pixels, right = bounds.right / pixels;
     const top = bounds.top / pixels, bottom = bounds.bottom / pixels;
-    const compact = left < 112 || w - right < 112 || h < 126;
+    const compact = side < 112 || h < 126;
     if (scene.menu) {
       parallax(w, h, reducedMotion.matches ? 0 : scene.clock * 12, 0, !compact);
       return;
     }
-    if (compact) {
+    if (!rail && (compact || touch)) {
       rect(K.BLACK, 0, 0, w, h);
-      phoneStrip(w, top, scene);
+      masthead(w, top, touch);
       return;
     }
 
     const t = reducedMotion.matches ? 0 : scene.clock;
-    parallax(w, h, reducedMotion.matches ? 0 : scene.x, reducedMotion.matches ? 0 : scene.height);
-    const lx = Math.round((left - ROOM) / 2), rx = Math.round((right + w - ROOM) / 2);
-    const y = Math.max(4, Math.round((top + bottom - 104) / 2));
+    parallax(w, h, reducedMotion.matches ? 0 : scene.x, reducedMotion.matches ? 0 : scene.height, !rail);
+    masthead(w, top, touch);
     const receiving = scene.transfers.filter((age) => age < 0.7);
     const shipping = scene.transfers.filter((age) => age >= 0.7 && age < 1.2);
     const work = scene.transfers.filter((age) => age >= 1.2 && age < 2.65);
     const lifting = scene.transfers.filter((age) => age >= 2.65);
     const cheer = scene.state === 'clear' || scene.lifeFlash;
+    if (rail) {
+      drawRail(rail, scene, t, receiving, work, lifting, cheer);
+      return;
+    }
 
+    const lx = Math.round((left - ROOM) / 2), rx = Math.round((right + w - ROOM) / 2);
+    const y = Math.max(4, Math.round((top + bottom - 104) / 2));
     // The factory belt connects the store to the press through the service shaft.
     belt(lx + 100, y + 35, rx - lx - 100, t);
     for (const age of shipping) {

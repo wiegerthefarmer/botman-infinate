@@ -64,13 +64,13 @@ designs are original.
   inputs at full speed to get there (a moment, with a progress bar), so the run
   stays recorded: it keeps its replay code and can still go on the world table.
 - **Screen:** the C64 border frames the demo and the menus. During play it goes,
-  and the game screen fills the window.
+  and the 4:3 game screen fills the available window space.
 
 The subdued parallax backdrop frames the title menu and the playfield. On wide
 screens, the maintenance bots work around the playfield. Collected
 bolts move from storage to the rebuild press, and the bot bay shows how many
-lives are ready. Nursery bots tend the younger robots. On narrow screens a
-compact strip shows the bolt total and ready lives above the playfield.
+lives are ready. Nursery bots tend the younger robots. On phones all four stations sit in a small rail above the playfield in
+portrait, or in pairs above the controls in landscape.
 
 Game menus use the C64 character grid, including Practice, Patch Notes, and
 replay entry and sharing. New artwork follows the early-1980s C64 reference
@@ -237,7 +237,10 @@ With the world database on, the replays screen lists the latest runs anyone has
 played, newest first; picking one (or a score on the high-score tables) offers to
 race it, with its ghost on or off, or to watch it.
 
-On the replays screen you can also **watch** a run (hold fire to speed it up),
+While watching a replay, press P or the pause button to pause. Left/right
+switches between 1×, 2× and 4×, and holding fire temporarily plays at 4×.
+Tap the speed on the status line to change it on a phone. Esc exits the replay.
+On the replays screen you can also
 **share** it (S shows its code). Press I to enter a world replay code or play an
 old long replay text.
 
