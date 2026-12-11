@@ -1759,6 +1759,17 @@
     game.zoom = game.lives <= 0 && !game.bonusStage && !(game.replay && game.replay.resume) ? { t: 0 } : null;
   }
 
+  // Down a ladder: one glide from high at the top of the ladder to low at the bottom.
+  // Each step restarts it at the pitch for that height, sliding on toward the next
+  // step's pitch, so a steady descent sounds continuous and stops when the robot does.
+  const LADDER_HI = 0x2c00, LADDER_LO = 0x0c00;
+  function ladderSlide() {
+    const l = player.ladder, top = l.top * TILE, span = Math.max(TILE, l.bottom * TILE - top);
+    const perPx = (LADDER_HI - LADDER_LO) / span;
+    const freq = LADDER_HI - (player.y - top) * perPx;
+    sound.sfx('ladderSlide', undefined, { freq, fslide: -perPx * Player.CLIMB_Y / game.speed, len: game.speed + 1 });
+  }
+
   // The plummet's whistle: its pitch starts from the robot's height and falls as it does.
   function whistle() {
     const perPx = 9024 / 160;                              // measured: top of screen to bottom
@@ -1800,6 +1811,7 @@
   function updatePlayer(inp) {
     for (const e of Player.update(player, inp, env)) {
       if (e === 'step') { if (++player.stepCount % 2 === 0) sound.sfx('step'); }
+      else if (e === 'climb' && player.climbDown && player.ladder && !player.ladder.lift) ladderSlide();
       else if (e === 'climb') { player.climbNote ^= 1; sound.sfx('climb', player.climbNote ? 67 : 72); }
       else if (e === 'jump') sound.sfx('jump');
       else if (e === 'land' || e === 'crouch') sound.sfx('land');

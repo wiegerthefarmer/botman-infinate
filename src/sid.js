@@ -182,6 +182,8 @@
       jump: { ad: 0x09, sr: 0x00, table: [{ w: PULSE }], pw: 0x300, slide: 0.9, gate: 6 },
       step: { ad: 0x01, sr: 0x00, table: [{ w: NOISE, f: 0x9000 }], gate: 1 },
       climb: { ad: 0x02, sr: 0x00, table: [{ w: PULSE }, { w: TRI }], pw: 0x400, gate: 1 },
+      // down a ladder: a slide-whistle glide, retriggered each step at the pitch it had reached
+      ladderSlide: { ad: 0x00, sr: 0xf0, table: [{ w: TRI }] },
       land: { ad: 0x03, sr: 0x00, table: [{ w: NOISE, f: 0x1800 }, { w: PULSE, f: 0x0600 }], pw: 0x800, gate: 2 },
       bolt: {
         ad: 0x00, sr: 0xa9, gate: 9, pw: 0x800,
@@ -235,6 +237,7 @@
       jump: { inst: 'jump', note: note('c4'), len: 12, voice: 1 },
       step: { inst: 'step', note: 0, len: 2, voice: 0 },
       climb: { inst: 'climb', note: note('g4'), len: 3, voice: 0 },
+      ladderSlide: { inst: 'ladderSlide', note: 0, len: 4, voice: 0 },
       land: { inst: 'land', note: 0, len: 4, voice: 0 },
       bolt: { inst: 'bolt', note: note('c6'), len: 22, voice: 2 },
       warn: { inst: 'warn', note: note('a3'), len: 12, voice: 1 },
