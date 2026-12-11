@@ -1303,7 +1303,8 @@
       updatePauseMenu(); return;
     }
     if (m.step !== 'mode' && hit('Escape')) {
-      m.step = menuBack[m.step] || 'mode';
+      m.step = m.lava && m.step === 'speed' ? 'play' : menuBack[m.step] || 'mode';
+      if (m.step === 'play' || m.step === 'mode') m.run = null;
       m.value = 1; sound.sfx('climb', 60); return;
     }
     if (m.step === 'code') { updateCodeEntry(m); return; }
@@ -1326,7 +1327,12 @@
         if (pick === 3) showScores(Infinity, false, Online.on ? 'world' : 'local', true);
         return;
       }
-      if (m.step === 'play') { m.lava = pick === 2; m.step = 'which'; m.value = 1; return; }
+      // endless is always today's tower: the same climb for everyone, one table a day
+      if (m.step === 'play') {
+        m.lava = pick === 2;
+        if (m.lava) { m.run = Runs.dailyCode(); afterRunPicked(m); } else { m.step = 'which'; m.value = 1; }
+        return;
+      }
       // which run: endless is one player, one life, so it goes straight to speed
       if (pick === 3) { m.step = 'code'; m.code = { letters: Array(8).fill(' '), pos: 0 }; return; }
       m.run = pick === 2 ? Runs.dailyCode() : Runs.newCode();
@@ -2255,11 +2261,11 @@
       else centre(str, 24, K.DGREY);
     };
     if (MENU[m.step]) {
-      const q = { play: 'WHICH GAME ?', which: m.lava ? 'WHICH ENDLESS RUN ?' : 'WHICH RUN ?' }[m.step];
+      const q = { play: 'WHICH GAME ?', which: 'WHICH RUN ?' }[m.step];
       if (q) textAt(q, 8, MENU_ROW - 2, K.LBLUE);
       MENU[m.step].forEach((label, i) => {
         const sel = m.value === i + 1;
-        const extra = m.step === 'which' && i === 1 ? '  ' + Runs.dailyCode().slice(6) : '';
+        const extra = (m.step === 'which' || m.step === 'play') && i === 1 ? '  ' + Runs.dailyCode().slice(6) : '';
         textAt((i + 1) + '  ' + label + extra, 8, MENU_ROW + i, sel ? K.YELLOW : K.LBLUE);
         if (sel) arrow(MENU_ROW + i);
       });

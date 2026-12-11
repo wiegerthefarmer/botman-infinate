@@ -145,7 +145,8 @@ The title screen asks one short question at a time:
    - **Daily run:** today's code (by UTC date). Everyone gets the same levels.
    - **Enter a run code:** play a friend's run.
 
-   Normal asks how many players and each one's speed. **Endless** is one player
+   Normal asks how many players and each one's speed. **Endless** is always
+   today's tower, the same for everyone, so it skips the run question: one player
    and one life on a never-ending tower: climb as high as you can while the hazard
    rises from below (lava for now; it could as well be water or a black hole),
    faster the higher you get. 100 points a floor, plus bolts. Endless runs have
