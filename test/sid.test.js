@@ -30,6 +30,25 @@ test('mute silences the chip', () => {
   assert.ok(render([{ cmd: 'song', name: 'title' }, { cmd: 'mute', value: true }], 1) < 0.001);
 });
 
+test('replay pause silences audio and preserves the song position', () => {
+  const engine = new M.Engine(44100);
+  const reference = new M.Engine(44100);
+  for (const e of [engine, reference]) {
+    e.command({ cmd: 'song', name: 'title' });
+    e.render(new Float32Array(4096));
+  }
+  const paused = new Float32Array(4096).fill(1);
+  engine.command({ cmd: 'pause', value: true });
+  engine.render(paused);
+  assert.ok(paused.every((sample) => sample === 0));
+  assert.strictEqual(engine.frameCount, reference.frameCount);
+  engine.command({ cmd: 'pause', value: false });
+  const resumed = new Float32Array(4096), expected = new Float32Array(4096);
+  engine.render(resumed);
+  reference.render(expected);
+  assert.deepStrictEqual(resumed, expected);
+});
+
 test('the title song loops instead of stopping', () => {
   const e = new M.Engine(44100);
   e.command({ cmd: 'song', name: 'title' });
